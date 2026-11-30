@@ -1527,9 +1527,10 @@ export class RpcConnection implements RemoteHost {
   }
 
   /**
-   * `Join`: send one part naming `importedCapId`. A Cap'n Proto C++ 1.4.0
-   * peer does not implement Join, so it answers Unimplemented and aborts.
-   * Returns the question id this side is left waiting on.
+   * `Join` sends one part naming `importedCapId` and returns that question
+   * id. A Cap'n Proto 1.4.0 peer, and a Vat receiver, echo Unimplemented
+   * wrapping the Join and stay connected; this vat, on getting that echo,
+   * fails the question and aborts the connection.
    */
   sendJoin(importedCapId: number, joinId: number, partCount: number, partNum: number): number {
     const { id, q } = this.newQuestion();
