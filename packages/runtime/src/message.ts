@@ -237,18 +237,6 @@ export class Message {
     this.traversalLeft -= words;
   }
 
-  /**
-   * Give `words` back to the traversal budget.
-   * `StructReader::totalSize` unreads what it counted so a following copy
-   * can charge the same objects.
-   */
-  unread(words: number): void {
-    assertCapnp(Number.isSafeInteger(words) && words >= 0, "BOUNDS");
-    const next = this.traversalLeft + words;
-    assertCapnp(next >= this.traversalLeft, "BOUNDS");
-    this.traversalLeft = next;
-  }
-
   remainingTraversal(): number {
     return this.traversalLeft;
   }
@@ -1330,30 +1318,6 @@ export class Ptr {
       );
     }
     throw new CapnpError("KIND");
-  }
-
-  /**
-   * Pointer `ptrIndex` of composite element `index`.
-   * `WireHelpers::totalSize` visits that word with the nesting left after
-   * the list pointer. `listGetStruct` is a struct read and spends one
-   * more level, which a capability there does not pay in `totalSize`.
-   */
-  listElementP(
-    index: number,
-    ptrIndex: number,
-    expected?: "struct" | "text" | "data" | "copy" | "list",
-  ): Ptr {
-    assertCapnp(this.kind === PtrKind.List && this.esize === ElemSize.Composite, "KIND");
-    assertCapnp(index >= 0 && index < this.count, "BOUNDS");
-    assertCapnp(ptrIndex >= 0 && ptrIndex < this.pwords, "BOUNDS");
-    return resolvePtr(
-      this.msg,
-      this.seg,
-      this.word + index * this.stepWords + this.dwords + ptrIndex,
-      this.depth + 1,
-      0,
-      expected,
-    );
   }
 
   /**

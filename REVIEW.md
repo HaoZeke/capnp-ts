@@ -66,7 +66,7 @@ bytes stay in the verbatim run). AddressBook covers the `bob@exam` /
 - `capnpc-ts` typed emit: structs, const-map enums (Bun strip-safe), union
   `which` and setters, struct, group, and `List(Struct)` initializers,
   List(Text) via `listGetText`, UInt64/Int64 via `getU64`/`bigint`
-- `@haozeke/capnp-rpc`: capability vat (levels 1-4, `Persistent`, streaming flow
+- `@haozeke/capnp-rpc`: capability vat (levels 1-3, `Persistent`, streaming flow
   control, membranes, tail calls) tested in both directions against a live
   Cap'n Proto C++ 1.4.0 peer (`interop/run_rpc_interop.sh`)
 - Public kinds use const objects (`WireKind` / `PtrKind` / `ElemSize`), not

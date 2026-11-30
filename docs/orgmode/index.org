@@ -28,7 +28,7 @@ Three ESM packages are published under =@haozeke/*=:
 |----------------------+--------------------------------------------------------------------|
 | =@haozeke/capnp=     | Wire runtime, dynamic reflection, text/JSON codecs, =capnp-ts= CLI |
 | =@haozeke/capnpc-ts= | =capnp compile -o= plugin emitting typed ESM                       |
-| =@haozeke/capnp-rpc= | Cap'n Proto RPC vat (levels 1-4, streaming, membranes)             |
+| =@haozeke/capnp-rpc= | Cap'n Proto RPC vat (levels 1-3, streaming, membranes)             |
 
 #+begin_src console
 $ npm install @haozeke/capnp @haozeke/capnp-rpc

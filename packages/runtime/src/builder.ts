@@ -71,11 +71,6 @@ export interface BuilderOptions {
   forceSingle?: boolean;
   /** Allocate subsequent segments at max(firstWords, need) without doubling. */
   fixedSegmentGrowth?: boolean;
-  /**
-   * When an object spills, put the far landing pad in front of it, as
-   * `WireHelpers::allocate` does. The default keeps the pad after the object.
-   */
-  cppFarPad?: boolean;
 }
 
 /** Pointer slot or object body location inside a MessageBuilder. */
@@ -195,17 +190,20 @@ export class MessageBuilder {
   forceSingle: boolean;
   readonly firstWords: number;
   readonly fixedSegmentGrowth: boolean;
-  readonly cppFarPad: boolean;
+  /** Segment `WireHelpers::allocate` tries after the pointer's own segment. */
+  private spaceSeg = 0;
+  /** C++ `MallocMessageBuilder` next-segment hint. Grows as segments are added. */
+  private nextSize: number;
 
   constructor(opts: BuilderOptions = {}) {
     this.maxSegWords = opts.maxSegWords ?? 0;
     this.forceSingle = opts.forceSingle ?? false;
     this.fixedSegmentGrowth = opts.fixedSegmentGrowth ?? false;
-    this.cppFarPad = opts.cppFarPad ?? false;
     let first = opts.firstWords ?? DEFAULT_FIRST_WORDS;
     if (first < 1) first = 1;
     if (first > MAX_SEGMENT_WORDS) first = MAX_SEGMENT_WORDS;
     this.firstWords = first;
+    this.nextSize = first;
     this.appendSegment(first);
   }
 
@@ -420,18 +418,48 @@ export class MessageBuilder {
   }
 
   /**
-   * Single-far landing pad at the front of `contentSeg`, which currently
-   * holds only the object. The pad describes that object and the slot
-   * becomes a far pointer to the pad, as `WireHelpers::allocate` does when
-   * the object does not fit in the slot's segment.
+   * Room for `amount` words of an object whose pointer is in `slotSeg`.
+   * `WireHelpers::allocate`: the slot's segment is used when the object fits.
+   * Otherwise the object is placed immediately after a one-word landing pad.
    */
-  private landingPad(slotSeg: number, slotWord: number, contentSeg: number, tag: bigint): void {
-    const s = this.segs[contentSeg]!;
-    this.segEnsure(contentSeg, s.words + 1);
-    s.data.copyWithin(WORD_BYTES, 0, s.words * WORD_BYTES);
-    s.words += 1;
-    this.storeW(contentSeg, 0, tag);
-    this.storeW(slotSeg, slotWord, wpMakeFar(false, 0, contentSeg));
+  allocLikeCpp(
+    slotSeg: number,
+    amount: number,
+  ): { seg: number; word: number; pad: { seg: number; word: number } | null } {
+    if (this.fits(slotSeg, amount)) {
+      const s = this.segs[slotSeg]!;
+      const word = s.words;
+      s.words += amount;
+      return { seg: slotSeg, word, pad: null };
+    }
+    const need = amount + 1;
+    if (this.spaceSeg !== slotSeg && this.fits(this.spaceSeg, need)) {
+      const s = this.segs[this.spaceSeg]!;
+      const padWord = s.words;
+      s.words += need;
+      return {
+        seg: this.spaceSeg,
+        word: padWord + 1,
+        pad: { seg: this.spaceSeg, word: padWord },
+      };
+    }
+    let cap = Math.max(need, this.nextSize);
+    const lim = this.limWords();
+    if (cap > lim) cap = lim;
+    assertCapnp(cap >= need, "ALLOC");
+    this.appendSegment(cap);
+    const seg = this.segs.length - 1;
+    this.segs[seg]!.words = need;
+    this.spaceSeg = seg;
+    const grown = this.nextSize + cap;
+    this.nextSize = grown > lim ? lim : grown;
+    return { seg, word: 1, pad: { seg, word: 0 } };
+  }
+
+  private fits(seg: number, n: number): boolean {
+    const s = this.segs[seg];
+    if (!s) return false;
+    return s.words + n <= s.cap && s.words + n <= this.limWords();
   }
 
   writeStructPtr(
@@ -451,16 +479,6 @@ export class MessageBuilder {
     if (slotSeg === bodySeg) {
       const off = bodyWord - slotWord - 1;
       this.storeW(slotSeg, slotWord, wpMakeStruct(off, dwords, pwords));
-      return;
-    }
-    // The object is the whole of a fresh segment. C++ `allocate` puts the
-    // far landing pad in front of it and points the pad at the next word.
-    if (
-      this.cppFarPad &&
-      bodyWord === 0 &&
-      this.segs[bodySeg]!.words === dwords + pwords
-    ) {
-      this.landingPad(slotSeg, slotWord, bodySeg, wpMakeStruct(0, dwords, pwords));
       return;
     }
     const pad = this.allocIn(bodySeg, 1);
@@ -487,11 +505,6 @@ export class MessageBuilder {
     if (slotSeg === contentSeg) {
       const off = contentWord - slotWord - 1;
       this.storeW(slotSeg, slotWord, wpMakeList(off, esize, count));
-      return;
-    }
-    // Same landing pad as `allocate`: pad word, then the list it describes.
-    if (this.cppFarPad && contentWord === 0 && this.segs[contentSeg]!.words > 0) {
-      this.landingPad(slotSeg, slotWord, contentSeg, wpMakeList(0, esize, count));
       return;
     }
     const pad = this.allocIn(contentSeg, 1);

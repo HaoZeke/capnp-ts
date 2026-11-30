@@ -22,6 +22,7 @@ import {
   PtrKind,
   type StructBuilder,
 } from "@haozeke/capnp";
+import { echoCopy } from "./echo-copy.ts";
 
 import {
   BrokenClient,
@@ -312,52 +313,6 @@ const RPC_FRAME = { maxSegments: Number.MAX_SAFE_INTEGER };
 
 let emptyStruct: Ptr | undefined;
 
-/**
- * True when `p` or a pointer it reaches is a capability.
- *
- * The walk is `WireHelpers::totalSize`, then the charge is given back.
- * `setUnimplemented` sizes with `totalSize` and unreads before it copies,
- * so a list that fits the traversal limit once still fits the copy. A
- * capability is only counted, and a later structural error still throws.
- * Composite-list element pointers are read at the list's nesting.
- * `totalSize` does not pass through `getStructElement`, which would spend
- * a level the capability check never gets back.
- */
-function messageHasCapability(p: Ptr): boolean {
-  const before = p.msg.remainingTraversal();
-  const found = totalSizeHasCapability(p);
-  p.msg.unread(before - p.msg.remainingTraversal());
-  return found;
-}
-
-function totalSizeHasCapability(p: Ptr): boolean {
-  if (p.kind === PtrKind.Cap) return true;
-  if (p.kind === PtrKind.Null) return false;
-  if (p.kind === PtrKind.Struct) {
-    let found = false;
-    for (let i = 0; i < p.pwords; i++) {
-      if (totalSizeHasCapability(p.getP(i, "copy"))) found = true;
-    }
-    return found;
-  }
-  if (p.kind === PtrKind.List) {
-    let found = false;
-    if (p.esize === ElemSize.Pointer) {
-      for (let i = 0; i < p.listLen(); i++) {
-        if (totalSizeHasCapability(p.listGetP(i, "copy"))) found = true;
-      }
-    } else if (p.esize === ElemSize.Composite && p.pwords > 0) {
-      for (let i = 0; i < p.listLen(); i++) {
-        for (let j = 0; j < p.pwords; j++) {
-          if (totalSizeHasCapability(p.listElementP(i, j, "copy"))) found = true;
-        }
-      }
-    }
-    return found;
-  }
-  return false;
-}
-
 /** Wire kind of a pointer that has already been followed, for a `KJ_REQUIRE` value. */
 function wireKindOf(p: Ptr): number {
   if (p.kind === PtrKind.List) return 1;
@@ -487,15 +442,8 @@ interface AnswerState {
   finished: boolean;
 }
 
-function newMessage(
-  tag: number,
-  firstWords?: number,
-  cppFarPad = false,
-): { b: MessageBuilder; root: StructBuilder } {
-  const b = new MessageBuilder({
-    ...(firstWords === undefined ? {} : { firstWords }),
-    ...(cppFarPad ? { cppFarPad: true } : {}),
-  });
+function newMessage(tag: number, firstWords?: number): { b: MessageBuilder; root: StructBuilder } {
+  const b = new MessageBuilder(firstWords === undefined ? {} : { firstWords });
   const root = b.initRoot(MESSAGE_DWORDS, MESSAGE_PWORDS);
   root.setU16(OFF.messageUnion, tag);
   return { b, root };
@@ -2770,22 +2718,16 @@ export class RpcConnection implements RemoteHost {
 
   /** Echo a message we did not understand, per the spec. */
   private sendUnimplemented(frame: Uint8Array): void {
-    const incoming = CapnpMessage.fromFlat(frame, RPC_FRAME).root();
-    // capnp-C++ `setUnimplemented` copies through an empty cap table, so any
-    // capability pointer aborts with the copy-path sentence. totalSize runs
-    // first and unreads; the copy then fits in one segment sized from it.
-    if (messageHasCapability(incoming)) {
-      this.abort(new RpcError("Message contained invalid capability pointer."));
-      return;
-    }
-    // firstSegmentSize(totalSize) + messageSizeHint<void>(). The hint caps at
-    // 1 << 20, so a larger copy spills into a far landing pad the way C++ does.
+    const incoming = CapnpMessage.fromFlat(frame, RPC_FRAME);
+    // C++ sizes the first segment from totalSize, capped at 1<<20, plus
+    // messageSizeHint<void>(). The root pointer is not part of totalSize.
+    // Summing the segment lengths is that cap without a second pointer walk.
     let sourceWords = 0;
-    for (const s of incoming.msg.segs) sourceWords += s.words;
-    const totalSizeWords = sourceWords > 0 && incoming.msg.segmentCount === 1 ? sourceWords - 1 : sourceWords;
-    const firstWords = Math.min(totalSizeWords, 1 << 20) + 1 + MESSAGE_DWORDS + MESSAGE_PWORDS;
-    const { b, root } = newMessage(Message.unimplemented, firstWords, true);
-    root.setP(0, incoming);
+    for (const s of incoming.segs) sourceWords += s.words;
+    if (sourceWords > 0) sourceWords -= 1;
+    const firstWords = Math.min(sourceWords, 1 << 20) + 1 + MESSAGE_DWORDS + MESSAGE_PWORDS;
+    const { b, root } = newMessage(Message.unimplemented, firstWords);
+    echoCopy(incoming, b, root.slot(0));
     let bodyWords = 0;
     for (const s of b.segs) bodyWords += s.words;
     // TwoPartyVatNetwork refuses a send whose segments are not strictly under
