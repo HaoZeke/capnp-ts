@@ -21,7 +21,7 @@ import {
   initDynamicRoot,
 } from "./dynamic.ts";
 import { CapnpError, DEFAULT_DEPTH_LIMIT, PtrKind, assertCapnp } from "./kinds.ts";
-import { Message, Ptr } from "./message.ts";
+import { Message, Ptr, type RecoverableReadError } from "./message.ts";
 import {
   EnumSchema,
   ListSchema,
@@ -93,6 +93,12 @@ export interface JsonCodecOptions {
   hasMode?: HasMode;
   maxNestingDepth?: number;
   rejectUnknownFields?: boolean;
+  /**
+   * Receives recoverable decode errors, as `capnp convert` does via
+   * `ParseErrorCatcher`. Decoding continues with the fallback. Without this,
+   * the same error is thrown.
+   */
+  onRecoverable?: (error: RecoverableReadError) => void;
 }
 
 /**
@@ -193,40 +199,136 @@ export function encodeBase64(bytes: Uint8Array): string {
   return out;
 }
 
-export function decodeBase64(input: string): Uint8Array {
-  const clean = input.replace(/[\s\r\n\t]+/g, "");
-  assertCapnp(clean.length % 4 === 0, "JSON", "invalid base64 length");
-  if (clean.length === 0) return new Uint8Array(0);
+/**
+ * Fragment value from kj 1.4.0 `base64_decode_value`: a sextet, -1 for the
+ * whitespace bytes it skips (tab, LF, FF, CR, space), -2 for `=`, -3 otherwise.
+ */
+function base64Fragment(c: number): number {
+  if (c === 0x09 || c === 0x0a || c === 0x0c || c === 0x0d || c === 0x20) return -1;
+  if (c === 0x3d) return -2;
+  if (c >= 0x41 && c <= 0x5a) return c - 0x41;
+  if (c >= 0x61 && c <= 0x7a) return c - 0x61 + 26;
+  if (c >= 0x30 && c <= 0x39) return c - 0x30 + 52;
+  if (c === 0x2b) return 62;
+  if (c === 0x2f) return 63;
+  return -3;
+}
 
-  const sextet = (ch: string): number => {
-    const c = ch.charCodeAt(0);
-    if (c >= 0x41 && c <= 0x5a) return c - 0x41;
-    if (c >= 0x61 && c <= 0x7a) return c - 0x61 + 26;
-    if (c >= 0x30 && c <= 0x39) return c - 0x30 + 52;
-    if (c === 0x2b || c === 0x2d) return 62;
-    if (c === 0x2f || c === 0x5f) return 63;
-    throw new CapnpError("JSON", `invalid base64 character '${ch}'`);
+/**
+ * Bytes of `text` the way `rawStringToBytes` writes them: U+DC00..U+DCFF is
+ * that raw byte, a lone surrogate is U+FFFD, and every other code point is
+ * UTF-8. One output buffer, no per-character array.
+ */
+function rawStringBytes(text: string): Uint8Array {
+  const out = new Uint8Array(rawStringByteCount(text));
+  let o = 0;
+  const push = (byte: number): void => {
+    out[o++] = byte;
   };
-
-  let pad = 0;
-  if (clean.endsWith("==")) pad = 2;
-  else if (clean.endsWith("=")) pad = 1;
-
-  const outLen = (clean.length / 4) * 3 - pad;
-  const out = new Uint8Array(outLen);
-  let op = 0;
-
-  for (let i = 0; i < clean.length; i += 4) {
-    const s0 = sextet(clean[i]!);
-    const s1 = sextet(clean[i + 1]!);
-    const s2 = clean[i + 2] === "=" ? 0 : sextet(clean[i + 2]!);
-    const s3 = clean[i + 3] === "=" ? 0 : sextet(clean[i + 3]!);
-    const triple = (s0 << 18) | (s1 << 12) | (s2 << 6) | s3;
-    if (op < outLen) out[op++] = (triple >>> 16) & 0xff;
-    if (op < outLen) out[op++] = (triple >>> 8) & 0xff;
-    if (op < outLen) out[op++] = triple & 0xff;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code >= 0xdc00 && code <= 0xdcff) {
+      push(code - 0xdc00);
+      continue;
+    }
+    let cp = code;
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = i + 1 < text.length ? text.charCodeAt(i + 1) : -1;
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        cp = 0x10000 + ((code - 0xd800) << 10) + (next - 0xdc00);
+        i++;
+      } else {
+        push(0xef);
+        push(0xbf);
+        push(0xbd);
+        continue;
+      }
+    } else if (code >= 0xdd00 && code <= 0xdfff) {
+      push(0xef);
+      push(0xbf);
+      push(0xbd);
+      continue;
+    }
+    if (cp < 0x80) {
+      push(cp);
+    } else if (cp < 0x800) {
+      push(0xc0 | (cp >>> 6));
+      push(0x80 | (cp & 0x3f));
+    } else if (cp < 0x10000) {
+      push(0xe0 | (cp >>> 12));
+      push(0x80 | ((cp >>> 6) & 0x3f));
+      push(0x80 | (cp & 0x3f));
+    } else {
+      push(0xf0 | (cp >>> 18));
+      push(0x80 | ((cp >>> 12) & 0x3f));
+      push(0x80 | ((cp >>> 6) & 0x3f));
+      push(0x80 | (cp & 0x3f));
+    }
   }
   return out;
+}
+
+function rawStringByteCount(text: string): number {
+  let n = 0;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code < 0x80 || (code >= 0xdc00 && code <= 0xdcff)) {
+      n++;
+      continue;
+    }
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = i + 1 < text.length ? text.charCodeAt(i + 1) : -1;
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        n += 4;
+        i++;
+      } else {
+        n += 3;
+      }
+      continue;
+    }
+    if (code >= 0xdd00 && code <= 0xdfff) {
+      n += 3;
+      continue;
+    }
+    n += code < 0x800 ? 2 : 3;
+  }
+  return n;
+}
+
+/** `kj::decodeBase64`: skip a negative fragment and emit `floor(6k/8)` bytes. */
+function packBase64(n: number, at: (i: number) => number): Uint8Array {
+  let k = 0;
+  for (let i = 0; i < n; i++) {
+    if (base64Fragment(at(i)) >= 0) k++;
+  }
+  const out = new Uint8Array(Math.floor((k * 6) / 8));
+  let op = 0;
+  let acc = 0;
+  let bits = 0;
+  for (let i = 0; i < n; i++) {
+    const frag = base64Fragment(at(i));
+    if (frag < 0) continue;
+    acc = (acc << 6) | frag;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out[op++] = (acc >>> bits) & 0xff;
+      acc &= (1 << bits) - 1;
+    }
+  }
+  return out;
+}
+
+/** ASCII code units are the raw bytes. A non-ASCII unit is expanded once. */
+export function decodeBase64(input: string): Uint8Array {
+  const n = input.length;
+  for (let i = 0; i < n; i++) {
+    if (input.charCodeAt(i) >= 0x80) {
+      const raw = rawStringBytes(input);
+      return packBase64(raw.length, (j) => raw[j]!);
+    }
+  }
+  return packBase64(n, (i) => input.charCodeAt(i));
 }
 
 export function encodeHex(bytes: Uint8Array): string {
@@ -238,18 +340,47 @@ export function encodeHex(bytes: Uint8Array): string {
   return out;
 }
 
-export function decodeHex(input: string): Uint8Array {
-  assertCapnp(input.length % 2 === 0, "JSON", "hex string must have even length");
-  const out = new Uint8Array(input.length / 2);
-  const hv = (c: number): number => {
-    if (c >= 0x30 && c <= 0x39) return c - 0x30;
-    if (c >= 0x41 && c <= 0x46) return c - 0x41 + 10;
-    if (c >= 0x61 && c <= 0x66) return c - 0x61 + 10;
-    throw new CapnpError("JSON", "invalid hex digit");
-  };
+/** Nibble value, or -1 when `kj::tryFromHexDigit` rejects the byte. */
+function hexNibble(c: number): number {
+  if (c >= 0x30 && c <= 0x39) return c - 0x30;
+  if (c >= 0x61 && c <= 0x66) return c - 0x61 + 10;
+  if (c >= 0x41 && c <= 0x46) return c - 0x41 + 10;
+  return -1;
+}
+
+/**
+ * `kj::decodeHex`. The result length is `size/2`, so a trailing odd byte is
+ * dropped. A rejected nibble is 0. `json.c++` ignores `hadErrors`.
+ */
+function decodeHexBytes(input: Uint8Array): Uint8Array {
+  const out = new Uint8Array(input.length >>> 1);
   for (let i = 0; i < out.length; i++) {
-    out[i] =
-      (hv(input.charCodeAt(i * 2)) << 4) | hv(input.charCodeAt(i * 2 + 1));
+    const hi = hexNibble(input[i * 2]!);
+    const lo = hexNibble(input[i * 2 + 1]!);
+    let b = 0;
+    if (hi >= 0) b = hi << 4;
+    if (lo >= 0) b |= lo;
+    out[i] = b;
+  }
+  return out;
+}
+
+export function decodeHex(input: string): Uint8Array {
+  const n = input.length;
+  const out = new Uint8Array(n >>> 1);
+  for (let i = 0; i < out.length; i++) {
+    const hc = input.charCodeAt(i * 2);
+    const lc = input.charCodeAt(i * 2 + 1);
+    if (hc >= 0x80 || lc >= 0x80) return decodeHexBytes(rawStringBytes(input));
+    const hi = hexNibble(hc);
+    const lo = hexNibble(lc);
+    let b = 0;
+    if (hi >= 0) b = hi << 4;
+    if (lo >= 0) b |= lo;
+    out[i] = b;
+  }
+  if ((n & 1) === 1 && input.charCodeAt(n - 1) >= 0x80) {
+    return decodeHexBytes(rawStringBytes(input));
   }
   return out;
 }
@@ -843,13 +974,59 @@ class AnnotatedEnumHandler implements JsonCustomHandler {
   }
 }
 
+/**
+ * `readTextPointer` when the string slot holds a list that is not bytes.
+ * Cap'n Proto 1.4.0 prints this from `capnp/layout.c++:2468`.
+ */
+const DATA_LIST_AS_TEXT: RecoverableReadError = {
+  description:
+    "expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where text was expected.",
+  location: "capnp/layout.c++:2468",
+};
+
+/**
+ * Release C++ 1.4.0 `getString()` skips its union check. Null, boolean, and
+ * number leave the pointer slot null, so the text is empty. A list or object
+ * is a non-byte list: the library throws, and a convert catcher records the
+ * layout error and keeps the empty default.
+ */
+function decodeAnnotatedData(
+  codec: JsonCodec,
+  input: JsonAst,
+  missing: string,
+  decodeBytes: (bytes: Uint8Array) => Uint8Array,
+  decodeText: (text: string) => Uint8Array,
+): DynamicValueReader {
+  if (input.which === "null" || input.which === "boolean" || input.which === "number") {
+    return DynamicValueReader.fromData(new Uint8Array(0));
+  }
+  if (input.which !== "string") {
+    if (
+      (input.which === "array" || input.which === "object") &&
+      codec.recoverDecode(DATA_LIST_AS_TEXT)
+    ) {
+      return DynamicValueReader.fromData(new Uint8Array(0));
+    }
+    assertCapnp(false, "JSON", missing);
+  }
+  const bytes = input.bytes;
+  return DynamicValueReader.fromData(
+    bytes !== undefined ? decodeBytes(bytes) : decodeText(input.value),
+  );
+}
+
 const BASE64_DATA_HANDLER: JsonCustomHandler = {
   encode(_codec, input) {
     return { which: "string", value: encodeBase64(input.asData()) };
   },
-  decode(_codec, input) {
-    assertCapnp(input.which === "string", "JSON", "expected base64 string for Data");
-    return DynamicValueReader.fromData(decodeBase64(input.value));
+  decode(codec, input) {
+    return decodeAnnotatedData(
+      codec,
+      input,
+      "expected base64 string for Data",
+      (bytes) => packBase64(bytes.length, (i) => bytes[i]!),
+      decodeBase64,
+    );
   },
 };
 
@@ -857,9 +1034,14 @@ const HEX_DATA_HANDLER: JsonCustomHandler = {
   encode(_codec, input) {
     return { which: "string", value: encodeHex(input.asData()) };
   },
-  decode(_codec, input) {
-    assertCapnp(input.which === "string", "JSON", "expected hex string for Data");
-    return DynamicValueReader.fromData(decodeHex(input.value));
+  decode(codec, input) {
+    return decodeAnnotatedData(
+      codec,
+      input,
+      "expected hex string for Data",
+      decodeHexBytes,
+      decodeHex,
+    );
   },
 };
 
@@ -1250,6 +1432,7 @@ export class JsonCodec {
   private maxNestingDepth: number;
   private rejectUnknownFields: boolean;
   private rawText = false;
+  private readonly recoverable?: (error: RecoverableReadError) => void;
 
   private readonly typeHandlers = new Map<string, JsonCustomHandler>();
   private readonly fieldHandlers = new WeakMap<StructField, JsonCustomHandler>();
@@ -1264,6 +1447,17 @@ export class JsonCodec {
     this.hasMode = opts?.hasMode ?? HasMode.NON_NULL;
     this.maxNestingDepth = opts?.maxNestingDepth ?? DEFAULT_DEPTH_LIMIT;
     this.rejectUnknownFields = opts?.rejectUnknownFields ?? false;
+    this.recoverable = opts?.onRecoverable;
+  }
+
+  /**
+   * Record one recoverable decode error when a catcher is installed.
+   * Returns false when the caller should throw instead.
+   */
+  recoverDecode(error: RecoverableReadError): boolean {
+    if (this.recoverable === undefined) return false;
+    this.recoverable(error);
+    return true;
   }
 
   setPrettyPrint(enabled: boolean): void {
@@ -2025,11 +2219,13 @@ export function decodeJson(
     annotations?: boolean;
     rejectUnknownFields?: boolean;
     maxNestingDepth?: number;
+    onRecoverable?: (error: RecoverableReadError) => void;
   },
 ): Message {
   const codec = new JsonCodec({
     rejectUnknownFields: opts?.rejectUnknownFields ?? false,
     maxNestingDepth: opts?.maxNestingDepth ?? DEFAULT_DEPTH_LIMIT,
+    onRecoverable: opts?.onRecoverable,
   });
   if (opts?.annotations ?? true) {
     codec.handleByAnnotation(schema);

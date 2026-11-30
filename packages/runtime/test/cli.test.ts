@@ -930,6 +930,22 @@ describe("CLI options and invalid text input follow capnp", () => {
       }
     },
   );
+
+  test.skipIf(!hasCapnp)(
+    "convert keeps the struct when base64 data is a list",
+    async () => {
+      const schema = join(repoRoot, "schema/dynamic-kitchen.capnp");
+      const stdin = new TextEncoder().encode('{"renamed_field":"hi","b64Blob":[]}');
+      const args = ["convert", "json:binary", schema, "JsonCustom"];
+      const cpp = execCapnp(args, stdin);
+      const ts = await execCliInMemory(args, stdin);
+      expect([ts.code, Buffer.from(ts.stdout).toString("hex")]).toEqual([
+        cpp.code,
+        Buffer.from(cpp.stdout).toString("hex"),
+      ]);
+      expect(ts.stderr === "" ? "" : `${ts.stderr}\n`).toBe(cpp.stderr);
+    },
+  );
 });
 
 describe("eval -o json goldens from capnp 1.4.0", () => {

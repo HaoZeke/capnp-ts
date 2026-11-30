@@ -514,11 +514,15 @@ function* iterateMessagesInFormat(
         // `decodeJson` builds with a fresh reader, so library defaults (8Mi
         // words, depth 64) would apply. `capnp` reads the built message with
         // the lifted limits from capnp.c++ (builder arena is unlimited).
+        // `ParseErrorCatcher` is in scope for the decode, so a recoverable
+        // failure keeps the fallback value and is reported with the message.
+        let error: TextInputError | undefined;
         const decoded = decodeJson(
           Uint8Array.from(slice, (ch) => ch.charCodeAt(0)),
           rootSchema,
+          opts?.recover ? { onRecoverable: (e) => { error ??= e; } } : undefined,
         );
-        yield { message: Message.fromSegments(decoded.segments, CLI_READ_LIMITS) };
+        yield { message: Message.fromSegments(decoded.segments, CLI_READ_LIMITS), error };
       }
       return;
     }
