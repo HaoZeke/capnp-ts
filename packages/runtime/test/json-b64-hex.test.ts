@@ -150,6 +150,10 @@ describe("lenient decoder corpus", () => {
       ["YQ==\u00e9-_", "61", "00000000"],
       // sentA
       ["\udc41", "", ""],
+      // sent0
+      ["\udc00", "", ""],
+      // sentff
+      ["\udcff", "", ""],
       // AsentB
       ["A\udc41B", "0000", "aa"],
       // high
