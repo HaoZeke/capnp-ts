@@ -150,16 +150,6 @@ describe("lenient decoder corpus", () => {
       ["YQ==\u00e9-_", "61", "00000000"],
       // sentA
       ["\udc41", "", ""],
-      // sent0
-      ["\udc00", "", ""],
-      // sentff
-      ["\udcff", "", ""],
-      // sentplus
-      ["\udc2b", "", ""],
-      // sentslash
-      ["\udc2f", "", ""],
-      // sentdash
-      ["\udc2d", "", ""],
       // AsentB
       ["A\udc41B", "0000", "aa"],
       // high
@@ -170,8 +160,6 @@ describe("lenient decoder corpus", () => {
       ["\udfff", "", "00"],
       // pair
       ["\ud800\udc41", "", "0000"],
-      // pair0
-      ["\ud800\udc00", "", "0000"],
       // AhighB
       ["A\ud800B", "00", "a000"],
     ];

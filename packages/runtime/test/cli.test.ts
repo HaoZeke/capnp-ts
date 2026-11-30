@@ -946,6 +946,39 @@ describe("CLI options and invalid text input follow capnp", () => {
       expect(ts.stderr === "" ? "" : `${ts.stderr}\n`).toBe(cpp.stderr);
     },
   );
+
+  test("convert keeps the struct when base64 data is an object", async () => {
+    const cgr = join(goldenDir, "dynamic-kitchen.cgr.bin");
+    const stdin = new TextEncoder().encode('{"renamed_field":"hi","b64Blob":{}}');
+    const ts = await execCliInMemory(["convert", "json:binary", cgr, "JsonCustom"], stdin);
+    const layoutError =
+      "*** ERROR CONVERTING PREVIOUS MESSAGE ***\n" +
+      "The following error occurred while converting the message above.\n" +
+      "This probably means the input data is invalid/corrupted.\n" +
+      "Exception description: expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where text was expected.\n" +
+      "Code location: capnp/layout.c++:2468\n" +
+      "*** END ERROR ***";
+    expect(ts.code).toBe(1);
+    expect(ts.stdout.byteLength).toBe(88);
+    expect(ts.stderr).toBe(layoutError);
+    const root = DynamicStruct.fromMessage(
+      Message.fromFlat(ts.stdout),
+      SchemaLoader.fromCgr(readGolden("dynamic-kitchen.cgr.bin")).resolveStruct("JsonCustom"),
+    );
+    expect(root.get("renamedField").asText()).toBe("hi");
+    expect(root.get("b64Blob").asData()).toEqual(new Uint8Array());
+    if (hasCapnp) {
+      const cpp = execCapnp(
+        ["convert", "json:binary", join(repoRoot, "schema/dynamic-kitchen.capnp"), "JsonCustom"],
+        stdin,
+      );
+      expect([cpp.code, Buffer.from(cpp.stdout).toString("hex"), cpp.stderr]).toEqual([
+        1,
+        Buffer.from(ts.stdout).toString("hex"),
+        `${layoutError}\n`,
+      ]);
+    }
+  });
 });
 
 describe("eval -o json goldens from capnp 1.4.0", () => {

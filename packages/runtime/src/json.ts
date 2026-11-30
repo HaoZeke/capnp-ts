@@ -214,87 +214,6 @@ function base64Fragment(c: number): number {
   return -3;
 }
 
-/**
- * Bytes of `text` the way `rawStringToBytes` writes them: U+DC00..U+DCFF is
- * that raw byte, a lone surrogate is U+FFFD, and every other code point is
- * UTF-8. One output buffer, no per-character array.
- */
-function rawStringBytes(text: string): Uint8Array {
-  const out = new Uint8Array(rawStringByteCount(text));
-  let o = 0;
-  const push = (byte: number): void => {
-    out[o++] = byte;
-  };
-  for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i);
-    if (code >= 0xdc00 && code <= 0xdcff) {
-      push(code - 0xdc00);
-      continue;
-    }
-    let cp = code;
-    if (code >= 0xd800 && code <= 0xdbff) {
-      const next = i + 1 < text.length ? text.charCodeAt(i + 1) : -1;
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        cp = 0x10000 + ((code - 0xd800) << 10) + (next - 0xdc00);
-        i++;
-      } else {
-        push(0xef);
-        push(0xbf);
-        push(0xbd);
-        continue;
-      }
-    } else if (code >= 0xdd00 && code <= 0xdfff) {
-      push(0xef);
-      push(0xbf);
-      push(0xbd);
-      continue;
-    }
-    if (cp < 0x80) {
-      push(cp);
-    } else if (cp < 0x800) {
-      push(0xc0 | (cp >>> 6));
-      push(0x80 | (cp & 0x3f));
-    } else if (cp < 0x10000) {
-      push(0xe0 | (cp >>> 12));
-      push(0x80 | ((cp >>> 6) & 0x3f));
-      push(0x80 | (cp & 0x3f));
-    } else {
-      push(0xf0 | (cp >>> 18));
-      push(0x80 | ((cp >>> 12) & 0x3f));
-      push(0x80 | ((cp >>> 6) & 0x3f));
-      push(0x80 | (cp & 0x3f));
-    }
-  }
-  return out;
-}
-
-function rawStringByteCount(text: string): number {
-  let n = 0;
-  for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i);
-    if (code < 0x80 || (code >= 0xdc00 && code <= 0xdcff)) {
-      n++;
-      continue;
-    }
-    if (code >= 0xd800 && code <= 0xdbff) {
-      const next = i + 1 < text.length ? text.charCodeAt(i + 1) : -1;
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        n += 4;
-        i++;
-      } else {
-        n += 3;
-      }
-      continue;
-    }
-    if (code >= 0xdd00 && code <= 0xdfff) {
-      n += 3;
-      continue;
-    }
-    n += code < 0x800 ? 2 : 3;
-  }
-  return n;
-}
-
 /** `kj::decodeBase64`: skip a negative fragment and emit `floor(6k/8)` bytes. */
 function packBase64(n: number, at: (i: number) => number): Uint8Array {
   let k = 0;
@@ -324,7 +243,7 @@ export function decodeBase64(input: string): Uint8Array {
   const n = input.length;
   for (let i = 0; i < n; i++) {
     if (input.charCodeAt(i) >= 0x80) {
-      const raw = rawStringBytes(input);
+      const raw = rawStringToBytes(input);
       return packBase64(raw.length, (j) => raw[j]!);
     }
   }
@@ -371,7 +290,7 @@ export function decodeHex(input: string): Uint8Array {
   for (let i = 0; i < out.length; i++) {
     const hc = input.charCodeAt(i * 2);
     const lc = input.charCodeAt(i * 2 + 1);
-    if (hc >= 0x80 || lc >= 0x80) return decodeHexBytes(rawStringBytes(input));
+    if (hc >= 0x80 || lc >= 0x80) return decodeHexBytes(rawStringToBytes(input));
     const hi = hexNibble(hc);
     const lo = hexNibble(lc);
     let b = 0;
@@ -380,7 +299,7 @@ export function decodeHex(input: string): Uint8Array {
     out[i] = b;
   }
   if ((n & 1) === 1 && input.charCodeAt(n - 1) >= 0x80) {
-    return decodeHexBytes(rawStringBytes(input));
+    return decodeHexBytes(rawStringToBytes(input));
   }
   return out;
 }
