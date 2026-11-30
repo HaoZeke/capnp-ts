@@ -17,6 +17,9 @@ function hasCapnp(): boolean {
 const STUB = `
 export class Ptr {
   getP(_index: number, _expected?: "struct" | "text" | "data" | "copy" | "list"): Ptr { return this; }
+  readStructPointer(_index: number, _fallback?: Ptr | null): Ptr { return this; }
+  readListPointer(_index: number, _fallback?: Ptr | null): Ptr { return this; }
+  getAnyPointer(_index: number): Ptr { return this; }
   listLen(): number { return 0; }
   listGetStruct(_index: number): Ptr { return this; }
   listGetP(_index: number): Ptr { return this; }

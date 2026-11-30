@@ -120,11 +120,11 @@ describe.skipIf(!hasCapnp())("generated list evolution", () => {
 
     const gen = await emit(narrow);
     expect(gen.src).toContain(
-      "return Root_getVals(ptr).listGetStruct(index).getP(0)",
+      "return Root_getVals(ptr).listGetPointerElement(index)",
     );
     const caps = await emit(iface);
     expect(caps.src).toContain(
-      "return Root_getCaps(ptr).listGetStruct(index).getP(0)",
+      "return Root_getCaps(ptr).listGetPointerElement(index)",
     );
 
     const down = Message.fromFlat(

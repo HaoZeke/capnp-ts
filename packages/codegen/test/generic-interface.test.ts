@@ -21,8 +21,12 @@ export class Ptr {
   getU64(_offset: number): bigint { return 0n; }
   getText(_index: number): string { return ""; }
   getP(_index: number): Ptr { return this; }
+  readStructPointer(_index: number, _fallback?: Ptr | null): Ptr { return this; }
+  readListPointer(_index: number, _fallback?: Ptr | null): Ptr { return this; }
+  getAnyPointer(_index: number): Ptr { return this; }
   listLen(): number { return 0; }
   listGetStruct(_index: number): Ptr { return this; }
+  listGetPointerElement(_index: number): Ptr { return this; }
   listGetP(_index: number): Ptr { return this; }
   listGetText(_index: number): string { return ""; }
 }

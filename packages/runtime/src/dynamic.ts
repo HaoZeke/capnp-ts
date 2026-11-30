@@ -1204,10 +1204,13 @@ export class DynamicStructReader {
     }
 
     const dval = field.defaultValue;
-    const slotPtr = (): Ptr =>
-      this.ptr.kind === PtrKind.Struct
-        ? this.ptr.getP(field.offset)
-        : Ptr.nullPtr(this.ptr.msg, 0, 0, this.ptr.depth);
+    const slotPtr = (
+      expected?: "struct" | "text" | "data" | "copy" | "list" | "any",
+    ): Ptr => this.ptr.getP(field.offset, expected);
+    const pointerFallback = (kind: "struct" | "list"): Ptr | null =>
+      (dval.which === kind || dval.which === "anyPointer") && !dval.ptr.isNull
+        ? dval.ptr
+        : null;
 
     switch (t.whichCode) {
       case TypeKind.Void:
@@ -1283,7 +1286,7 @@ export class DynamicStructReader {
         return DynamicValueReader.fromEnum(new DynamicEnum(t.asEnum(), ord));
       }
       case TypeKind.Text: {
-        const p = slotPtr();
+        const p = slotPtr("text");
         if (p.isNull) {
           if (dval.which === "text") {
             return DynamicValueReader.fromTextBytes(readPtrAsTextBytes(dval.ptr));
@@ -1296,7 +1299,7 @@ export class DynamicStructReader {
         return DynamicValueReader.fromTextBytes(readPtrAsTextBytes(p));
       }
       case TypeKind.Data: {
-        const p = slotPtr();
+        const p = slotPtr("data");
         if (p.isNull) {
           if (dval.which === "data") return DynamicValueReader.fromData(dval.value);
           if (dval.which === "anyPointer" && !dval.ptr.isNull) {
@@ -1306,36 +1309,20 @@ export class DynamicStructReader {
         }
         return DynamicValueReader.fromData(readPtrAsData(p, EMPTY_BYTES));
       }
-      case TypeKind.Struct: {
-        const p = slotPtr();
-        if (p.isNull) {
-          if (
-            (dval.which === "struct" || dval.which === "anyPointer") &&
-            !dval.ptr.isNull
-          ) {
-            return DynamicValueReader.fromStruct(
-              new DynamicStructReader(t.asStruct(), dval.ptr),
-            );
-          }
-        }
+      case TypeKind.Struct:
         return DynamicValueReader.fromStruct(
-          new DynamicStructReader(t.asStruct(), p),
+          new DynamicStructReader(
+            t.asStruct(),
+            this.ptr.readStructPointer(field.offset, pointerFallback("struct")),
+          ),
         );
-      }
-      case TypeKind.List: {
-        const p = slotPtr();
-        if (p.isNull) {
-          if (
-            (dval.which === "list" || dval.which === "anyPointer") &&
-            !dval.ptr.isNull
-          ) {
-            return DynamicValueReader.fromList(
-              new DynamicListReader(t.asList(), dval.ptr),
-            );
-          }
-        }
-        return DynamicValueReader.fromList(new DynamicListReader(t.asList(), p));
-      }
+      case TypeKind.List:
+        return DynamicValueReader.fromList(
+          new DynamicListReader(
+            t.asList(),
+            this.ptr.readListPointer(field.offset, pointerFallback("list")),
+          ),
+        );
       case TypeKind.Interface: {
         const p = slotPtr();
         if (p.isNull) {
@@ -1353,7 +1340,7 @@ export class DynamicStructReader {
         );
       }
       case TypeKind.AnyPointer: {
-        const p = slotPtr();
+        const p = this.ptr.getAnyPointer(field.offset);
         if (p.isNull && dval.which === "anyPointer" && !dval.ptr.isNull) {
           return DynamicValueReader.fromAnyPointer(dval.ptr);
         }
@@ -2237,7 +2224,6 @@ export class DynamicListReader implements Iterable<DynamicValueReader> {
     }
 
     const isComposite = this.ptr.esize === ElemSize.Composite;
-    const compStruct = isComposite ? this.ptr.listGetStruct(index) : null;
 
     switch (elemType.whichCode) {
       case TypeKind.Void:
@@ -2259,101 +2245,89 @@ export class DynamicListReader implements Iterable<DynamicValueReader> {
         );
         return DynamicValueReader.fromBool(this.ptr.listGetBool(index));
       case TypeKind.Int8: {
-        const u = compStruct
-          ? this.readCompositePrimU8(compStruct)
+        const u = isComposite
+          ? this.ptr.listGetU8(index)
           : this.readPrimBytes(index, 1)[0]!;
         return DynamicValueReader.fromInt((u << 24) >> 24);
       }
       case TypeKind.UInt8: {
-        const u = compStruct
-          ? this.readCompositePrimU8(compStruct)
+        const u = isComposite
+          ? this.ptr.listGetU8(index)
           : this.readPrimBytes(index, 1)[0]!;
         return DynamicValueReader.fromUInt(u);
       }
       case TypeKind.Int16: {
-        const u = compStruct
-          ? this.readCompositePrimU16(compStruct)
+        const u = isComposite
+          ? this.ptr.listGetU16(index)
           : loadU16(this.readPrimBytes(index, 2), 0);
         return DynamicValueReader.fromInt((u << 16) >> 16);
       }
       case TypeKind.UInt16: {
-        const u = compStruct
-          ? this.readCompositePrimU16(compStruct)
+        const u = isComposite
+          ? this.ptr.listGetU16(index)
           : loadU16(this.readPrimBytes(index, 2), 0);
         return DynamicValueReader.fromUInt(u);
       }
       case TypeKind.Enum: {
-        const u = compStruct
-          ? this.readCompositePrimU16(compStruct)
+        const u = isComposite
+          ? this.ptr.listGetU16(index)
           : loadU16(this.readPrimBytes(index, 2), 0);
         return DynamicValueReader.fromEnum(
           new DynamicEnum(elemType.asEnum(), u),
         );
       }
       case TypeKind.Int32: {
-        const u = compStruct
-          ? this.readCompositePrimU32(compStruct)
+        const u = isComposite
+          ? this.ptr.listGetU32(index)
           : loadU32(this.readPrimBytes(index, 4), 0);
         return DynamicValueReader.fromInt(u | 0);
       }
       case TypeKind.UInt32: {
-        const u = compStruct
-          ? this.readCompositePrimU32(compStruct)
+        const u = isComposite
+          ? this.ptr.listGetU32(index)
           : loadU32(this.readPrimBytes(index, 4), 0);
         return DynamicValueReader.fromUInt(u >>> 0);
       }
       case TypeKind.Float32: {
-        const bits = compStruct
-          ? this.readCompositePrimU32(compStruct)
+        const bits = isComposite
+          ? this.ptr.listGetU32(index)
           : loadU32(this.readPrimBytes(index, 4), 0);
         return DynamicValueReader.fromFloat32Bits(bits >>> 0);
       }
       case TypeKind.Int64: {
-        const u = compStruct
-          ? this.readCompositePrimU64(compStruct)
+        const u = isComposite
+          ? this.ptr.listGetU64(index)
           : loadU64(this.readPrimBytes(index, 8), 0);
         return DynamicValueReader.fromInt(BigInt.asIntN(64, u));
       }
       case TypeKind.UInt64: {
-        const u = compStruct
-          ? this.readCompositePrimU64(compStruct)
+        const u = isComposite
+          ? this.ptr.listGetU64(index)
           : loadU64(this.readPrimBytes(index, 8), 0);
         return DynamicValueReader.fromUInt(u);
       }
       case TypeKind.Float64: {
-        const bits = compStruct
-          ? this.readCompositePrimU64(compStruct)
+        const bits = isComposite
+          ? this.ptr.listGetU64(index)
           : loadU64(this.readPrimBytes(index, 8), 0);
         return DynamicValueReader.fromFloat64Bits(bits);
       }
       case TypeKind.Text:
-        if (compStruct) {
-          assertCapnp(
-            this.ptr.pwords >= 1,
-            "KIND",
-            "expected pointer list, got data-only struct list",
-          );
-          return DynamicValueReader.fromTextBytes(readPtrAsTextBytes(compStruct.getP(0)));
-        }
-        return DynamicValueReader.fromTextBytes(readPtrAsTextBytes(this.readPtrElem(index)));
+        return DynamicValueReader.fromTextBytes(
+          readPtrAsTextBytes(this.ptr.listGetPointerElement(index, "text")),
+        );
       case TypeKind.Data: {
-        const p = compStruct
-          ? this.readCompositePtr(compStruct)
-          : this.readPtrElem(index);
+        const p = this.ptr.listGetPointerElement(index, "data");
         return DynamicValueReader.fromData(readPtrAsData(p, EMPTY_BYTES));
       }
       case TypeKind.List: {
-        const p = compStruct
-          ? this.readCompositePtr(compStruct)
-          : this.readPtrElem(index);
+        const p = this.ptr.listGetPointerElement(index, "list");
         return DynamicValueReader.fromList(
           new DynamicListReader(elemType.asList(), p),
         );
       }
       case TypeKind.Interface: {
-        const p = compStruct
-          ? this.readCompositePtr(compStruct)
-          : this.readPtrElem(index);
+        const p = this.ptr.listGetPointerElement(index);
         if (p.isNull) {
           return DynamicValueReader.fromCapability(
             new DynamicCapabilityClient(elemType.asInterface(), null),
@@ -2365,51 +2339,12 @@ export class DynamicListReader implements Iterable<DynamicValueReader> {
         );
       }
       case TypeKind.AnyPointer: {
-        const p = compStruct
-          ? this.readCompositePtr(compStruct)
-          : this.readPtrElem(index);
+        const p = this.ptr.listGetPointerElement(index, "any");
         return DynamicValueReader.fromAnyPointer(p);
       }
       default:
         return DynamicValueReader.UNKNOWN;
     }
-  }
-
-  private assertCompositeData(): void {
-    assertCapnp(
-      this.ptr.dwords >= 1,
-      "KIND",
-      "expected primitive list, got pointer-only struct list",
-    );
-  }
-
-  private readCompositePrimU8(el: Ptr): number {
-    this.assertCompositeData();
-    return el.getU8(0);
-  }
-
-  private readCompositePrimU16(el: Ptr): number {
-    this.assertCompositeData();
-    return el.getU16(0);
-  }
-
-  private readCompositePrimU32(el: Ptr): number {
-    this.assertCompositeData();
-    return el.getU32(0);
-  }
-
-  private readCompositePrimU64(el: Ptr): bigint {
-    this.assertCompositeData();
-    return el.getU64(0);
-  }
-
-  private readCompositePtr(el: Ptr): Ptr {
-    assertCapnp(
-      this.ptr.pwords >= 1,
-      "KIND",
-      "expected pointer list, got data-only struct list",
-    );
-    return el.getP(0);
   }
 
   private readPrimBytes(index: number, minBytes: number): Uint8Array {
@@ -2441,15 +2376,6 @@ export class DynamicListReader implements Iterable<DynamicValueReader> {
     const s = this.ptr.msg.segs[this.ptr.seg]!;
     const off = this.ptr.word * WORD_BYTES + index * srcBytes;
     return s.data.subarray(off, off + minBytes);
-  }
-
-  private readPtrElem(index: number): Ptr {
-    assertCapnp(
-      this.ptr.esize === ElemSize.Pointer,
-      "SCHEMA",
-      "expected pointer list",
-    );
-    return this.ptr.listGetP(index);
   }
 
   *[Symbol.iterator](): Iterator<DynamicValueReader> {

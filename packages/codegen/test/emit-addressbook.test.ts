@@ -327,8 +327,10 @@ describe("Field.defaultValue walk", () => {
     expect(src).toContain("ptr.getData(1, SINK_PAYLOAD_DEFAULT)");
     expect(src).toContain("const SINK_ORIGIN_DEFAULT_BYTES = new Uint8Array([");
     expect(src).toContain("const SINK_SCORES_DEFAULT_BYTES = new Uint8Array([");
-    expect(src).toContain("p.kind === PtrKind.Null ? SINK_ORIGIN_DEFAULT_PTR : p");
-    expect(src).toContain("p.kind === PtrKind.Null ? SINK_SCORES_DEFAULT_PTR : p");
+    expect(src).toContain("readStructPointer(");
+    expect(src).toContain("SINK_ORIGIN_DEFAULT_PTR");
+    expect(src).toContain("readListPointer(");
+    expect(src).toContain("SINK_SCORES_DEFAULT_PTR");
     expect(src).toContain("ptr.getF64(");
     expect(src).toContain("ptr.getBool(");
 

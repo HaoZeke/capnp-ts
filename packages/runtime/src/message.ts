@@ -455,7 +455,14 @@ const DATA_OOB = kjExpected(
   `Message contained out-of-bounds data pointer. ${OUT_OF_BOUNDS_DETAIL}`,
 );
 
-type Expect = "struct" | "text" | "data" | "copy" | "list";
+type Expect = "struct" | "text" | "data" | "copy" | "list" | "any";
+
+/** A reader C++ built with nestingLimit 0x7fffffff. Negative so a missed check still does not cap it. */
+const OPEN_DEPTH = -1;
+
+/** One re-viewed message per source message and depth limit. Pointers differ by depth. */
+const defaultViewMessages = new WeakMap<Message, Map<number, Message>>();
+const defaultViewPtrs = new WeakMap<Message, Map<string, Ptr>>();
 
 /** `readListPointer` when the pointer is not a list. `wireKind` is the wire enum. */
 function listPointerMessage(wireKind: number): string {
@@ -505,6 +512,19 @@ const TEXT_EMPTY = kjExpected(
   "Message contains text that is not NUL-terminated.",
   "0 > 0",
 );
+
+/** A struct or list spends one level. Text, data, and an already-open reader do not. */
+function enforceNesting(m: Message, depth: number, expected?: Expect): void {
+  if (depth < 0 || expected === "text" || expected === "data") return;
+  if (depth >= m.depthLimit) {
+    throw new CapnpError(
+      "DEPTH",
+      expected === "copy"
+        ? "expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested."
+        : DEPTH_MSG,
+    );
+  }
+}
 
 function boundsWord(
   m: Message,
@@ -619,15 +639,12 @@ function resolveWord(
   if (w === 0n && !fromFar) return Ptr.nullPtr(m, seg, word, depth);
 
   const kind = wpKind(w);
-  // nestingLimit is decremented once per struct or list pointer, including the
-  // root. Null pointers are answered before the limit is consulted.
-  if (kind !== WireKind.Cap && depth >= m.depthLimit) {
-    throw new CapnpError(
-      "DEPTH",
-      expected === "copy"
-        ? "expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested."
-        : DEPTH_MSG,
-    );
+  // Null words return above, before the limit. A level is spent only for a
+  // struct or list. Text and data stay at the caller's depth.
+  // AnyPointer is typed after the landing is known, so a byte blob is not charged
+  // before a far hop the way a struct or list read is.
+  if (kind !== WireKind.Cap && expected !== "any" && depth >= m.depthLimit) {
+    enforceNesting(m, depth, expected);
   }
   if (kind === WireKind.Far) {
     // followFars is one hop. A second far word is a non-struct/non-list pointer.
@@ -675,6 +692,7 @@ function resolveWord(
         // Kind is checked before the struct body, so a huge data section
         // still reports the list mismatch.
         rejectUnlessList(expected, WireKind.Struct);
+        if (expected === "any") enforceNesting(m, depth);
         const dwords = wpStructDwords(tag);
         const pwords = wpStructPwords(tag);
         if (dwords || pwords) {
@@ -689,6 +707,7 @@ function resolveWord(
         if (expected === "struct") {
           throw new CapnpError("KIND", nonStructPointerMessage(WireKind.List));
         }
+        if (expected === "any" && wpListEsize(tag) !== ElemSize.Byte) enforceNesting(m, depth);
         return finishList(
           m,
           cseg,
@@ -724,6 +743,7 @@ function resolveWord(
   rejectUnlessList(expected, kind);
 
   if (kind === WireKind.Struct) {
+    if (expected === "any") enforceNesting(m, depth);
     const off = wpOffset(w);
     const body = word + 1 + off;
     const dwords = wpStructDwords(w);
@@ -744,6 +764,7 @@ function resolveWord(
     if ((expected === "text" || expected === "data") && wpListEsize(w) !== ElemSize.Byte) {
       throw new CapnpError("KIND", nonBytesBlobMessage(expected));
     }
+    if (expected === "any" && wpListEsize(w) !== ElemSize.Byte) enforceNesting(m, depth);
     const off = wpOffset(w);
     return finishList(
       m,
@@ -907,8 +928,8 @@ export class Ptr {
   readonly bodyByte: number;
   readonly dataBits: number;
   /**
-   * Nesting level at which this handle was resolved (root = 0). Subsequent
-   * getP / listGetP walks use depth+1 against msg.depthLimit (capnp-fortran).
+   * Level at which this struct or list was entered (root = 0). Text and data
+   * do not advance it. Child struct and list walks use depth + 1.
    */
   readonly depth: number;
 
@@ -1083,7 +1104,7 @@ export class Ptr {
    * `expected` checks the wire kind before the pointed-to object's bounds,
    * as capnp-C++ `readStructPointer` / `readTextPointer` do.
    */
-  getP(ptrIndex: number, expected?: "struct" | "text" | "data" | "copy" | "list"): Ptr {
+  getP(ptrIndex: number, expected?: "struct" | "text" | "data" | "copy" | "list" | "any"): Ptr {
     // A null struct reads as empty: every pointer slot is null, and getters
     // then return the schema default. A list or capability still mismatches.
     if (this.kind === PtrKind.Null) {
@@ -1098,10 +1119,117 @@ export class Ptr {
       this.msg,
       this.seg,
       this.word + this.dwords + ptrIndex,
-      this.depth + 1,
+      this.childDepth(),
       0,
       expected,
     );
+  }
+
+  /** AnyPointer field. A byte blob spends nothing; a struct or list still does. */
+  getAnyPointer(index: number): Ptr {
+    return this.getP(index, "any");
+  }
+
+  /** `getAs<Text>`: null is empty, a byte list is the text, anything else mismatches. */
+  asText(): string {
+    if (this.kind === PtrKind.Null) return "";
+    if (this.kind === PtrKind.List && this.esize === ElemSize.Byte) return decodeWireText(this);
+    throw new CapnpError("KIND");
+  }
+
+  /**
+   * C++ `readStructPointer`. A null whose default is also null, and a slot
+   * past the pointer section, become unlimited before the nesting check.
+   * An in-range null with a struct default spends one level, then the default
+   * is read under this reader's limit.
+   */
+  readStructPointer(index: number, fallback: Ptr | null = null): Ptr {
+    return this.readNested(index, "struct", fallback);
+  }
+
+  /** C++ `readListPointer`, with the same null and out-of-range rules. */
+  readListPointer(index: number, fallback: Ptr | null = null): Ptr {
+    return this.readNested(index, "list", fallback);
+  }
+
+  /**
+   * Read `fallback` when this slot is null. The null is already at the depth
+   * of the entry, which is how `getP` hands a missing pointer to a default.
+   */
+  adoptDefault(fallback: Ptr): Ptr {
+    if (this.kind !== PtrKind.Null) return this;
+    if (fallback.kind !== PtrKind.Struct && fallback.kind !== PtrKind.List) return fallback;
+    if (this.depth < 0) return Ptr.viewed(fallback, OPEN_DEPTH);
+    enforceNesting(this.msg, this.depth);
+    return Ptr.viewed(fallback, this.depth, this.msg.depthLimit);
+  }
+
+  private childDepth(): number {
+    return this.depth < 0 ? OPEN_DEPTH : this.depth + 1;
+  }
+
+  private readNested(index: number, expected: "struct" | "list", fallback: Ptr | null): Ptr {
+    if (this.kind === PtrKind.Null) return this.finishDefault(fallback, true);
+    assertCapnp(this.kind === PtrKind.Struct, "KIND");
+    if (index < 0 || index >= this.pwords) return this.finishDefault(fallback, true);
+    const wordIndex = this.word + this.dwords + index;
+    if (this.msg.readWord(this.seg, wordIndex) === 0n) {
+      return this.finishDefault(fallback, this.depth < 0);
+    }
+    return resolvePtr(this.msg, this.seg, wordIndex, this.childDepth(), 0, expected);
+  }
+
+  /** `open` is C++ nestingLimit 0x7fffffff, applied before the check. */
+  private finishDefault(fallback: Ptr | null, open: boolean): Ptr {
+    if (fallback === null || (fallback.kind !== PtrKind.Struct && fallback.kind !== PtrKind.List)) {
+      return Ptr.nullPtr(this.msg, this.seg, 0, OPEN_DEPTH);
+    }
+    if (open) return Ptr.viewed(fallback, OPEN_DEPTH);
+    const depth = this.depth + 1;
+    enforceNesting(this.msg, depth);
+    return Ptr.viewed(fallback, depth, this.msg.depthLimit);
+  }
+
+  /** Share one message per default and limit. A different depth is a different pointer. */
+  private static viewed(fallback: Ptr, depth: number, depthLimit = 0x7fffffff): Ptr {
+    const limit = depth < 0 ? 0x7fffffff : depthLimit;
+    let messages = defaultViewMessages.get(fallback.msg);
+    if (!messages) {
+      messages = new Map();
+      defaultViewMessages.set(fallback.msg, messages);
+    }
+    let view = messages.get(limit);
+    if (!view) {
+      view = Message.fromSegments(
+        fallback.msg.segs.map((s) => ({ data: s.data, words: s.words })),
+        { depthLimit: limit, traversalWords: Number.POSITIVE_INFINITY },
+      );
+      messages.set(limit, view);
+    }
+    let ptrs = defaultViewPtrs.get(view);
+    if (!ptrs) {
+      ptrs = new Map();
+      defaultViewPtrs.set(view, ptrs);
+    }
+    const key = `${depth}:${fallback.seg}:${fallback.word}:${fallback.kind}:${fallback.dwords}:${fallback.pwords}:${fallback.esize}:${fallback.count}`;
+    const hit = ptrs.get(key);
+    if (hit) return hit;
+    const ptr = new Ptr({
+      msg: view,
+      seg: fallback.seg,
+      word: fallback.word,
+      kind: fallback.kind,
+      dwords: fallback.dwords,
+      pwords: fallback.pwords,
+      esize: fallback.esize,
+      count: fallback.count,
+      stepWords: fallback.stepWords,
+      bodyByte: fallback.bodyByte,
+      dataBits: fallback.dataBits,
+      depth,
+    });
+    ptrs.set(key, ptr);
+    return ptr;
   }
 
   /**
@@ -1153,14 +1281,7 @@ export class Ptr {
     assertCapnp(this.kind === PtrKind.List, "KIND");
     assertCapnp(index >= 0 && index < this.count, "BOUNDS");
     if (this.esize === ElemSize.Pointer) {
-      return resolvePtr(
-        this.msg,
-        this.seg,
-        this.word + index,
-        this.depth + 1,
-        0,
-        expected,
-      );
+      return resolvePtr(this.msg, this.seg, this.word + index, this.childDepth(), 0, expected);
     }
     if (this.esize === ElemSize.Composite) {
       return Ptr.struct(
@@ -1180,9 +1301,36 @@ export class Ptr {
    * remaining nesting budget and hands the element one level less.
    */
   private elementDepth(): number {
+    if (this.depth < 0) return this.depth;
     const depth = this.depth + 1;
-    if (depth >= this.msg.depthLimit) throw new CapnpError("DEPTH");
+    enforceNesting(this.msg, depth);
     return depth;
+  }
+
+  /**
+   * C++ `getPointerElement`. The element pointer is read at the list's
+   * remaining depth. A composite element's pointer is not a struct entry.
+   */
+  listGetPointerElement(
+    index: number,
+    expected?: "struct" | "text" | "data" | "copy" | "list" | "any",
+  ): Ptr {
+    assertCapnp(this.kind === PtrKind.List, "KIND", "expected a list");
+    assertCapnp(index >= 0 && index < this.count, "BOUNDS");
+    const depth = this.childDepth();
+    if (this.esize === ElemSize.Composite) {
+      assertCapnp(
+        this.pwords >= 1,
+        "KIND",
+        "expected pointer list, got data-only struct list",
+      );
+      const wordIndex = this.word + index * this.stepWords + this.dwords;
+      return resolvePtr(this.msg, this.seg, wordIndex, depth, 0, expected);
+    }
+    if (this.esize === ElemSize.Pointer) {
+      return resolvePtr(this.msg, this.seg, this.word + index, depth, 0, expected);
+    }
+    throw new CapnpError("KIND", "expected a pointer list");
   }
 
   listGetp(index: number): Ptr {
@@ -1283,23 +1431,19 @@ export class Ptr {
     assertCapnp(index >= 0, "BOUNDS");
     // List(Text) is a pointer list. C++ rejects data lists and data-only structs.
     this.assertListCompat(0, 1);
-    if (this.esize === ElemSize.Pointer) {
-      const elem = this.listGetP(index);
-      if (elem.kind === PtrKind.Null) return "";
-      if (elem.kind === PtrKind.List && elem.esize === ElemSize.Byte) {
-        const s = elem.msg.segs[elem.seg]!;
-        const start = elem.word * WORD_BYTES;
-        assertCapnp(
-          elem.count > 0 && s.data[start + elem.count - 1] === 0,
-          "TEXT",
-          "Text pointer is not NUL-terminated",
-        );
-        return new TextDecoder("utf-8", { ignoreBOM: true }).decode(s.data.subarray(start, start + elem.count - 1));
-      }
-      throw new CapnpError("KIND");
-    }
-    if (this.esize === ElemSize.Composite) {
-      return this.listGetStruct(index).getText(0);
+    const elem = this.listGetPointerElement(index, "text");
+    if (elem.kind === PtrKind.Null) return "";
+    if (elem.kind === PtrKind.List && elem.esize === ElemSize.Byte) {
+      const s = elem.msg.segs[elem.seg]!;
+      const start = elem.word * WORD_BYTES;
+      assertCapnp(
+        elem.count > 0 && s.data[start + elem.count - 1] === 0,
+        "TEXT",
+        "Text pointer is not NUL-terminated",
+      );
+      return new TextDecoder("utf-8", { ignoreBOM: true }).decode(
+        s.data.subarray(start, start + elem.count - 1),
+      );
     }
     throw new CapnpError("KIND");
   }

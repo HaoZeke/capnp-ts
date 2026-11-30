@@ -34,7 +34,7 @@ describe("struct pointer kind", () => {
       "@0x8a7b6c5d4e3f2011;\nstruct Item { n @0 :UInt32; }\nstruct Root { item @0 :Item; }\n",
       "plain",
     );
-    expect(src).toContain('return ptr.getP(0, "struct")');
+    expect(src).toContain("return ptr.readStructPointer(0) as Item_Ptr;");
   });
 
   test("default-bytes struct getter passes the struct kind", async () => {
@@ -43,9 +43,8 @@ describe("struct pointer kind", () => {
       "dflt",
     );
     expect(src).toContain("const ROOT_PRIMED_DEFAULT_BYTES = new Uint8Array([");
-    expect(src).toContain('const p = ptr.getP(0, "struct")');
     expect(src).toContain(
-      "return (p.kind === PtrKind.Null ? ROOT_PRIMED_DEFAULT_PTR : p) as Item_Ptr;",
+      "return ptr.readStructPointer(0, ROOT_PRIMED_DEFAULT_PTR) as Item_Ptr;",
     );
   });
 
@@ -55,22 +54,24 @@ describe("struct pointer kind", () => {
       "brand",
     );
     expect(src).toContain(
-      'return ptr.getP(0, "struct") as Box_Ptr<Item_Ptr>;',
+      "return ptr.readStructPointer(0) as Box_Ptr<Item_Ptr>;",
     );
-    expect(src).toContain("return ptr.getP(0) as T;");
+    expect(src).toContain("return ptr.getAnyPointer(0) as T;");
   });
 
-  test("list, interface, and anyPointer getters match base codegen", async () => {
+  test("list and anyPointer getters use the shared pointer read", async () => {
     const src = await emit(
       "@0x8a7b6c5d4e3f2011;\ninterface Calc { eval @0 (x :Int32) -> (y :Int32); }\nstruct Root { nums @0 :List(UInt32); calc @1 :Calc; raw @2 :AnyPointer; }\n",
       "rest",
     );
-    expect(src).toContain("export function Root_getNums(ptr: Ptr): Ptr {\n  return ptr.getP(0) as Ptr;\n}");
+    expect(src).toContain(
+      "export function Root_getNums(ptr: Ptr): Ptr {\n  return ptr.readListPointer(0) as Ptr;\n}",
+    );
     expect(src).toContain(
       "export function Root_getCalc(ptr: Ptr): Calc_Capability {\n  return ptr.getP(1) as Calc_Capability;\n}",
     );
     expect(src).toContain(
-      "export function Root_getRaw(ptr: Ptr): CapnpAnyPointer {\n  return ptr.getP(2) as CapnpAnyPointer;\n}",
+      "export function Root_getRaw(ptr: Ptr): CapnpAnyPointer {\n  return ptr.getAnyPointer(2) as CapnpAnyPointer;\n}",
     );
   });
 });

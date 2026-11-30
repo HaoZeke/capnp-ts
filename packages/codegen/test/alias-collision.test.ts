@@ -143,6 +143,9 @@ describe("unrequested external aliases", () => {
       `export class Ptr {
   kind = 0;
   getP(_index: number, _expected?: "struct" | "text" | "data" | "copy" | "list"): Ptr { return this; }
+  readStructPointer(_index: number, _fallback?: Ptr | null): Ptr { return this; }
+  readListPointer(_index: number, _fallback?: Ptr | null): Ptr { return this; }
+  getAnyPointer(_index: number): Ptr { return this; }
   getU16(_byte: number, _dflt?: number): number { return 0; }
 }
 export class StructBuilder {

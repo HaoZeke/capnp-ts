@@ -1029,21 +1029,38 @@ function emitFieldGetter(
         generic = ownerGenericClause(owner, anyTy.genericParam);
       }
       const kindArg = t.which === "struct" ? `, "struct"` : "";
+      const readField = (fallback: string | null): string => {
+        if (t.which === "struct") {
+          return fallback === null
+            ? `ptr.readStructPointer(${off})`
+            : `ptr.readStructPointer(${off}, ${fallback})`;
+        }
+        if (t.which === "list") {
+          return fallback === null
+            ? `ptr.readListPointer(${off})`
+            : `ptr.readListPointer(${off}, ${fallback})`;
+        }
+        if (t.which === "anyPointer") return `ptr.getAnyPointer(${off})`;
+        return `ptr.getP(${off}${kindArg})`;
+      };
       if (ptrDefaultBytes && ptrDefaultBytes.length > 0) {
         const dflt = `${upperSnake(typeName)}_${upperSnake(fname)}_DEFAULT`;
+        const nested = t.which === "struct" || t.which === "list";
+        const body = nested
+          ? `  return ${readField(`${dflt}_PTR`)} as ${retType};`
+          : `  const p = ${readField(null)};\n  return (p.kind === PtrKind.Null ? ${dflt}_PTR : p) as ${retType};`;
         lines.push(
           `const ${dflt}_BYTES = new Uint8Array([${ptrDefaultBytes.join(", ")}]);`,
           `const ${dflt}_PTR = CapnpMessage.fromFlat(${dflt}_BYTES).root();`,
           `export function ${fn}${generic}(${recv}): ${retType} {`,
-          `  const p = ptr.getP(${off}${kindArg});`,
-          `  return (p.kind === PtrKind.Null ? ${dflt}_PTR : p) as ${retType};`,
+          body,
           `}`,
           ``,
         );
       } else {
         lines.push(
           `export function ${fn}${generic}(${recv}): ${retType} {`,
-          `  return ptr.getP(${off}${kindArg}) as ${retType};`,
+          `  return ${readField(null)} as ${retType};`,
           `}`,
           ``,
         );
@@ -1062,13 +1079,12 @@ function emitFieldGetter(
               : elem.which === "interface"
                 ? ptrTypeForInterface(elem.typeId, ctx, elem.brand, owner)
                 : "Ptr";
-          // Struct elements upgrade from primitive, text, and void lists.
-          // List and interface elements are pointer 0 of that struct, which
-          // is also how a composite list downgrades to a pointer list.
+          // Struct elements are a struct entry. List and interface elements are
+          // the pointer itself, including pointer 0 of a composite element.
           const read =
             elem.which === "struct"
               ? `listGetStruct(index) as ${elemType}`
-              : `listGetStruct(index).getP(0) as ${elemType}`;
+              : `listGetPointerElement(index) as ${elemType}`;
           lines.push(
             `export function ${fn}Len${generic}(${recv}): number {`,
             `  return ${fn}(ptr).listLen();`,
@@ -1864,7 +1880,14 @@ export function emitModuleSource(
     nodes.some(
       (n) => n.which === "const" && !!n.const && isPointerValue(n.const.value),
     );
-  const needsPtrKindImport = hasPointerFieldDefaults;
+  const needsPtrKindImport = nodes.some(
+    (n) =>
+      n.which === "struct" &&
+      (n.struct?.fields ?? []).some((f) => {
+        const which = f.slot?.type.which;
+        return !!fieldPointerDefaultBytes(f) && which !== "struct" && which !== "list";
+      }),
+  );
   const needsAnyPointerWrappers = nodes.some(
     (n) =>
       n.which === "struct" &&
