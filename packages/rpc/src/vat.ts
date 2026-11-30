@@ -9,11 +9,11 @@
  *
  * Levels 0 through 2 of rpc.capnp are the first half of this file:
  * bootstrap, calls, returns, finish, release, resolve and disembargo.
- * Level 3 (`Provide`/`Accept`, introductions) and level 4 (`Join`) are
- * the second half; both need a vat that spans connections, which is
- * `Vat`.
+ * Level 3 (`Provide`/`Accept`, introductions) needs a `Vat` that spans
+ * connections. `Join` is echoed as unimplemented, as capnp-C++ 1.4 does.
  */
 import {
+  DEFAULT_TRAVERSAL_WORDS,
   ElemSize,
   Message as CapnpMessage,
   MessageBuilder,
@@ -120,9 +120,6 @@ import {
   Finish_getQuestionId,
   Finish_getReleaseResultCaps,
   Finish_getRequireEarlyCancellationWorkaround,
-  Join_getKeyPart,
-  Join_getQuestionId,
-  Join_getTarget,
   MESSAGE_DWORDS,
   MESSAGE_PWORDS,
   MESSAGE_TARGET_DWORDS,
@@ -131,7 +128,6 @@ import {
   Message_getAccept,
   Message_getProvide,
   Message_getResolve,
-  Message_getJoin,
   Message_which,
   MessageTarget,
   MessageTarget_getImportedCap,
@@ -163,15 +159,7 @@ import {
   Resolve_getPromiseId,
   Resolve_which,
 } from "./rpc.capnp.ts";
-import {
-  JOIN_KEY_PART_DWORDS,
-  JOIN_KEY_PART_PWORDS,
-  JOIN_RESULT_DWORDS,
-  JOIN_RESULT_PWORDS,
-  JoinKeyPart_getJoinId,
-  JoinKeyPart_getPartCount,
-  JoinKeyPart_getPartNum,
-} from "./rpc-twoparty.capnp.ts";
+import { JOIN_KEY_PART_DWORDS, JOIN_KEY_PART_PWORDS } from "./rpc-twoparty.capnp.ts";
 import {
   PROVISION_ID_DWORDS,
   PROVISION_ID_PWORDS,
@@ -218,8 +206,6 @@ const OFF = {
   disembargoContextValue: 0,
   resolveUnion: 4,
   exceptionType: 4,
-  joinResultJoinId: 0,
-  joinResultSucceeded: 32, // bit offset
 } as const;
 
 const EXCEPTION_TYPES: Record<ExceptionType, number> = {
@@ -328,17 +314,29 @@ let emptyStruct: Ptr | undefined;
 
 /**
  * True when `p` or a pointer it reaches is a capability.
- * The walk matches `WireHelpers::totalSize`: a capability is only counted,
- * and a later structural error still throws. `setUnimplemented` calls
- * `totalSize` before the copy, so that error is the one the peer reports.
+ *
+ * The walk is `WireHelpers::totalSize`, then the charge is given back.
+ * `setUnimplemented` sizes with `totalSize` and unreads before it copies,
+ * so a list that fits the traversal limit once still fits the copy. A
+ * capability is only counted, and a later structural error still throws.
+ * Composite-list element pointers are read at the list's nesting.
+ * `totalSize` does not pass through `getStructElement`, which would spend
+ * a level the capability check never gets back.
  */
 function messageHasCapability(p: Ptr): boolean {
+  const before = p.msg.remainingTraversal();
+  const found = totalSizeHasCapability(p);
+  p.msg.unread(before - p.msg.remainingTraversal());
+  return found;
+}
+
+function totalSizeHasCapability(p: Ptr): boolean {
   if (p.kind === PtrKind.Cap) return true;
   if (p.kind === PtrKind.Null) return false;
   if (p.kind === PtrKind.Struct) {
     let found = false;
     for (let i = 0; i < p.pwords; i++) {
-      if (messageHasCapability(p.getP(i, "copy"))) found = true;
+      if (totalSizeHasCapability(p.getP(i, "copy"))) found = true;
     }
     return found;
   }
@@ -346,13 +344,12 @@ function messageHasCapability(p: Ptr): boolean {
     let found = false;
     if (p.esize === ElemSize.Pointer) {
       for (let i = 0; i < p.listLen(); i++) {
-        if (messageHasCapability(p.listGetP(i, "copy"))) found = true;
+        if (totalSizeHasCapability(p.listGetP(i, "copy"))) found = true;
       }
     } else if (p.esize === ElemSize.Composite && p.pwords > 0) {
       for (let i = 0; i < p.listLen(); i++) {
-        const el = p.listGetStruct(i);
-        for (let j = 0; j < el.pwords; j++) {
-          if (messageHasCapability(el.getP(j, "copy"))) found = true;
+        for (let j = 0; j < p.pwords; j++) {
+          if (totalSizeHasCapability(p.listElementP(i, j, "copy"))) found = true;
         }
       }
     }
@@ -404,7 +401,8 @@ interface Provision {
  * connection exports it under an id of its own.
  *
  * Connections given no vat are two-party, as capnp-C++ 1.4 always is:
- * they echo `Provide`, `Accept` and `Join` back as unimplemented.
+ * they echo `Provide` and `Accept` back as unimplemented. `Join` is
+ * echoed as unimplemented whether or not a vat was given.
  */
 export class Vat {
   /** Capabilities held for a third vat, by the nonce that claims them. */
@@ -489,15 +487,15 @@ interface AnswerState {
   finished: boolean;
 }
 
-interface JoinState {
-  partCount: number;
-  /** questionId and the capability each part named; undefined until seen. */
-  parts: Array<{ questionId: number; hook: ClientHook | undefined } | undefined>;
-  seen: number;
-}
-
-function newMessage(tag: number): { b: MessageBuilder; root: StructBuilder } {
-  const b = new MessageBuilder();
+function newMessage(
+  tag: number,
+  firstWords?: number,
+  cppFarPad = false,
+): { b: MessageBuilder; root: StructBuilder } {
+  const b = new MessageBuilder({
+    ...(firstWords === undefined ? {} : { firstWords }),
+    ...(cppFarPad ? { cppFarPad: true } : {}),
+  });
   const root = b.initRoot(MESSAGE_DWORDS, MESSAGE_PWORDS);
   root.setU16(OFF.messageUnion, tag);
   return { b, root };
@@ -672,7 +670,6 @@ export class RpcConnection implements RemoteHost {
   private readonly exportIdByHook = new Map<ClientHook, number>();
   private readonly serverHooks = new WeakMap<RpcServer, LocalClient>();
   private readonly imports = new Map<number, ImportState>();
-  private readonly joins = new Map<number, JoinState>();
   /**
    * Answers to calls the peer made, kept until it sends `Finish`.
    *
@@ -685,7 +682,7 @@ export class RpcConnection implements RemoteHost {
   private readonly questions = new Map<number, QuestionState>();
   private readonly embargoes = new Map<number, Settle<void>>();
   private readonly vat: Vat;
-  /** No vat was given, so level 3 and 4 messages are refused. */
+  /** No vat was given, so level 3 messages are refused. */
   private readonly twoParty: boolean;
   /**
    * Provisions arranged by this connection's Provides that a
@@ -852,8 +849,8 @@ export class RpcConnection implements RemoteHost {
         this.handleResolve(body());
         break;
       case Message.join:
-        if (this.twoParty) this.sendUnimplemented(frame);
-        else this.handleJoin(body());
+        // capnp-C++ 1.4 handleMessage has no Join arm.
+        this.sendUnimplemented(frame);
         break;
       case Message.disembargo:
         this.handleDisembargo(body());
@@ -1582,10 +1579,9 @@ export class RpcConnection implements RemoteHost {
   }
 
   /**
-   * `Join` (level 4): ask the peer whether `importedCapId` is the same
-   * object as the capabilities the other parts of this join name. Every
-   * part of one join sends its own `Join` with the same `joinId`; the
-   * peer answers once the last part has arrived. Returns the question id.
+   * `Join`: send one part naming `importedCapId`. A Cap'n Proto C++ 1.4.0
+   * peer does not implement Join, so it answers Unimplemented and aborts.
+   * Returns the question id this side is left waiting on.
    */
   sendJoin(importedCapId: number, joinId: number, partCount: number, partNum: number): number {
     const { id, q } = this.newQuestion();
@@ -2517,8 +2513,7 @@ export class RpcConnection implements RemoteHost {
    *   an answer that is gone or finished has no pipeline left.
    * - `descriptor` is `receiveCap` for `receiverAnswer`: the transform is
    *   only read when the answer still has a pipeline.
-   * - `legacy` serves `Provide` and `Join`, which keep the pre-parity
-   *   behavior.
+   * - `legacy` serves `Provide`, which keeps the pre-parity behavior.
    */
   private pipelinedCap(
     promised: Ptr,
@@ -2733,78 +2728,6 @@ export class RpcConnection implements RemoteHost {
     );
   }
 
-  // --- level 4 -----------------------------------------------------
-
-  /**
-   * Level 4. On a two-party network the comparison is decidable locally:
-   * both ends can only name capabilities this vat exports, so the same
-   * object has the same hook. A vat bridging to another network would
-   * forward the join onward instead, which needs a three-party layer
-   * this transport does not have.
-   */
-  private handleJoin(join: Ptr): void {
-    const questionId = Join_getQuestionId(join);
-    if (this.answers.has(questionId)) {
-      this.abort(new RpcError(`join reuses question id ${questionId} still in use`));
-      return;
-    }
-    const keyPart = Join_getKeyPart(join);
-    if (keyPart.kind !== PtrKind.Struct) {
-      // Without a JoinKeyPart there is no way to tell which set this
-      // belongs to, so it can only fail on its own.
-      this.sendJoinResult(questionId, 0, false, undefined);
-      return;
-    }
-
-    const joinId = JoinKeyPart_getJoinId(keyPart);
-    const partCount = JoinKeyPart_getPartCount(keyPart);
-    const partNum = JoinKeyPart_getPartNum(keyPart);
-    if (partCount <= 0 || partNum < 0 || partNum >= partCount) {
-      this.sendJoinResult(questionId, joinId, false, undefined);
-      return;
-    }
-
-    let state = this.joins.get(joinId);
-    if (state === undefined) {
-      state = { partCount, parts: new Array(partCount).fill(undefined), seen: 0 };
-      this.joins.set(joinId, state);
-    } else if (state.partCount !== partCount || state.parts[partNum] !== undefined) {
-      // A disagreeing partCount, or a partNum reused before the set
-      // completed, makes the set unanswerable.
-      this.sendJoinResult(questionId, joinId, false, undefined);
-      return;
-    }
-
-    state.parts[partNum] = { questionId, hook: this.targetHook(Join_getTarget(join)) };
-    state.seen++;
-    if (state.seen < state.partCount) return;
-
-    this.joins.delete(joinId);
-    const parts = state.parts as Array<{ questionId: number; hook: ClientHook | undefined }>;
-    const first = parts[0]!.hook === undefined ? undefined : innermost(parts[0]!.hook);
-    // A part naming nothing we host cannot be shown equal to anything.
-    const same =
-      first !== undefined && parts.every((p) => p.hook !== undefined && innermost(p.hook) === first);
-    // Exactly one result carries the joined capability, per JoinResult.
-    parts.forEach((part, i) => {
-      this.sendJoinResult(part.questionId, joinId, same, same && i === 0 ? part.hook : undefined);
-    });
-    for (const part of parts) part.hook?.release();
-  }
-
-  private sendJoinResult(
-    questionId: number,
-    joinId: number,
-    succeeded: boolean,
-    cap: ClientHook | undefined,
-  ): void {
-    const b = new CallBuilder(JOIN_RESULT_DWORDS, JOIN_RESULT_PWORDS);
-    b.root.setU32(OFF.joinResultJoinId, joinId);
-    b.root.setBool(OFF.joinResultSucceeded, succeeded);
-    if (cap !== undefined) b.setCap(b.root, 0, cap.addRef());
-    this.answerNow(questionId, b.toPayload());
-  }
-
   /**
    * Write a one-entry capTable naming a capability hosted by a third
    * vat: where the recipient should go, which pending `Provide` to claim
@@ -2849,13 +2772,35 @@ export class RpcConnection implements RemoteHost {
   private sendUnimplemented(frame: Uint8Array): void {
     const incoming = CapnpMessage.fromFlat(frame, RPC_FRAME).root();
     // capnp-C++ `setUnimplemented` copies through an empty cap table, so any
-    // capability pointer aborts with the copy-path sentence.
+    // capability pointer aborts with the copy-path sentence. totalSize runs
+    // first and unreads; the copy then fits in one segment sized from it.
     if (messageHasCapability(incoming)) {
       this.abort(new RpcError("Message contained invalid capability pointer."));
       return;
     }
-    const { b, root } = newMessage(Message.unimplemented);
+    // firstSegmentSize(totalSize) + messageSizeHint<void>(). The hint caps at
+    // 1 << 20, so a larger copy spills into a far landing pad the way C++ does.
+    let sourceWords = 0;
+    for (const s of incoming.msg.segs) sourceWords += s.words;
+    const totalSizeWords = sourceWords > 0 && incoming.msg.segmentCount === 1 ? sourceWords - 1 : sourceWords;
+    const firstWords = Math.min(totalSizeWords, 1 << 20) + 1 + MESSAGE_DWORDS + MESSAGE_PWORDS;
+    const { b, root } = newMessage(Message.unimplemented, firstWords, true);
     root.setP(0, incoming);
+    let bodyWords = 0;
+    for (const s of b.segs) bodyWords += s.words;
+    // TwoPartyVatNetwork refuses a send whose segments are not strictly under
+    // the traversal limit, and aborts instead of writing the frame.
+    if (bodyWords >= DEFAULT_TRAVERSAL_WORDS) {
+      this.abort(
+        new RpcError(
+          `expected size < network.receiveOptions.traversalLimitInWords [${bodyWords} < ${DEFAULT_TRAVERSAL_WORDS}]; size = ${bodyWords}; ` +
+            "Trying to send Cap'n Proto message larger than our single-message size limit. The " +
+            "other side probably won't accept it (assuming its traversalLimitInWords matches " +
+            "ours) and would abort the connection, so I won't send it.",
+        ),
+      );
+      return;
+    }
     this.sendFlat(b.toFlat());
   }
 
@@ -2985,10 +2930,6 @@ export class RpcConnection implements RemoteHost {
       provision.hook.release();
       this.vat.provisions.delete(nonce);
     }
-    for (const join of this.joins.values()) {
-      for (const part of join.parts) part?.hook?.release();
-    }
-    this.joins.clear();
     this.transport.close();
   }
 }

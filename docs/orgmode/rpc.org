@@ -112,13 +112,9 @@ how it becomes a capability again belong to the application's realm.
 
 * Levels 3 and 4
 
-capnp-C++ implements neither; it answers =Provide=, =Accept= and =Join=
-with =Unimplemented=, and the interop suite checks that it does. This
-package goes further. Level 3 is both halves of the handoff, including
-=Accept.embargo=, over the =rpc-threeparty.capnp= network layer, tested
-as a three-vat handoff. Level 4 is =Join= on a two-party network, where the
-comparison is decidable locally, and =sendJoin= asks it. A vat that
-bridges two networks would forward the join instead, which needs a
-network layer this package does not have. Because no capnp-C++ peer can
-take part, these levels are tested between instances of this vat, with
-frames the reference =capnp= CLI encodes for the level 3 messages.
+capnp-C++ answers =Provide=, =Accept= and =Join= with =Unimplemented=.
+This package does the same for =Join=, with or without a =Vat=. Level 3
+is both halves of the handoff, including =Accept.embargo=, over the
+=rpc-threeparty.capnp= network layer, tested as a three-vat handoff.
+Because no capnp-C++ peer implements level 3, it is tested between
+instances of this vat, with frames the reference =capnp= CLI encodes.

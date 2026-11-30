@@ -237,6 +237,18 @@ export class Message {
     this.traversalLeft -= words;
   }
 
+  /**
+   * Give `words` back to the traversal budget.
+   * `StructReader::totalSize` unreads what it counted so a following copy
+   * can charge the same objects.
+   */
+  unread(words: number): void {
+    assertCapnp(Number.isSafeInteger(words) && words >= 0, "BOUNDS");
+    const next = this.traversalLeft + words;
+    assertCapnp(next >= this.traversalLeft, "BOUNDS");
+    this.traversalLeft = next;
+  }
+
   remainingTraversal(): number {
     return this.traversalLeft;
   }
@@ -643,7 +655,13 @@ function resolveWord(
   // struct or list. Text and data stay at the caller's depth.
   // AnyPointer is typed after the landing is known, so a byte blob is not charged
   // before a far hop the way a struct or list read is.
-  if (kind !== WireKind.Cap && expected !== "any" && depth >= m.depthLimit) {
+  // A plain read of a capability does not consult the limit. The copy walk
+  // does: a capability at the limit is "Message is too deeply-nested."
+  if (
+    depth >= m.depthLimit &&
+    expected !== "any" &&
+    (kind !== WireKind.Cap || expected === "copy")
+  ) {
     enforceNesting(m, depth, expected);
   }
   if (kind === WireKind.Far) {
@@ -718,6 +736,11 @@ function resolveWord(
           expected === "copy",
         );
       }
+      // followFars leaves `ref` on the tag. A capability tag is a capability
+      // pointer; the copy then fails with an empty cap table.
+      if (wpKind(tag) === WireKind.Cap) {
+        return readCapPointer(m, tseg, toff + 1, tag, depth, expected);
+      }
       // totalSize / copyPointer: a far tag after the double-far hop.
       if (wpKind(tag) === WireKind.Far && expected === "copy") {
         throw new CapnpError("KIND", "Unexpected FAR pointer.");
@@ -778,19 +801,32 @@ function resolveWord(
   }
 
   if (kind === WireKind.Cap) {
-    if (expected === "struct") {
-      throw new CapnpError("KIND", nonStructPointerMessage(WireKind.Cap));
-    }
-    // encoding.html: B (30 bits after the kind) must be zero; other values
-    // are reserved for future "other" pointer forms.
-    assertCapnp(
-      ((w >> 2n) & 0x3fff_ffffn) === 0n,
-      "KIND",
-      "Unknown pointer type.",
-    );
-    return Ptr.cap(m, seg, word, Number((w >> 32n) & 0xffff_ffffn), depth);
+    return readCapPointer(m, seg, word, w, depth, expected);
   }
   throw new CapnpError("KIND");
+}
+
+/**
+ * A wire capability pointer. Bits 2..31 must be zero; any other value is an
+ * unknown pointer type. Struct, text, data, and list reads reject it.
+ */
+function readCapPointer(
+  m: Message,
+  seg: number,
+  word: number,
+  w: bigint,
+  depth: number,
+  expected: Expect | undefined,
+): Ptr {
+  if (expected === "struct") {
+    throw new CapnpError("KIND", nonStructPointerMessage(WireKind.Cap));
+  }
+  if (expected === "text" || expected === "data") {
+    throw new CapnpError("KIND", nonListBlobMessage(expected, WireKind.Cap));
+  }
+  rejectUnlessList(expected, WireKind.Cap);
+  assertCapnp(((w >> 2n) & 0x3fff_ffffn) === 0n, "KIND", "Unknown pointer type.");
+  return Ptr.cap(m, seg, word, Number((w >> 32n) & 0xffff_ffffn), depth);
 }
 
 /**
@@ -1294,6 +1330,30 @@ export class Ptr {
       );
     }
     throw new CapnpError("KIND");
+  }
+
+  /**
+   * Pointer `ptrIndex` of composite element `index`.
+   * `WireHelpers::totalSize` visits that word with the nesting left after
+   * the list pointer. `listGetStruct` is a struct read and spends one
+   * more level, which a capability there does not pay in `totalSize`.
+   */
+  listElementP(
+    index: number,
+    ptrIndex: number,
+    expected?: "struct" | "text" | "data" | "copy" | "list",
+  ): Ptr {
+    assertCapnp(this.kind === PtrKind.List && this.esize === ElemSize.Composite, "KIND");
+    assertCapnp(index >= 0 && index < this.count, "BOUNDS");
+    assertCapnp(ptrIndex >= 0 && ptrIndex < this.pwords, "BOUNDS");
+    return resolvePtr(
+      this.msg,
+      this.seg,
+      this.word + index * this.stepWords + this.dwords + ptrIndex,
+      this.depth + 1,
+      0,
+      expected,
+    );
   }
 
   /**

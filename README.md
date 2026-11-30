@@ -26,7 +26,7 @@ npm packages:
 |---------|------|
 | [`@haozeke/capnp`](packages/runtime) | Wire runtime, dynamic reflection, text/JSON codecs, `capnp-ts` CLI |
 | [`@haozeke/capnpc-ts`](packages/codegen) | `capnp compile -o` plugin (typed struct/enum/union emit) |
-| [`@haozeke/capnp-rpc`](packages/rpc) | Cap'n Proto RPC vat (levels 1 through 4, streaming, membranes) |
+| [`@haozeke/capnp-rpc`](packages/rpc) | Cap'n Proto RPC vat (levels 1 through 3, streaming, membranes) |
 
 Not a soft fork of the unmaintained `jdiaz5513/capnp-ts`, not a libcapnp /
 node-capnp FFI wrapper, and not Cap'n Web.
@@ -84,9 +84,10 @@ Contributing: [CONTRIBUTING.md](CONTRIBUTING.md). Security: [SECURITY.md](SECURI
 Current limits: generated primitive/pointer-list element builders.
 
 `@haozeke/capnp-rpc` is the vat: levels 1 and 3, the level 2 `Persistent`
-interface as capnp-C++ has it, and level 4 `Join`, with promises, pipelining,
-Resolve and embargo, cancellation, streaming flow control and membranes. It
-runs against a live capnp-C++ peer in both directions
+interface as capnp-C++ has it, with promises, pipelining, Resolve and
+embargo, cancellation, streaming flow control and membranes. Incoming
+`Join` is echoed as unimplemented, matching capnp-C++ 1.4. It runs
+against a live capnp-C++ peer in both directions
 (`interop/run_rpc_interop.sh`); see [docs/orgmode/rpc.org](docs/orgmode/rpc.org).
 
 ## Parity
@@ -112,7 +113,7 @@ present. Do not treat this table as a green checklist for unbuilt work.
 | RPC membranes (`capnp/membrane.h`) | no | yes | not audited | not audited | **yes** (`membrane`, `reverseMembrane`, `MembranePolicy`, revocation, redirect, unwrap on return; checked over a C++ peer and C++'s `membrane-test.c++` suite ported) |
 | RPC level 2: persistence | no | `Persistent` interface only (no restore) | not audited | not audited | **`Persistent` interface only, as C++** (`savePersistent`, `servePersistent`; no SturdyRef registry, `ObsoleteSave`/`ObsoleteDelete` answered Unimplemented) |
 | RPC level 3: three-party handoff | no | no (answers Unimplemented) | not audited | claims yes | **yes, beyond C++** (both halves with `Accept.embargo`, over `rpc-threeparty.capnp`; tested between instances of this vat, no C++ peer exists to test against) |
-| RPC level 4: `Join` | no | no (answers Unimplemented) | no | claims yes | **yes, beyond C++** (two-party network only; `sendJoin` and the answer side) |
+| RPC level 4: `Join` | no | no (answers Unimplemented) | no | claims yes | **no** (echoes `unimplemented`, matching C++ 1.4.0, with or without a `Vat`) |
 | RPC tail calls (`sendResultsTo.yourself`) | no | yes | not audited | not audited | **yes** (both directions: sends `sendResultsTo.yourself` + `takeFromOtherQuestion` via `CallContext.tailCall` and promise forwarding, receives and claims them; checked against C++) |
 | Interop with pycapnp (decode/encode same schema frames) | n/a | wraps C++ | n/a | n/a | **yes** (AddressBook + calculator; `packages/runtime/test/pycapnp-interop.test.ts`) |
 
@@ -320,7 +321,7 @@ $ PATH="$PWD/node_modules/.bin:$PATH" capnp compile -ots my-schema.capnp
 ```
 packages/runtime/   @haozeke/capnp wire runtime + golden tests
 packages/codegen/   @haozeke/capnpc-ts plugin (typed readers and builders)
-packages/rpc/       @haozeke/capnp-rpc vat (levels 1-4, streaming, membranes)
+packages/rpc/       @haozeke/capnp-rpc vat (levels 1-3, streaming, membranes)
 schema/             addressbook, calculator Expression, u64probe, rpc
 scripts/            fixture regen and release checks against capnp CLI
 interop/            live capnp-C++ 1.4.0 RPC peer + offline c-capnproto sketch

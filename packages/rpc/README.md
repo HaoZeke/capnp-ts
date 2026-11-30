@@ -1,7 +1,7 @@
 # `@haozeke/capnp-rpc`
 
 Cap'n Proto RPC vat for the pure TypeScript runtime (`@haozeke/capnp`),
-covering levels 1 through 4 over pluggable transports.
+covering levels 1 through 3 over pluggable transports.
 
 Part of the [HaoZeke/capnp-ts](https://github.com/HaoZeke/capnp-ts) monorepo.
 See [docs/orgmode/rpc.org](../../docs/orgmode/rpc.org) for protocol design
@@ -36,7 +36,8 @@ is available via `DOM`, `@types/node`, or `@types/bun`.
   matching Cap'n Proto C++ (no built-in SturdyRef registry).
 - **Level 3**: three-party handoff (`Provide`, `Accept` with embargo,
   `thirdPartyHosted` introductions over `rpc-threeparty.capnp`) across vats.
-- **Level 4**: two-party `Join` (`sendJoin` and answer handling).
+- **Level 4**: incoming `Join` is echoed as `unimplemented`, matching
+  Cap'n Proto C++ 1.4.0.
 
 ## Tests
 

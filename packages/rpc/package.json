@@ -1,7 +1,7 @@
 {
   "name": "@haozeke/capnp-rpc",
   "version": "0.1.0",
-  "description": "Cap'n Proto RPC vat for the pure TypeScript runtime (levels 1 through 4)",
+  "description": "Cap'n Proto RPC vat for the pure TypeScript runtime (levels 1 through 3)",
   "type": "module",
   "engines": {
     "node": ">=18"
