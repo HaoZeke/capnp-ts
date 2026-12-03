@@ -31,6 +31,7 @@ import {
   ElemSize,
   PtrKind,
   WORD_BYTES,
+  WireKind,
   assertCapnp,
   assertDataBlobSize,
   assertListElementCount,
@@ -41,7 +42,7 @@ import {
   primitiveBodySize,
 } from "./kinds.ts";
 import { Message, Ptr } from "./message.ts";
-import { wpCompositeElementCount, wpMakeStruct } from "./pointer.ts";
+import { wpCompositeElementCount, wpMakeFar, wpMakeList, wpMakeStruct } from "./pointer.ts";
 import {
   AppliedAnnotation,
   ConstSchema,
@@ -2479,20 +2480,52 @@ export class DynamicListBuilder implements Iterable<DynamicValueBuilder> {
     count: number,
     dw: number,
     pw: number,
+    cppPlace = false,
   ): DynamicListBuilder {
-    zeroObject(builder, slot.seg, slot.word);
+    // cppPlace leaves the old body for the caller to copy and then clear.
+    if (!cppPlace) zeroObject(builder, slot.seg, slot.word);
     const step = dw + pw;
     const contentWords = compositeContentWords(count, step);
-    const { seg: tagSeg, word: tagWord } = builder.allocWords(1 + contentWords);
+    let tagSeg: number;
+    let tagWord: number;
+    if (cppPlace) {
+      const alloc = builder.allocLikeCpp(slot.seg, 1 + contentWords);
+      tagSeg = alloc.seg;
+      tagWord = alloc.word;
+      if (alloc.pad) {
+        const off = tagWord - alloc.pad.word - 1;
+        builder.storeW(
+          alloc.pad.seg,
+          alloc.pad.word,
+          wpMakeList(off, ElemSize.Composite, contentWords),
+        );
+        builder.storeW(
+          slot.seg,
+          slot.word,
+          wpMakeFar(false, alloc.pad.word, alloc.pad.seg),
+        );
+      } else {
+        builder.writeListPtr(
+          slot.seg,
+          slot.word,
+          tagSeg,
+          tagWord,
+          ElemSize.Composite,
+          contentWords,
+        );
+      }
+    } else {
+      ({ seg: tagSeg, word: tagWord } = builder.allocWords(1 + contentWords));
+      builder.writeListPtr(
+        slot.seg,
+        slot.word,
+        tagSeg,
+        tagWord,
+        ElemSize.Composite,
+        contentWords,
+      );
+    }
     builder.storeW(tagSeg, tagWord, wpMakeStruct(count | 0, dw, pw));
-    builder.writeListPtr(
-      slot.seg,
-      slot.word,
-      tagSeg,
-      tagWord,
-      ElemSize.Composite,
-      contentWords,
-    );
     return new DynamicListBuilder({
       builder,
       schema,
@@ -3309,6 +3342,7 @@ function upgradeStructListAtSlot(
       return null;
     }
 
+    const oldPtr = builder.loadW(slot.seg, slot.word);
     const oldOrphan = builder.disown(slot);
     const newDw = Math.max(dw, subSchema.dataWordCount);
     const newPw = Math.max(pw, subSchema.pointerCount);
@@ -3319,6 +3353,7 @@ function upgradeStructListAtSlot(
       nelem,
       newDw,
       newPw,
+      true,
     );
     const oldStep = dw + pw;
     const newStep = newDw + newPw;
@@ -3334,15 +3369,16 @@ function upgradeStructListAtSlot(
         );
       }
       for (let k = 0; k < pw; k++) {
-        const subOrphan = builder.disown(
-          new BuilderPointer(builder, oldOrphan.seg, srcElWord + dw + k),
-        );
-        builder.adopt(
-          new BuilderPointer(builder, lb.seg, dstElWord + newDw + k),
-          subOrphan,
+        transferUpgradedPointer(
+          builder,
+          lb.seg,
+          dstElWord + newDw + k,
+          oldOrphan.seg,
+          srcElWord + dw + k,
         );
       }
     }
+    clearOldList(builder, slot, oldPtr);
     oldOrphan.consume();
     return lb;
   }
@@ -3367,6 +3403,7 @@ function upgradeStructListAtSlot(
     subSchema.pointerCount,
     resolved.esize === ElemSize.Pointer ? 1 : 0,
   );
+  const oldPtr = builder.loadW(slot.seg, slot.word);
   const oldOrphan = builder.disown(slot);
   const lb = DynamicListBuilder.allocateCompositeAtSlot(
     builder,
@@ -3375,16 +3412,17 @@ function upgradeStructListAtSlot(
     nelem,
     newDw,
     newPw,
+    true,
   );
   const newStep = newDw + newPw;
   if (resolved.esize === ElemSize.Pointer) {
     for (let i = 0; i < nelem; i++) {
-      const subOrphan = builder.disown(
-        new BuilderPointer(builder, oldOrphan.seg, oldOrphan.word + i),
-      );
-      builder.adopt(
-        new BuilderPointer(builder, lb.seg, lb.word + i * newStep + newDw),
-        subOrphan,
+      transferUpgradedPointer(
+        builder,
+        lb.seg,
+        lb.word + i * newStep + newDw,
+        oldOrphan.seg,
+        oldOrphan.word + i,
       );
     }
   } else if (elemBytes > 0) {
@@ -3396,8 +3434,68 @@ function upgradeStructListAtSlot(
       dstSeg.set(srcSeg.subarray(srcOff, srcOff + elemBytes), dstOff);
     }
   }
+  clearOldList(builder, slot, oldPtr);
   oldOrphan.consume();
   return lb;
+}
+
+/** Zero the list that was copied away. zeroObject follows the old pointer. */
+function clearOldList(builder: MessageBuilder, slot: BuilderPointer, oldPtr: bigint): void {
+  const kept = builder.loadW(slot.seg, slot.word);
+  builder.storeW(slot.seg, slot.word, oldPtr);
+  zeroObject(builder, slot.seg, slot.word);
+  builder.storeW(slot.seg, slot.word, kept);
+}
+
+/**
+ * Move one element pointer the way `transferPointer` does. A far pointer is
+ * copied as-is. A near pointer that changes segment gets a landing pad only
+ * when the source segment still has capacity, otherwise a double-far pad.
+ */
+function transferUpgradedPointer(
+  builder: MessageBuilder,
+  dstSeg: number,
+  dstWord: number,
+  srcSeg: number,
+  srcWord: number,
+): void {
+  const w = builder.loadW(srcSeg, srcWord);
+  const orphan = builder.disown(new BuilderPointer(builder, srcSeg, srcWord));
+  const kind = Number(w & 3n);
+  if (w === 0n || (kind !== WireKind.Struct && kind !== WireKind.List)) {
+    builder.storeW(dstSeg, dstWord, w);
+    orphan.consume();
+    return;
+  }
+  if (dstSeg === srcSeg) {
+    builder.adopt(new BuilderPointer(builder, dstSeg, dstWord), orphan);
+    return;
+  }
+  const padWord = builder.allocWithin(srcSeg, 1);
+  if (padWord !== null) {
+    const off = orphan.word - padWord - 1;
+    builder.storeW(
+      srcSeg,
+      padWord,
+      orphan.kind === PtrKind.Struct
+        ? wpMakeStruct(off, orphan.dwords, orphan.pwords)
+        : wpMakeList(off, orphan.esize, orphan.count),
+    );
+    builder.storeW(dstSeg, dstWord, wpMakeFar(false, padWord, srcSeg));
+    orphan.consume();
+    return;
+  }
+  const pad = builder.allocArena(2);
+  builder.storeW(pad.seg, pad.word, wpMakeFar(false, orphan.word, orphan.seg));
+  builder.storeW(
+    pad.seg,
+    pad.word + 1,
+    orphan.kind === PtrKind.Struct
+      ? wpMakeStruct(0, orphan.dwords, orphan.pwords)
+      : wpMakeList(0, orphan.esize, orphan.count),
+  );
+  builder.storeW(dstSeg, dstWord, wpMakeFar(true, pad.word, pad.seg));
+  orphan.consume();
 }
 
 /** Deep-copy a DynamicStructReader as the root of a fresh MessageBuilder. */

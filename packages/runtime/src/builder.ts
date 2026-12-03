@@ -451,28 +451,49 @@ export class MessageBuilder {
       s.words += amount;
       return { seg: slotSeg, word, pad: null };
     }
-    const need = amount + 1;
-    if (this.spaceSeg !== slotSeg && this.fits(this.spaceSeg, need)) {
-      const s = this.segs[this.spaceSeg]!;
-      const padWord = s.words;
-      s.words += need;
-      return {
-        seg: this.spaceSeg,
-        word: padWord + 1,
-        pad: { seg: this.spaceSeg, word: padWord },
-      };
+    const block = this.allocArena(amount + 1);
+    return {
+      seg: block.seg,
+      word: block.word + 1,
+      pad: { seg: block.seg, word: block.word },
+    };
+  }
+
+  /**
+   * `BuilderArena::allocate`: `n` words at the end of the newest segment, or in
+   * a fresh segment when it does not fit. Does not grow a segment.
+   */
+  allocArena(n: number): { seg: number; word: number } {
+    const last = this.segs.length - 1;
+    if (this.fits(last, n)) {
+      const s = this.segs[last]!;
+      const word = s.words;
+      s.words += n;
+      this.spaceSeg = last;
+      return { seg: last, word };
     }
-    let cap = Math.max(need, this.nextSize);
+    let cap = Math.max(n, this.nextSize);
     const lim = this.limWords();
     if (cap > lim) cap = lim;
-    assertCapnp(cap >= need, "ALLOC");
+    assertCapnp(cap >= n, "ALLOC");
     this.appendSegment(cap);
     const seg = this.segs.length - 1;
-    this.segs[seg]!.words = need;
+    this.segs[seg]!.words = n;
     this.spaceSeg = seg;
-    const grown = this.nextSize + cap;
-    this.nextSize = grown > lim ? lim : grown;
-    return { seg, word: 1, pad: { seg, word: 0 } };
+    if (!this.fixedSegmentGrowth) {
+      const grown = this.nextSize + cap;
+      this.nextSize = grown > lim ? lim : grown;
+    }
+    return { seg, word: 0 };
+  }
+
+  /** `SegmentBuilder::allocate`. Null when this segment's capacity is full. */
+  allocWithin(seg: number, n: number): number | null {
+    if (!this.fits(seg, n)) return null;
+    const s = this.segs[seg]!;
+    const word = s.words;
+    s.words += n;
+    return word;
   }
 
   private fits(seg: number, n: number): boolean {
