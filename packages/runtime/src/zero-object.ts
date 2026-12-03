@@ -156,15 +156,10 @@ function zeroDfarPartial(b: ZeroArena, data: Uint8Array, off: number): never {
   bounds();
 }
 
-export function zeroObject(b: ZeroArena, seg: number, word: number): void {
-  const data = segData(b, seg);
-  if (word < 0 || (word + 1) * 8 > data.length) bounds();
-  const lo = loadU32(data, word * 8);
-  const hi = loadU32(data, word * 8 + 4);
-  if ((lo | hi) === 0) return;
+function zeroTag(b: ZeroArena, lo: number, hi: number, seg: number, at: number): void {
   const kind = lo & 3;
   if (kind === WireKind.Struct || kind === WireKind.List) {
-    zeroBody(b, seg, data, word + 1 + off30(lo), lo, hi);
+    zeroBody(b, seg, segData(b, seg), at, lo, hi);
     return;
   }
   if (kind === WireKind.Far) {
@@ -173,6 +168,34 @@ export function zeroObject(b: ZeroArena, seg: number, word: number): void {
   }
   if (lo !== 3) throw new CapnpError("KIND", "Unknown pointer type.");
   b.dropCap(hi >>> 0);
+}
+
+export function zeroObject(b: ZeroArena, seg: number, word: number): void {
+  const data = segData(b, seg);
+  if (word < 0 || (word + 1) * 8 > data.length) bounds();
+  const lo = loadU32(data, word * 8);
+  const hi = loadU32(data, word * 8 + 4);
+  if ((lo | hi) === 0) return;
+  const kind = lo & 3;
+  const at =
+    kind === WireKind.Struct || kind === WireKind.List ? word + 1 + off30(lo) : word;
+  zeroTag(b, lo, hi, seg, at);
+}
+
+/**
+ * Zero a detached object. `lo` and `hi` are the pointer tag. A struct or list
+ * tag applies at `seg` and `word`. A far tag follows the pad already in the
+ * arena. A capability tag drops that cap.
+ */
+export function zeroLocated(
+  b: ZeroArena,
+  lo: number,
+  hi: number,
+  seg: number,
+  word: number,
+): void {
+  if ((lo | hi) === 0) return;
+  zeroTag(b, lo, hi, seg, word);
 }
 
 export function zeroPointerAndFars(b: ZeroArena, seg: number, word: number): void {

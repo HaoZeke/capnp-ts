@@ -52,7 +52,7 @@ import {
   wpStructPwords,
 } from "./pointer.ts";
 import { deepCopyPtrToSlot } from "./copy.ts";
-import { zeroObject } from "./zero-object.ts";
+import { zeroLocated, zeroObject } from "./zero-object.ts";
 
 export const DEFAULT_FIRST_WORDS = 1024;
 export const MAX_SEGMENT_WORDS = 1 << 29;
@@ -106,13 +106,24 @@ export class BuilderPointer {
  *
  * After a successful adopt the orphan is consumed (null) so a second adopt
  * fails rather than double-linking the same object.
+ *
+ * dispose() zeros an orphan that was never adopted, the way Cap'n Proto C++
+ * 1.4.0 does when an orphan is dropped. It zeros the object body and its
+ * children. It zeros far landing pads. It releases a capability the orphan
+ * holds. A second dispose() after one that returned does nothing. When
+ * dispose() throws, the orphan stays alive and isNull stays false.
+ * dispose() after adopt() leaves the adopted object in place.
  */
 export class Orphan {
   /**
-   * False after adopt consumes this handle. Distinct from a null orphan:
-   * re-adopting a consumed handle throws.
+   * 1 while the handle can be adopted.
+   * 0 after adopt(). dispose() leaves the adopted object in place.
+   * -1 after dispose() returns on an orphan that was never adopted.
+   * A second dispose() after one that returned does nothing.
+   * A dispose() that throws leaves this at 1. The orphan stays alive and
+   * isNull stays false.
    */
-  private _alive = true;
+  private _alive = 1;
   /** Far pointer word. Adopt copies this word and does not allocate a pad. */
   private _farWord: bigint | null = null;
 
@@ -123,24 +134,53 @@ export class Orphan {
     private _arena: object | null,
     private _kind: number,
     /** Object body start (struct) or list content/tag start (list). */
-    readonly seg: number,
-    readonly word: number,
-    readonly dwords: number,
-    readonly pwords: number,
-    readonly esize: number,
+    private _seg: number,
+    private _word: number,
+    private _dwords: number,
+    private _pwords: number,
+    private _esize: number,
     /**
      * List pointer element count (for composite: word-count of elements, as
      * on the wire). Cap table index when kind is Cap.
      */
-    readonly count: number,
+    private _count: number,
   ) {}
 
+  private live<T>(value: T): T {
+    if (this._alive < 0) throw new CapnpError("ARG", "orphan was disposed");
+    return value;
+  }
+
   get builder(): MessageBuilder | null {
-    return this._builder;
+    return this.live(this._builder);
   }
 
   get kind(): number {
-    return this._kind;
+    return this.live(this._kind);
+  }
+
+  get seg(): number {
+    return this.live(this._seg);
+  }
+
+  get word(): number {
+    return this.live(this._word);
+  }
+
+  get dwords(): number {
+    return this.live(this._dwords);
+  }
+
+  get pwords(): number {
+    return this.live(this._pwords);
+  }
+
+  get esize(): number {
+    return this.live(this._esize);
+  }
+
+  get count(): number {
+    return this.live(this._count);
   }
 
   static null(builder: MessageBuilder | null = null): Orphan {
@@ -192,8 +232,10 @@ export class Orphan {
   }
 
   /**
-   * True when the disowned pointer word was null. A far word is not null
-   * when the landing pad it points at is the zero word.
+   * True when the disowned pointer word was null.
+   * Also true after a dispose() that returned.
+   * Stays false when dispose() throws.
+   * A far word is non-null while the landing pad is the zero word.
    */
   get isNull(): boolean {
     return this._farWord === null && this._kind === PtrKind.Null;
@@ -201,7 +243,7 @@ export class Orphan {
 
   /** Far pointer word to copy on adopt, or null when the pointer is positional. */
   get farWord(): bigint | null {
-    return this._farWord;
+    return this.live(this._farWord);
   }
 
   /** Remember a far pointer so adopt can copy it. @internal */
@@ -211,7 +253,49 @@ export class Orphan {
 
   /** Whether this handle may still be adopted (not yet consumed). */
   get isAlive(): boolean {
-    return this._alive;
+    return this._alive > 0;
+  }
+
+  /** @internal */
+  get wasDisposed(): boolean {
+    return this._alive < 0;
+  }
+
+  /**
+   * dispose() zeros an orphan that was never adopted, the way Cap'n Proto C++
+   * 1.4.0 does when an orphan is dropped. It zeros the object body and its
+   * children. It zeros far landing pads. It releases a capability the orphan
+   * holds. A second dispose() after one that returned does nothing. When
+   * dispose() throws, the orphan stays alive and isNull stays false.
+   * dispose() after adopt() leaves the adopted object in place.
+   */
+  dispose(): void {
+    if (this._alive <= 0) return;
+    const b = this._builder;
+    if (b !== null && this._kind !== PtrKind.Null) {
+      const far = this._farWord;
+      let lo: number = WireKind.List;
+      let hi: number = (this._esize & 7) | ((this._count & 0x1fffffff) << 3);
+      let seg = this._seg;
+      let word = this._word;
+      if (far !== null) {
+        lo = Number(far & 0xffffffffn);
+        hi = Number((far >> 32n) & 0xffffffffn);
+        seg = 0;
+        word = 0;
+      } else if (this._kind === PtrKind.Cap) {
+        lo = WireKind.Cap;
+        hi = this._count;
+        seg = 0;
+        word = 0;
+      } else if (this._kind === PtrKind.Struct) {
+        lo = WireKind.Struct;
+        hi = (this._dwords & 0xffff) | ((this._pwords & 0xffff) << 16);
+      }
+      zeroLocated(b, lo, hi, seg, word);
+    }
+    this._alive = -1;
+    this.consume();
   }
 
   /**
@@ -219,7 +303,7 @@ export class Orphan {
    * @internal
    */
   consume(): void {
-    this._alive = false;
+    if (this._alive > 0) this._alive = 0;
     this._builder = null;
     this._arena = null;
     this._kind = PtrKind.Null;
@@ -690,6 +774,7 @@ export class MessageBuilder {
    */
   adopt(slot: BuilderPointer, orphan: Orphan): void {
     assertCapnp(slot.builder === this, "ARG");
+    if (orphan.wasDisposed) throw new CapnpError("ARG", "orphan was disposed");
     assertCapnp(orphan.isAlive, "ARG", "orphan already adopted");
     assertCapnp(
       orphan.matchesBuilder(this),

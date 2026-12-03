@@ -48,6 +48,12 @@ Contributing: [CONTRIBUTING.md](CONTRIBUTING.md). Security: [SECURITY.md](SECURI
 - Stream segment-table serialize (`serializeToFlat` / `frameSegments`)
 - Multi-segment `MessageBuilder` arena with far / double-far pointer paths
 - Same-message orphan `disown` / `adopt`; cross-message `deepCopyPtr` / `structSetP`
+- `Orphan.dispose()` zeros an orphan that was never adopted, the way Cap'n
+  Proto C++ 1.4.0 does when an orphan is dropped. It zeros the object body and
+  its children. It zeros far landing pads. It releases a capability the orphan
+  holds. A second dispose() after one that returned does nothing. When
+  dispose() throws, the orphan stays alive and isNull stays false. dispose()
+  after adopt() leaves the adopted object in place.
 - Runtime schema reflection (`SchemaLoader`, `StructSchema`, `EnumSchema`,
   `ListSchema`, `InterfaceSchema`, `ConstSchema`, `AnnotationSchema`, `Type`,
   generic `Brand` substitution, annotation inspection) and dynamic value API
@@ -104,7 +110,7 @@ present. Do not treat this table as a green checklist for unbuilt work.
 | Zero-copy reads from caller buffer | yes | yes | yes | yes | **yes** (`Message.viewFlat`) |
 | Traversal and depth limits | no | yes | yes | yes | **yes** (8 Mi words + depth 64; far/`getP`/`listGetP` accumulate; see SECURITY.md) |
 | Schema-evolution reads (defaults past end, list up/downgrade) | partial | yes | yes | yes | **yes** (Void upgrade + Bool refuse per encoding.html; prim/pointer upgrade; composite downgrade; cross-width primitive demotion matrix) |
-| Builder / deep copy / orphans | limited | yes | yes | partial | **yes** (multi-seg arena + far/double-far; orphan disown/adopt; deepCopyPtr) |
+| Builder / deep copy / orphans | limited | yes | yes | partial | **yes** (multi-seg arena + far/double-far; orphan disown/adopt/dispose; deepCopyPtr) |
 | Canonical form | no | yes | yes | yes | **yes** (AddressBook golden byte-identical to CLI) |
 | Code generator (`capnp compile -o`) | yes | yes | yes | yes | **yes** (structs/enums/unions; default-aware getters and setters; struct and `List(Struct)` init helpers) |
 | RPC level 1: calls, pipelining, Finish, Release, Resolve, Disembargo, abort | no | yes | yes | yes | **yes** (`@haozeke/capnp-rpc`; live capnp-C++ peer in both directions: pipelining, promise resolution, embargo, release, cancellation, exceptions, broken capabilities, abort) |
