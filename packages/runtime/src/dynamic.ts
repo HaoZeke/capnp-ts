@@ -13,6 +13,7 @@ import {
   StructBuilder,
 } from "./builder.ts";
 import { deepCopyPtrToSlot } from "./copy.ts";
+import { writeCap, zeroObject, zeroPointerAndFars } from "./zero-object.ts";
 import {
   bitsToF32,
   bitsToF64,
@@ -40,7 +41,7 @@ import {
   primitiveBodySize,
 } from "./kinds.ts";
 import { Message, Ptr } from "./message.ts";
-import { wpCompositeElementCount, wpMakeCap, wpMakeStruct } from "./pointer.ts";
+import { wpCompositeElementCount, wpMakeStruct } from "./pointer.ts";
 import {
   AppliedAnnotation,
   ConstSchema,
@@ -104,7 +105,7 @@ function emptyMessageView(): Message {
 }
 
 function builderMessageView(builder: MessageBuilder): Message {
-  return Message.fromSegments(
+  const msg = Message.fromSegments(
     builder.segs.map((s) => ({
       data: s.data.subarray(0, s.words * WORD_BYTES),
       words: s.words,
@@ -114,6 +115,8 @@ function builderMessageView(builder: MessageBuilder): Message {
       depthLimit: 256,
     },
   );
+  msg.capSlots = builder.capSlots; // the builder's own cap table
+  return msg;
 }
 
 function checkSignedRange(v: bigint, min: bigint, max: bigint, label: string): void {
@@ -1488,35 +1491,37 @@ export class DynamicStructBuilder {
           resolved.dwords < subSchema.dataWordCount ||
           resolved.pwords < subSchema.pointerCount
         ) {
-          // Upgrade smaller older-version struct in place so all new schema fields are writable.
-          const oldOrphan = this.sb.disown(field.offset);
+          // Upgrade in place. Zero the pointer and far pads first so allocate
+          // does not wipe the old body, then copy the bytes that are in range.
+          const oldSeg = resolved.seg;
+          const oldWord = resolved.word;
+          const oldD = resolved.dwords;
+          const oldP = resolved.pwords;
+          zeroPointerAndFars(this.sb.builder, slot.seg, slot.word);
           const childSb = this.sb.initStruct(
             field.offset,
-            Math.max(resolved.dwords, subSchema.dataWordCount),
-            Math.max(resolved.pwords, subSchema.pointerCount),
+            Math.max(oldD, subSchema.dataWordCount),
+            Math.max(oldP, subSchema.pointerCount),
           );
-          if (!oldOrphan.isNull && oldOrphan.builder) {
-            const srcBytes = oldOrphan.builder
-              .segBytes(oldOrphan.seg)
-              .subarray(
-                oldOrphan.word * WORD_BYTES,
-                (oldOrphan.word + oldOrphan.dwords) * WORD_BYTES,
+          const src = this.sb.builder.segBytes(oldSeg);
+          const end = (oldWord + oldD + oldP) * WORD_BYTES;
+          if (oldWord >= 0 && end <= src.length) {
+            if (oldD > 0) {
+              childSb.builder.segBytes(childSb.seg).set(
+                src.subarray(oldWord * WORD_BYTES, (oldWord + oldD) * WORD_BYTES),
+                childSb.word * WORD_BYTES,
               );
-            childSb
-              .builder
-              .segBytes(childSb.seg)
-              .set(srcBytes, childSb.word * WORD_BYTES);
-            for (let k = 0; k < oldOrphan.pwords; k++) {
-              const pSlot = new BuilderPointer(
-                oldOrphan.builder,
-                oldOrphan.seg,
-                oldOrphan.word + oldOrphan.dwords + k,
-              );
-              const subOrphan = oldOrphan.builder.disown(pSlot);
-              childSb.adopt(k, subOrphan);
             }
+            for (let k = 0; k < oldP; k++) {
+              childSb.adopt(
+                k,
+                this.sb.builder.disown(
+                  new BuilderPointer(this.sb.builder, oldSeg, oldWord + oldD + k),
+                ),
+              );
+            }
+            src.fill(0, oldWord * WORD_BYTES, end);
           }
-          oldOrphan.consume();
           return new DynamicValueBuilder(
             DynamicValueType.STRUCT,
             new DynamicStructBuilder(subSchema, childSb),
@@ -1621,7 +1626,7 @@ export class DynamicStructBuilder {
       }
       if (t.isAnyPointer()) {
         const slot = this.sb.slot(field.offset);
-        this.sb.builder.storeW(slot.seg, slot.word, 0n);
+        this.sb.clearPointer(field.offset);
         return new DynamicValueBuilder(DynamicValueType.ANY_POINTER, slot);
       }
       throw new CapnpError(
@@ -1866,11 +1871,7 @@ export class DynamicStructBuilder {
           `capability schema mismatch on '${field.name}'`,
         );
         const slot = this.sb.slot(field.offset);
-        if (cv.getCapIndex() === null) {
-          this.sb.builder.storeW(slot.seg, slot.word, 0n);
-        } else {
-          this.sb.builder.storeW(slot.seg, slot.word, wpMakeCap(cv.getCapIndex()!));
-        }
+        writeCap(this.sb.builder, slot.seg, slot.word, cv.isNull ? null : cv);
         return;
       }
       case TypeKind.AnyPointer: {
@@ -1924,8 +1925,7 @@ export class DynamicStructBuilder {
         this.sb.setU64(field.offset * 8, 0n, 0n);
         return;
       default: {
-        const slot = this.sb.slot(field.offset);
-        this.sb.builder.storeW(slot.seg, slot.word, 0n);
+        this.sb.clearPointer(field.offset);
         return;
       }
     }
@@ -2110,11 +2110,9 @@ function writeAnyPointerValue(
     case DynamicValueType.ANY_POINTER:
       deepCopyPtrToSlot(sb.builder, slot, val.asAnyPointer(), 0);
       return;
-    case DynamicValueType.CAPABILITY: {
-      const ci = val.asCapability().getCapIndex();
-      sb.builder.storeW(slot.seg, slot.word, ci === null ? 0n : wpMakeCap(ci));
+    case DynamicValueType.CAPABILITY:
+      writeCap(sb.builder, slot.seg, slot.word, val.asCapability().isNull ? null : val.asCapability());
       return;
-    }
     default:
       throw new CapnpError("KIND", `AnyPointer cannot store ${val.getType()}`);
   }
@@ -2482,6 +2480,7 @@ export class DynamicListBuilder implements Iterable<DynamicValueBuilder> {
     dw: number,
     pw: number,
   ): DynamicListBuilder {
+    zeroObject(builder, slot.seg, slot.word);
     const step = dw + pw;
     const contentWords = compositeContentWords(count, step);
     const { seg: tagSeg, word: tagWord } = builder.allocWords(1 + contentWords);
@@ -2529,6 +2528,7 @@ export class DynamicListBuilder implements Iterable<DynamicValueBuilder> {
       );
     }
 
+    zeroObject(builder, slot.seg, slot.word);
     if (esize === ElemSize.Pointer) {
       let listSeg: number;
       let listWord: number;
@@ -2945,12 +2945,7 @@ export class DynamicListBuilder implements Iterable<DynamicValueBuilder> {
           "KIND",
           "capability schema mismatch",
         );
-        const ci = cv.getCapIndex();
-        this.builder.storeW(
-          this.seg,
-          this.pointerWord(index),
-          ci === null ? 0n : wpMakeCap(ci),
-        );
+        writeCap(this.builder, this.seg, this.pointerWord(index), cv.isNull ? null : cv);
         return;
       }
       case TypeKind.AnyPointer: {
@@ -3152,6 +3147,7 @@ function writeTextBytesToSlot(
   enc: Uint8Array,
 ): void {
   assertTextBlobSize(enc.length, "text blob too big");
+  zeroObject(builder, slot.seg, slot.word);
   const nbytes = enc.length + 1;
   const nwords = bytesToWords(nbytes);
   const { seg, word } = builder.allocWords(nwords);
@@ -3168,6 +3164,7 @@ function writeDataToSlot(
   bytes: Uint8Array,
 ): void {
   assertDataBlobSize(bytes.length, "text blob too big");
+  zeroObject(builder, slot.seg, slot.word);
   const nwords = bytesToWords(bytes.length);
   let seg: number;
   let word: number;

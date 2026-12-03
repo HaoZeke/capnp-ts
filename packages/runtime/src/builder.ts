@@ -52,6 +52,7 @@ import {
   wpStructPwords,
 } from "./pointer.ts";
 import { deepCopyPtrToSlot } from "./copy.ts";
+import { zeroObject } from "./zero-object.ts";
 
 export const DEFAULT_FIRST_WORDS = 1024;
 export const MAX_SEGMENT_WORDS = 1 << 29;
@@ -192,6 +193,8 @@ export class MessageBuilder {
   readonly fixedSegmentGrowth: boolean;
   /** Segment `WireHelpers::allocate` tries after the pointer's own segment. */
   private spaceSeg = 0;
+  /** Builder cap table. injectCap appends one slot. Adopting a capability keeps its wire index. */
+  capSlots: unknown[] = [];
   /** C++ `MallocMessageBuilder` next-segment hint. Grows as segments are added. */
   private nextSize: number;
 
@@ -209,6 +212,22 @@ export class MessageBuilder {
 
   private limWords(): number {
     return this.maxSegWords ? this.maxSegWords : MAX_SEGMENT_WORDS;
+  }
+
+  /** Next cap-table index, as BuilderCapabilityTable::injectCap. */
+  injectCap(hook: unknown): number {
+    return this.capSlots.push(hook) - 1;
+  }
+
+  /** Drop a cap the way the arena's local cap table does. The word is left to the caller. */
+  dropCap(index: number): void {
+    if (index >= this.capSlots.length) {
+      throw new CapnpError(
+        "KIND",
+        `expected index < capTable.size() [${index} < ${this.capSlots.length}]; Invalid capability descriptor in message.`,
+      );
+    }
+    this.capSlots[index] = null;
   }
 
   get segmentCount(): number {
@@ -544,6 +563,7 @@ export class MessageBuilder {
     dwords: number,
     pwords: number,
   ): StructBuilder {
+    zeroObject(this, slot.seg, slot.word);
     const n = dwords + pwords;
     if (n === 0) {
       // No body words; wire pointer is wpMakeStruct(-1, 0, 0) (not offset 0).
@@ -739,6 +759,7 @@ export class StructBuilder {
   /** Write a null pointer into slot `ptrIndex`. */
   clearPointer(ptrIndex: number): void {
     const slot = this.slot(ptrIndex);
+    zeroObject(this.builder, slot.seg, slot.word);
     this.builder.storeW(slot.seg, slot.word, 0n);
   }
 
@@ -756,6 +777,7 @@ export class StructBuilder {
     const nbytes = enc.length + 1; // trailing NUL
     const nwords = bytesToWords(nbytes);
     const slot = this.slot(ptrIndex);
+    zeroObject(this.builder, slot.seg, slot.word);
     const { seg: startSeg, word: startWord } = this.builder.allocWords(nwords);
     const data = this.builder.segBytes(startSeg);
     const base = startWord * WORD_BYTES;
@@ -774,6 +796,7 @@ export class StructBuilder {
   setData(ptrIndex: number, bytes: Uint8Array): void {
     assertDataBlobSize(bytes.length, "text blob too big");
     const slot = this.slot(ptrIndex);
+    zeroObject(this.builder, slot.seg, slot.word);
     const nwords = bytesToWords(bytes.length);
     let startSeg: number;
     let startWord: number;
@@ -807,6 +830,7 @@ export class StructBuilder {
     elemPwords: number,
   ): StructBuilder {
     const slot = this.slot(ptrIndex);
+    zeroObject(this.builder, slot.seg, slot.word);
     const step = elemDwords + elemPwords;
     const contentWords = compositeContentWords(count, step);
     const need = 1 + contentWords;
@@ -847,6 +871,7 @@ export class StructBuilder {
   initPointerList(ptrIndex: number, count: number): BuilderPointer {
     assertListElementCount(count);
     const slot = this.slot(ptrIndex);
+    zeroObject(this.builder, slot.seg, slot.word);
     let listSeg: number;
     let listStart: number;
     if (count) {
@@ -878,6 +903,7 @@ export class StructBuilder {
   ): BuilderPointer {
     assertListElementCount(count);
     const slot = this.slot(ptrIndex);
+    zeroObject(this.builder, slot.seg, slot.word);
     const nbytes = esize === ElemSize.Bit ? Math.ceil(count / 8) : exactProduct(count, itemBytes);
     const nwords = bytesToWords(nbytes);
     let startSeg: number;

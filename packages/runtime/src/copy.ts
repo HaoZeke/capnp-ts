@@ -3,7 +3,8 @@
  *
  * Mirrors C++ set() / capnp-fortran deep copy / capnp-janet capnp_builder_copy_ptr:
  * allocate objects in the destination arena and recurse into struct/list children.
- * Capability indices are preserved on the wire (no cap table merge yet).
+ * A capability is copied only when the source cap table contains it, and the
+ * destination table assigns the index stored on the wire.
  */
 
 import {
@@ -23,6 +24,7 @@ import {
   type StructBuilder,
 } from "./builder.ts";
 import { wpMakeCap, wpMakeStruct } from "./pointer.ts";
+import { zeroObject } from "./zero-object.ts";
 
 /**
  * Deep-copy `src` into the pointer word at `slot`.
@@ -51,11 +53,19 @@ export function deepCopyPtrToSlot(
     throw new CapnpError("DEPTH", "deep-copy depth exceeded");
   }
   if (src.kind === PtrKind.Null) {
+    zeroObject(builder, slot.seg, slot.word);
     builder.storeW(slot.seg, slot.word, 0n);
     return;
   }
   if (src.kind === PtrKind.Cap) {
-    builder.storeW(slot.seg, slot.word, wpMakeCap(src.count));
+    const slots = src.msg.capSlots;
+    const hook =
+      slots !== null && src.count >= 0 && src.count < slots.length ? slots[src.count] : null;
+    if (hook == null) {
+      throw new CapnpError("KIND", "Message contained invalid capability pointer.");
+    }
+    zeroObject(builder, slot.seg, slot.word);
+    builder.storeW(slot.seg, slot.word, wpMakeCap(builder.injectCap(hook)));
     return;
   }
   if (src.kind === PtrKind.Struct) {
@@ -93,6 +103,7 @@ function copyStruct(
   src: Ptr,
   depth: number,
 ): void {
+  zeroObject(builder, slot.seg, slot.word);
   const nd = src.dwords;
   const np = src.pwords;
   if (nd === 0 && np === 0) {
@@ -119,6 +130,7 @@ function copyList(
   list: Ptr,
   depth: number,
 ): void {
+  zeroObject(builder, slot.seg, slot.word);
   const n = list.count;
   const esize = list.esize;
 

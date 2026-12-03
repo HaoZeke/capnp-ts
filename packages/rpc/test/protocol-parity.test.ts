@@ -1605,7 +1605,9 @@ describe("refcount cases", () => {
     pair.b.send(
       frame((root) => {
         root.setU16(0, Message.unimplemented);
-        root.setP(0, CapnpMessage.fromFlat(sent!).root());
+        // The echoed call is only read for its type. Copying the original
+        // would pull a capability out of a message that has no cap table.
+        root.initStruct(0, MESSAGE_DWORDS, MESSAGE_PWORDS).setU16(0, Message.call);
       }),
     );
     a.pump();

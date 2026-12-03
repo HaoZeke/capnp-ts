@@ -115,6 +115,11 @@ export class Message {
    * continues with capnp's fallback. Without a handler they are thrown.
    */
   onRecoverable?: (error: RecoverableReadError) => void;
+  /**
+   * Reader cap table. Null means there is none, as with FlatArrayMessageReader.
+   * A null entry is an empty slot. Both make extractCap fail.
+   */
+  capSlots: unknown[] | null = null;
 
   private constructor(
     segs: SegmentView[],

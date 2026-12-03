@@ -142,6 +142,11 @@ export class Payload {
     readonly caps: ClientHook[] = [],
   ) {
     this.content = content.kind === PtrKind.Null ? defaultContent() : content;
+    // Imbue the content's reader cap table. A `none` descriptor is an empty
+    // slot. The shared null-content message is left alone.
+    if (caps.length > 0 && this.content !== nullContent) {
+      this.content.msg.capSlots = caps.map((hook) => (hook instanceof NoneEntry ? null : hook));
+    }
   }
 
   /** The content was a null pointer, and is sent on as one. */
