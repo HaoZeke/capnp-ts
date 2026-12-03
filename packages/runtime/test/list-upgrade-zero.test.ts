@@ -6,7 +6,7 @@
 
 import { describe, expect, beforeAll, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir, homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { CapnpError } from "../src/kinds.ts";
@@ -108,10 +108,43 @@ const specs: Spec[] = [
   { name: "tight segment adds a pointer section", scenario: "addptr", first: 8, mode: "grow", blob: 0, count: 3 },
   { name: "void list in a tight segment is cleared", scenario: "void", first: 8, mode: "grow", blob: 40, count: 4 },
   { name: "pointer-only list far body is cleared", scenario: "ptronly", first: 16, mode: "grow", blob: 40, count: 2 },
+  // 53688 * 10000 data words exceeds the composite cap ((1<<29)-2). The list
+  // still fits in the first segment, so the pointer stays near.
+  {
+    name: "struct list upgrade past the segment cap leaves the bytes",
+    scenario: "cap",
+    first: 65536,
+    mode: "grow",
+    blob: 0,
+    count: 53688,
+    throws: true,
+  },
 ];
 
+/** Data words in Huge. count * this exceeds the composite segment cap. */
+const CAP_DATA_WORDS = 10000;
+
 let oracleBin = "";
+let oracleDir = "";
 let loader: SchemaLoader;
+let capLoader: SchemaLoader;
+
+function writeCapSchema(path: string): void {
+  const lines = [
+    "@0xa1b2c3d4e5f60719;",
+    "",
+    "struct Tiny { a @0 :UInt64; }",
+    "struct Huge {",
+  ];
+  for (let i = 0; i < CAP_DATA_WORDS; i++) lines.push(`  f${i} @${i} :UInt64;`);
+  lines.push(
+    "}",
+    "struct TinyHolder { items @0 :List(Tiny); }",
+    "struct HugeHolder { items @0 :List(Huge); }",
+    "",
+  );
+  writeFileSync(path, lines.join("\n"));
+}
 
 function struct(name: string) {
   return loader.resolveStruct(name);
@@ -124,18 +157,31 @@ function fillBlob(root: DynamicStruct.Builder, len: number): void {
   root.set("blob", bytes);
 }
 
-function build(spec: Spec): { bytes: Uint8Array; threw: boolean } {
+function build(spec: Spec): {
+  bytes: Uint8Array;
+  threw: boolean;
+  before?: Uint8Array;
+  message?: string;
+} {
   const b = new MessageBuilder({
     firstWords: spec.first,
     fixedSegmentGrowth: spec.mode === "fixed",
   });
   let threw = false;
-  const upgrade = (built: DynamicStruct.Builder, wider: string, field: string) => {
+  let message = "";
+  let before: Uint8Array | undefined;
+  const upgrade = (
+    built: DynamicStruct.Builder,
+    wider: string,
+    field: string,
+    schemas: SchemaLoader = loader,
+  ) => {
     try {
-      new DynamicStruct.Builder(struct(wider), built.sb).get(field);
+      new DynamicStruct.Builder(schemas.resolveStruct(wider), built.sb).get(field);
     } catch (e) {
       if (!(e instanceof CapnpError)) throw e;
       threw = true;
+      message = e.message;
     }
   };
   if (spec.scenario === "wide") {
@@ -215,6 +261,14 @@ function build(spec: Spec): { bytes: Uint8Array; threw: boolean } {
     const items = root.init("items", spec.count).asList();
     for (let i = 0; i < spec.count; i++) items.set(i, i % 2 === 0);
     upgrade(root, "BitStructHolder", "items");
+  } else if (spec.scenario === "cap") {
+    const root = DynamicStruct.initRoot(b, capLoader.resolveStruct("TinyHolder"));
+    const items = root.init("items", spec.count).asList();
+    for (let i = 0; i < spec.count; i++) {
+      items.get(i).asStruct().set("a", BigInt(i + 1));
+    }
+    before = Uint8Array.from(b.toFlat());
+    upgrade(root, "HugeHolder", "items", capLoader);
   } else if (spec.scenario === "nest") {
     const root = DynamicStruct.initRoot(b, struct("NestSmallHolder"));
     const rows = root.init("rows", 2).asList();
@@ -243,7 +297,7 @@ function build(spec: Spec): { bytes: Uint8Array; threw: boolean } {
   } else {
     throw new Error(`unknown scenario ${spec.scenario}`);
   }
-  return { bytes: b.toFlat(), threw };
+  return { bytes: b.toFlat(), threw, before, message };
 }
 
 function expectSameBytes(name: string, actual: Uint8Array, expected: Uint8Array): void {
@@ -266,10 +320,12 @@ describe.skipIf(!capnp140 && !inCi)("struct list upgrade bytes match capnp 1.4.0
       throw new Error("g++ is required to compile the capnp 1.4.0 upgrade oracle");
     }
     const dir = mkdtempSync(join(tmpdir(), "capnp-list-upgrade-"));
+    oracleDir = dir;
     const schema = join(import.meta.dir, "list-upgrade.capnp");
     const src = join(import.meta.dir, "list-upgrade-oracle.c++");
     copyFileSync(schema, join(dir, "list-upgrade.capnp"));
     copyFileSync(src, join(dir, "list-upgrade-oracle.c++"));
+    writeCapSchema(join(dir, "list-upgrade-cap.capnp"));
     const compiledSchema = spawnSync(
       install.bin,
       ["compile", "-oc++", "list-upgrade.capnp"],
@@ -285,6 +341,14 @@ describe.skipIf(!capnp140 && !inCi)("struct list upgrade bytes match capnp 1.4.0
       throw new Error(`capnp compile -o- failed: ${cgr.stderr}`);
     }
     loader = SchemaLoader.fromCgr(new Uint8Array(cgr.stdout));
+    const capCgr = spawnSync(install.bin, ["compile", "-o-", "list-upgrade-cap.capnp"], {
+      cwd: dir,
+      maxBuffer: 16 * 1024 * 1024,
+    });
+    if (capCgr.status !== 0) {
+      throw new Error(`capnp compile cap schema failed: ${capCgr.stderr}`);
+    }
+    capLoader = SchemaLoader.fromCgr(new Uint8Array(capCgr.stdout));
     const bin = join(dir, "oracle");
     const linked = spawnSync(
       "g++",
@@ -299,6 +363,7 @@ describe.skipIf(!capnp140 && !inCi)("struct list upgrade bytes match capnp 1.4.0
         `-I${install.include}`,
         `-L${install.libDir}`,
         `-Wl,-rpath,${install.libDir}`,
+        "-lcapnpc",
         "-lcapnp",
         "-lkj",
         "-pthread",
@@ -309,19 +374,30 @@ describe.skipIf(!capnp140 && !inCi)("struct list upgrade bytes match capnp 1.4.0
       throw new Error(`g++ upgrade oracle failed: ${linked.stderr}`);
     }
     oracleBin = bin;
-  }, 60_000);
+  }, 120_000);
 
   for (const spec of specs) {
     test(spec.name, () => {
       const ts = build(spec);
-      const cpp = spawnSync(
-        oracleBin,
-        [spec.scenario, String(spec.first), spec.mode, String(spec.blob), String(spec.count)],
-        { encoding: "buffer" },
-      );
+      const args = [
+        spec.scenario,
+        String(spec.first),
+        spec.mode,
+        String(spec.blob),
+        String(spec.count),
+      ];
+      if (spec.scenario === "cap") args.push("list-upgrade-cap.capnp");
+      const cpp = spawnSync(oracleBin, args, { cwd: oracleDir, encoding: "buffer" });
       const err = cpp.stderr ? Buffer.from(cpp.stderr).toString("utf8") : "";
       expect(cpp.status, err).toBe(spec.throws ? 3 : 0);
       expect(ts.threw).toBe(spec.throws === true);
+      if (spec.scenario === "cap") {
+        expect(err).toContain("total size of struct list is larger than max segment size");
+        expect(ts.message).toContain(
+          "total size of struct list is larger than max segment size",
+        );
+        expectSameBytes(`${spec.name} unchanged`, ts.bytes, ts.before!);
+      }
       expectSameBytes(spec.name, ts.bytes, new Uint8Array(cpp.stdout));
     });
   }

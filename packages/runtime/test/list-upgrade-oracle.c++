@@ -1,7 +1,10 @@
 #include "list-upgrade.capnp.h"
+#include <capnp/dynamic.h>
 #include <capnp/message.h>
+#include <capnp/schema-parser.h>
 #include <capnp/serialize.h>
 #include <kj/exception.h>
+#include <kj/filesystem.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,7 +16,7 @@ static void fillBlob(int len, Data::Builder blob) {
   memset(blob.begin(), 0xab, len);
 }
 
-static AllocationStrategy stratOf(const char* s) {
+static AllocationStrategy strategyOf(const char* s) {
   return std::string(s) == "fixed" ? AllocationStrategy::FIXED_SIZE
                                    : AllocationStrategy::GROW_HEURISTICALLY;
 }
@@ -22,10 +25,10 @@ int main(int argc, char** argv) {
   if (argc < 6) return 2;
   std::string scenario = argv[1];
   uint first = static_cast<uint>(atoi(argv[2]));
-  auto strat = stratOf(argv[3]);
+  auto strategy = strategyOf(argv[3]);
   int blobLen = atoi(argv[4]);
   int count = atoi(argv[5]);
-  MallocMessageBuilder mb(first, strat);
+  MallocMessageBuilder mb(first, strategy);
   try {
     if (scenario == "wide") {
       auto root = mb.initRoot<SmallHolder>();
@@ -119,6 +122,21 @@ int main(int argc, char** argv) {
       auto row1 = up[1];
       (void)row0.size();
       (void)row1.size();
+    } else if (scenario == "cap") {
+      if (argc < 7) return 2;
+      auto fs = kj::newDiskFilesystem();
+      SchemaParser schemaParser;
+      auto parsed = schemaParser.parseFromDirectory(
+          fs->getCurrent(), kj::Path::parse(argv[6]), nullptr);
+      StructSchema fromSchema = parsed.getNested("TinyHolder").asStruct();
+      StructSchema toSchema = parsed.getNested("HugeHolder").asStruct();
+      DynamicStruct::Builder root = mb.initRoot<DynamicStruct>(fromSchema);
+      DynamicList::Builder items = root.init("items", count).as<DynamicList>();
+      for (int i = 0; i < count; i++) {
+        items[i].as<DynamicStruct>().set("a", static_cast<uint64_t>(i + 1));
+      }
+      DynamicStruct::Builder upgraded = mb.getRoot<DynamicStruct>(toSchema);
+      (void)upgraded.get("items").as<DynamicList>().size();
     } else {
       return 2;
     }

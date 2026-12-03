@@ -2481,6 +2481,7 @@ export class DynamicListBuilder implements Iterable<DynamicValueBuilder> {
     dw: number,
     pw: number,
     cppPlace = false,
+    reserved?: ReturnType<MessageBuilder["allocLikeCpp"]>,
   ): DynamicListBuilder {
     // cppPlace leaves the old body for the caller to copy and then clear.
     if (!cppPlace) zeroObject(builder, slot.seg, slot.word);
@@ -2489,7 +2490,7 @@ export class DynamicListBuilder implements Iterable<DynamicValueBuilder> {
     let tagSeg: number;
     let tagWord: number;
     if (cppPlace) {
-      const alloc = builder.allocLikeCpp(slot.seg, 1 + contentWords);
+      const alloc = reserved ?? builder.allocLikeCpp(slot.seg, 1 + contentWords);
       tagSeg = alloc.seg;
       tagWord = alloc.word;
       if (alloc.pad) {
@@ -3325,6 +3326,21 @@ export function initDynamicRoot(
   return new DynamicStructBuilder(schema, sb);
 }
 
+/**
+ * Check the upgraded size and reserve its words. Both can throw. The caller
+ * clears the old pointer only after this returns, so a throw leaves that word.
+ */
+function reserveUpgradedList(
+  builder: MessageBuilder,
+  slotSeg: number,
+  count: number,
+  dw: number,
+  pw: number,
+): ReturnType<MessageBuilder["allocLikeCpp"]> {
+  const words = compositeContentWords(count, dw + pw);
+  return builder.allocLikeCpp(slotSeg, 1 + words);
+}
+
 function upgradeStructListAtSlot(
   builder: MessageBuilder,
   slot: BuilderPointer,
@@ -3342,10 +3358,11 @@ function upgradeStructListAtSlot(
       return null;
     }
 
-    const oldPtr = builder.loadW(slot.seg, slot.word);
-    const oldOrphan = builder.disown(slot);
     const newDw = Math.max(dw, subSchema.dataWordCount);
     const newPw = Math.max(pw, subSchema.pointerCount);
+    const reserved = reserveUpgradedList(builder, slot.seg, nelem, newDw, newPw);
+    const oldPtr = builder.loadW(slot.seg, slot.word);
+    const oldOrphan = builder.disown(slot);
     const lb = DynamicListBuilder.allocateCompositeAtSlot(
       builder,
       slot,
@@ -3354,6 +3371,7 @@ function upgradeStructListAtSlot(
       newDw,
       newPw,
       true,
+      reserved,
     );
     const oldStep = dw + pw;
     const newStep = newDw + newPw;
@@ -3403,6 +3421,7 @@ function upgradeStructListAtSlot(
     subSchema.pointerCount,
     resolved.esize === ElemSize.Pointer ? 1 : 0,
   );
+  const reserved = reserveUpgradedList(builder, slot.seg, nelem, newDw, newPw);
   const oldPtr = builder.loadW(slot.seg, slot.word);
   const oldOrphan = builder.disown(slot);
   const lb = DynamicListBuilder.allocateCompositeAtSlot(
@@ -3413,6 +3432,7 @@ function upgradeStructListAtSlot(
     newDw,
     newPw,
     true,
+    reserved,
   );
   const newStep = newDw + newPw;
   if (resolved.esize === ElemSize.Pointer) {

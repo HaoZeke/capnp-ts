@@ -239,8 +239,6 @@ export class MessageBuilder {
   forceSingle: boolean;
   readonly firstWords: number;
   readonly fixedSegmentGrowth: boolean;
-  /** Segment `WireHelpers::allocate` tries after the pointer's own segment. */
-  private spaceSeg = 0;
   /** Builder cap table. injectCap appends one slot. Adopting a capability keeps its wire index. */
   capSlots: unknown[] = [];
   /** C++ `MallocMessageBuilder` next-segment hint. Grows as segments are added. */
@@ -525,7 +523,6 @@ export class MessageBuilder {
       const s = this.segs[last]!;
       const word = s.words;
       s.words += n;
-      this.spaceSeg = last;
       return { seg: last, word };
     }
     let cap = Math.max(n, this.nextSize);
@@ -535,7 +532,6 @@ export class MessageBuilder {
     this.appendSegment(cap);
     const seg = this.segs.length - 1;
     this.segs[seg]!.words = n;
-    this.spaceSeg = seg;
     if (!this.fixedSegmentGrowth) {
       const grown = this.nextSize + cap;
       this.nextSize = grown > lim ? lim : grown;
