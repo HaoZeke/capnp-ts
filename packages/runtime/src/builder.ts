@@ -57,6 +57,18 @@ import { zeroObject } from "./zero-object.ts";
 export const DEFAULT_FIRST_WORDS = 1024;
 export const MAX_SEGMENT_WORDS = 1 << 29;
 
+/** Arena identity. A null orphan holds this token and not the builder. */
+const arenaTokens = new WeakMap<MessageBuilder, object>();
+
+function arenaToken(builder: MessageBuilder): object {
+  let token = arenaTokens.get(builder);
+  if (token === undefined) {
+    token = {};
+    arenaTokens.set(builder, token);
+  }
+  return token;
+}
+
 interface BSeg {
   data: Uint8Array;
   words: number;
@@ -101,10 +113,14 @@ export class Orphan {
    * re-adopting a consumed handle throws.
    */
   private _alive = true;
+  /** Far pointer word. Adopt copies this word and does not allocate a pad. */
+  private _farWord: bigint | null = null;
 
   private constructor(
-    /** Owning builder; null only for a null orphan. */
+    /** Owning builder. Null for a null orphan, which keeps only an arena token. */
     private _builder: MessageBuilder | null,
+    /** Arena identity. Null only for Orphan.null() with no message. */
+    private _arena: object | null,
     private _kind: number,
     /** Object body start (struct) or list content/tag start (list). */
     readonly seg: number,
@@ -127,8 +143,18 @@ export class Orphan {
     return this._kind;
   }
 
-  static null(): Orphan {
-    return new Orphan(null, PtrKind.Null, 0, 0, 0, 0, 0, 0);
+  static null(builder: MessageBuilder | null = null): Orphan {
+    return new Orphan(
+      null,
+      builder === null ? null : arenaToken(builder),
+      PtrKind.Null,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+    );
   }
 
   static struct(
@@ -140,6 +166,7 @@ export class Orphan {
   ): Orphan {
     return new Orphan(
       builder,
+      arenaToken(builder),
       PtrKind.Struct,
       seg,
       word,
@@ -157,15 +184,29 @@ export class Orphan {
     esize: number,
     count: number,
   ): Orphan {
-    return new Orphan(builder, PtrKind.List, seg, word, 0, 0, esize, count);
+    return new Orphan(builder, arenaToken(builder), PtrKind.List, seg, word, 0, 0, esize, count);
   }
 
   static cap(builder: MessageBuilder, index: number): Orphan {
-    return new Orphan(builder, PtrKind.Cap, 0, 0, 0, 0, 0, index);
+    return new Orphan(builder, arenaToken(builder), PtrKind.Cap, 0, 0, 0, 0, 0, index);
   }
 
+  /**
+   * True when the disowned pointer word was null. A far word is not null
+   * when the landing pad it points at is the zero word.
+   */
   get isNull(): boolean {
-    return this._kind === PtrKind.Null;
+    return this._farWord === null && this._kind === PtrKind.Null;
+  }
+
+  /** Far pointer word to copy on adopt, or null when the pointer is positional. */
+  get farWord(): bigint | null {
+    return this._farWord;
+  }
+
+  /** Remember a far pointer so adopt can copy it. @internal */
+  noteFar(word: bigint): void {
+    this._farWord = word;
   }
 
   /** Whether this handle may still be adopted (not yet consumed). */
@@ -180,7 +221,14 @@ export class Orphan {
   consume(): void {
     this._alive = false;
     this._builder = null;
+    this._arena = null;
     this._kind = PtrKind.Null;
+    this._farWord = null;
+  }
+
+  /** True when this orphan has no arena, or the arena is `builder`'s. @internal */
+  matchesBuilder(builder: MessageBuilder): boolean {
+    return this._arena === null || this._arena === arenaToken(builder);
   }
 }
 
@@ -363,8 +411,8 @@ export class MessageBuilder {
 
   /**
    * Resolve a pointer word into an Orphan handle (object location + metadata).
-   * Does not modify the arena. Far pads are followed; the orphan points at the
-   * target object so adopt can re-link from a new slot.
+   * Does not modify the arena. Far pads are followed so the handle names the
+   * object. disown keeps the far word itself, and adopt copies that word.
    */
   resolveSlot(slot: BuilderPointer): Orphan {
     assertCapnp(slot.builder === this, "ARG");
@@ -382,7 +430,7 @@ export class MessageBuilder {
     w: bigint,
     depth: number,
   ): Orphan {
-    if (w === 0n) return Orphan.null();
+    if (w === 0n) return Orphan.null(this);
     assertCapnp(depth > 0, "DEPTH");
     const kind = wpKind(w);
     if (kind === WireKind.Far) {
@@ -440,6 +488,7 @@ export class MessageBuilder {
    * Room for `amount` words of an object whose pointer is in `slotSeg`.
    * `WireHelpers::allocate`: the slot's segment is used when the object fits.
    * Otherwise the object is placed immediately after a one-word landing pad.
+   * `forceSingle` grows the slot's segment and keeps the object there.
    */
   allocLikeCpp(
     slotSeg: number,
@@ -447,6 +496,13 @@ export class MessageBuilder {
   ): { seg: number; word: number; pad: { seg: number; word: number } | null } {
     if (this.fits(slotSeg, amount)) {
       const s = this.segs[slotSeg]!;
+      const word = s.words;
+      s.words += amount;
+      return { seg: slotSeg, word, pad: null };
+    }
+    if (this.forceSingle) {
+      const s = this.segs[slotSeg]!;
+      this.segEnsure(slotSeg, s.words + amount);
       const word = s.words;
       s.words += amount;
       return { seg: slotSeg, word, pad: null };
@@ -615,29 +671,46 @@ export class MessageBuilder {
    */
   disown(slot: BuilderPointer): Orphan {
     assertCapnp(slot.builder === this, "ARG");
+    const w = this.loadW(slot.seg, slot.word);
     const orphan = this.resolveSlot(slot);
+    // A far word is position-independent. Keep it so adopt can copy it.
+    if (w !== 0n && wpKind(w) === WireKind.Far) orphan.noteFar(w);
     this.storeW(slot.seg, slot.word, 0n);
     return orphan;
   }
 
   /**
-   * Link `orphan` into `slot` within this same builder. Null orphan clears the
-   * slot. Cross-builder orphans are rejected (use deep-copy setp for that).
+   * Link `orphan` into `slot` within this same builder. A null orphan from
+   * this message clears the slot. Cross-builder orphans are rejected.
+   * With forceSingle, a set or copy grows the slot's segment.
    * Consumes the orphan on success so a second adopt of the same handle fails.
+   *
+   * The other-message check runs before the slot is touched. A null orphan
+   * keeps only an arena token, so the source message stays collectable and
+   * a failed check leaves an occupied object intact. On success
+   * the old object is zeroed and then the new pointer is written, as
+   * `PointerBuilder::adopt`. A far pointer is copied as-is, so the landing
+   * pad already in the message stays in place.
    */
   adopt(slot: BuilderPointer, orphan: Orphan): void {
     assertCapnp(slot.builder === this, "ARG");
     assertCapnp(orphan.isAlive, "ARG", "orphan already adopted");
-    if (orphan.isNull || orphan.builder === null) {
+    assertCapnp(
+      orphan.matchesBuilder(this),
+      "ARG",
+      "orphan from a different MessageBuilder",
+    );
+    zeroObject(this, slot.seg, slot.word);
+    if (orphan.isNull) {
       this.storeW(slot.seg, slot.word, 0n);
       orphan.consume();
       return;
     }
-    assertCapnp(
-      orphan.builder === this,
-      "ARG",
-      "orphan from a different MessageBuilder",
-    );
+    if (orphan.farWord !== null) {
+      this.storeW(slot.seg, slot.word, orphan.farWord);
+      orphan.consume();
+      return;
+    }
     if (orphan.kind === PtrKind.Struct) {
       this.writeStructPtr(
         slot.seg,
