@@ -14,7 +14,7 @@ jobs:
     - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
       with:
         python-version: '3.12'
-    - run: python3 -m pip install --quiet towncrier
+    - run: python3 -m pip install --quiet "towncrier==26.9.0"
     - env:
         BASE_REF: ${{ github.event.pull_request.base.ref }}
       run: |

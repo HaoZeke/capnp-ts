@@ -1,0 +1,12 @@
+# capnp-ts
+
+> Pure TypeScript Cap'n Proto wire runtime, schema compiler plugin (`capnpc-ts`), and Level 1–3 RPC vat.
+
+- Documentation: https://capnp-ts.rgoswami.me/
+- Source: https://github.com/HaoZeke/capnp-ts
+- Full index: https://capnp-ts.rgoswami.me/llms-full.txt
+
+## Key Pages
+
+- [Architecture](https://capnp-ts.rgoswami.me/architecture.html): Runtime design, wire codecs, and `capnpc-ts` code generator
+- [RPC](https://capnp-ts.rgoswami.me/rpc.html): Two-party and three-party RPC vat, membranes, and pipelining

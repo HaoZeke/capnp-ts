@@ -1,0 +1,19 @@
+# capnp-ts — Full Documentation Index
+
+> Pure TypeScript Cap'n Proto wire runtime, schema compiler plugin (`capnpc-ts`), and Level 1–3 RPC vat.
+
+- Documentation: https://capnp-ts.rgoswami.me/
+- Source: https://github.com/HaoZeke/capnp-ts
+- Runtime: Bun / Node / browser-compatible TypeScript monorepo (`@haozeke/capnp`, `@haozeke/capnpc-ts`, `@haozeke/capnp-rpc`)
+
+## Documentation Pages
+
+- Architecture: https://capnp-ts.rgoswami.me/architecture.html
+- RPC: https://capnp-ts.rgoswami.me/rpc.html
+
+## Capabilities
+
+- Zero-dependency TypeScript Cap'n Proto wire reader, builder, packed, canonical, dynamic, JSON, and text codecs
+- `capnpc-ts` compiler plugin reading `CodeGeneratorRequest` binaries (`capnp compile -o-`)
+- Bidirectional wire interop verified against `pycapnp` and live Cap'n Proto C++ `EzRpcServer`
+- Level 1–3 RPC framing, membranes, persistent capabilities, and capability pipelining

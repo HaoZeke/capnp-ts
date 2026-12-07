@@ -79,8 +79,7 @@ jobs:
           set -euo pipefail
           if [[ ! -x .venv-pycapnp/bin/python ]]; then
             python3 -m venv .venv-pycapnp
-            .venv-pycapnp/bin/pip install --quiet --upgrade pip
-            .venv-pycapnp/bin/pip install --quiet pycapnp
+            .venv-pycapnp/bin/pip install --quiet pycapnp==2.2.4
           fi
           .venv-pycapnp/bin/python scripts/pycapnp_interop.py check
           .venv-pycapnp/bin/python scripts/pycapnp_interop.py write-all

@@ -57,8 +57,7 @@ jobs:
       - name: pycapnp venv (bidirectional interop)
         run: |
           python3 -m venv .venv-pycapnp
-          .venv-pycapnp/bin/pip install --quiet --upgrade pip
-          .venv-pycapnp/bin/pip install --quiet pycapnp
+          .venv-pycapnp/bin/pip install --quiet pycapnp==2.2.4
           .venv-pycapnp/bin/python scripts/pycapnp_interop.py check
           .venv-pycapnp/bin/python scripts/pycapnp_interop.py write-all
           git diff --exit-code -- packages/runtime/test/golden
