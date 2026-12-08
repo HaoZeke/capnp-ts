@@ -6,14 +6,11 @@ release = "0.1.0"
 extensions = [
     "sphinx_copybutton",
     "sphinx_design",
-    "myst_parser",
     "sphinxcontrib.mermaid",
 ]
 
 templates_path = ["_templates"]
 exclude_patterns = ["_build"]
-
-myst_enable_extensions = ["colon_fence", "deflist"]
 
 html_theme = "shibuya"
 html_static_path = ["_static"]
