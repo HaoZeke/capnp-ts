@@ -18,7 +18,6 @@ dependencies = { python = ">=3.10", sphinx = ">=7,<9", emacs = "*" }
 shibuya = ">=2025.12.13, <2027"
 sphinx-copybutton = ">=0.5.2, <1"
 sphinx-design = ">=0.6, <1"
-myst-parser = ">=4.0, <5"
 sphinxcontrib-mermaid = ">=1.0, <2"
 [feature.docs.tasks]
 orgbld = { cmd = "emacs --batch -l docs/export.el", description = "Export docs/orgmode/*.org to docs/source/*.rst" }
