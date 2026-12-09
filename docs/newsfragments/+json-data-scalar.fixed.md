@@ -1,1 +1,0 @@
-`$Json.base64` and `$Json.hex` Data fields accept a null, boolean, or number and decode it as empty data, matching a release build of Cap'n Proto 1.4.0. A JSON list or object on those fields is still rejected by the library. `convert` reports that text-pointer mismatch, writes empty data for the field, and keeps the rest of the struct.

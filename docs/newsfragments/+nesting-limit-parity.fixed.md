@@ -1,1 +1,0 @@
-Struct and list reads, including schema defaults, now spend one nesting level, matching Cap'n Proto C++ 1.4.0. Text and Data do not. A composite list element spends a level only when that element is itself a struct or list, and a null whose default is also null does not spend one.

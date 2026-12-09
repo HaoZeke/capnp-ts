@@ -173,7 +173,7 @@ workspace tarball):
 $ npm install @haozeke/capnp @haozeke/capnp-rpc
 $ npm install --save-dev @haozeke/capnpc-ts
 # or from a release / local tarball:
-$ bun add ./haozeke-capnp-0.1.0.tgz
+$ bun add ./haozeke-capnp-0.1.1.tgz
 ```
 
 Published packages export compiled ESM and `.d.ts` declarations from `dist/`

@@ -1,1 +1,0 @@
-An RpcConnection echoes Join as unimplemented whether or not it was given a Vat, matching Cap'n Proto C++ 1.4.0. Incoming Join is no longer answered with JoinResult. sendJoin still sends Join. A C++ 1.4.0 peer answers that Join with Unimplemented and keeps serving; this vat aborts when the echo comes back, because an echoed Join is a required message it does not implement.

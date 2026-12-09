@@ -8,6 +8,35 @@ Pre-1.0 minor releases may include breaking API changes.
 
 <!-- towncrier release notes start -->
 
+## [0.1.1] - 2026-12-08
+
+### Breaking
+
+- An RpcConnection echoes Join as unimplemented whether or not it was given a Vat, matching Cap'n Proto C++ 1.4.0. Incoming Join is no longer answered with JoinResult. sendJoin still sends Join. A C++ 1.4.0 peer answers that Join with Unimplemented and keeps serving; this vat aborts when the echo comes back, because an echoed Join is a required message it does not implement.
+
+### Added
+
+- Orphan.dispose() zeros an orphan that was never adopted, the way Cap'n Proto C++ 1.4.0 does when an orphan is dropped. It zeros the object body and its children. It zeros far landing pads. It releases a capability the orphan holds. A second dispose() after one that returned does nothing. When dispose() throws, the orphan stays alive and isNull stays false. dispose() after adopt() leaves the adopted object in place.
+
+### Developer
+
+- Add towncrier news fragments, cocogitto release config, release workflows, labels and issue and PR templates.
+- Removed `myst-parser` from Sphinx documentation configuration and updated GitHub Actions artifact pins.
+- The sendJoin comment now says a Cap'n Proto 1.4.0 peer echoes Unimplemented and stays connected, and that this vat fails the question and aborts when that echo arrives.
+
+### Fixed
+
+- A struct-list upgrade that exceeds the segment cap throws and leaves the message bytes unchanged.
+- Adopting an orphan checks that it belongs to this message before the destination slot is touched, so a null orphan taken from another message leaves an occupied struct, list, or far pointer in place. A null orphan with no builder, and an orphan from this message, still replace the slot and zero the object that was there. Adopting a far pointer copies that pointer, so the landing pad already in the message stays in place, including when that pad is the zero word. Setting a struct or list from another message over a full segment writes the far landing pad in the word before the new object. A copy that must stay in one segment grows that segment. A null orphan taken from another message does not keep that message alive.
+- An unknown method on the generated dispatch raises an 'unimplemented' RPC error, as Cap'n Proto C++ does.
+- Clearing a live pointer now zeros the object it pointed at, including a far pointer's landing pad, and writing a new text or struct over a live pointer drops the previous bytes. A copied capability is stored under the index the destination cap table assigns, so a live source index of 2 and a live source index of 2000000 are both written as index 0 when that table is empty, and the text they replace is dropped. Adopting a capability leaves its wire index unchanged. Copying one whose source table is missing, empty, or has an empty slot throws and leaves the destination unchanged, and clearing or replacing a capability throws only when its index is outside the builder cap table, whether or not adopt stored the word.
+- Clearing or replacing a pointer now follows Cap'n Proto 1.4.0 when the target is malformed. A struct, list, composite, far pointer, or double-far pointer that fits in its segment is zeroed, including an object reached through an in-bounds pointer. A zero-size body before or past its segment leaves that body unchanged, and the clear zeros the pointer word. The clear stops with the pointer word unchanged for a nonzero body outside its segment, a bad far segment id, or a non-struct composite tag. The clear stops with the pointer word unchanged for an unexpected or unknown far tag, a partial double-far pad, a list too big for a segment, or a capability index past the cap table. Bytes already written stay, including a nested object zeroed before the failing access, and match Cap'n Proto 1.4.0.
+- Schema reloads keep upgrade direction, float-default bits, and placeholder nodes, and a rejected load leaves the loader unchanged.
+- Struct and list reads, including schema defaults, now spend one nesting level, matching Cap'n Proto C++ 1.4.0. Text and Data do not. A composite list element spends a level only when that element is itself a struct or list, and a null whose default is also null does not spend one.
+- Upgrading a struct list in place now clears the old list body and its far landing pad, so a wider element size leaves the same segment bytes as Cap'n Proto 1.4.0.
+- `$Json.base64` and `$Json.hex` Data fields accept a null, boolean, or number and decode it as empty data, matching a release build of Cap'n Proto 1.4.0. A JSON list or object on those fields is still rejected by the library. `convert` reports that text-pointer mismatch, writes empty data for the field, and keeps the rest of the struct.
+
+
 ## [0.1.0] - 2026-11-22
 
 First release of the pure TypeScript ESM Cap'n Proto family for Node >= 18
