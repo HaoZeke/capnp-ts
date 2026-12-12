@@ -1,0 +1,6806 @@
+#+title: API reference
+#+options: toc:2 num:nil
+
+Public entry points of the three packages, plus the =capnp-ts= CLI module.
+Each name is the export a caller can import. Headlines are prefixed with the entry id so anchors stay unique.
+Regenerate this page with =bun scripts/api-reference.ts --write= after a public export changes.
+=packages/runtime/test/guide.test.ts= fails when an export is missing. It also fails when the page drifts from this script.
+
+* @haozeke/capnp
+
+The wire runtime. Import it from the package root. These subpaths re-export the same modules.
+
+- =packed=
+- =canonical=
+- =schema=
+- =dynamic=
+- =text=
+- =json=
+
+=Message.fromFlat= copies a stream frame. =Message.viewFlat= borrows the caller buffer. That buffer stays alive for as long as any pointer into the message is used. =getData= returns a view of segment bytes. =getText= returns a string. A =MessageBuilder= owns its arena. These types are handles into that arena.
+
+- =StructBuilder=
+- =BuilderPointer=
+- =Orphan=
+
+=adopt= accepts an orphan from the same builder. An orphan from another builder throws =CapnpError= with code =ARG=. =dispose= on an orphan that was never adopted zeros the object. After a successful =adopt=, the orphan is consumed.
+
+Scalar =get*= and =set*= take an optional schema default and store =value XOR dflt=. A read past the struct's data section returns that default. Pointer reads past the pointer section return null. =getText= then returns its default string.
+
+Traversal spends words up to =DEFAULT_TRAVERSAL_WORDS= (8 Mi words). Nesting stops at =DEFAULT_DEPTH_LIMIT= (64). The root read starts at depth 0. A far hop stays at the current level. The struct reached after the far pointer costs one level. A struct child uses the next level. A list child uses the next level. Text and Data stay at the caller's level. A word-budget breach gives =TRAVERSAL=. A void list of =DEFAULT_TRAVERSAL_WORDS= elements is that case. A nesting breach gives =DEPTH=. A struct child read at depthLimit 1 is that case. =fromSegments= rejects more than =MAX_SEGMENTS= (512) segments. =fromFlat= applies a segment cap only when =maxSegments= is set. =pack= rejects a length that is not a multiple of 8. =unpack= stops at =MAX_UNPACKED_WORDS=. =unpack= of 512 zero-length segments returns 2056 bytes. The first uint32 of that buffer is 511. The same segment count with a 1-word first segment throws =CapnpError= code =FRAMING=. List allocation rejects a count above =MAX_LIST_ELEMENTS= (2^29 - 1). Text size stops at =MAX_TEXT_BYTES= (2^29 - 2). Data size stops at =MAX_BLOB_BYTES= (2^29 - 1). One builder segment holds at most =MAX_SEGMENT_WORDS= (2^29) words.
+
+Failures throw =CapnpError=. The =code= field is one of these values.
+
+- =ARG=
+- =ALLOC=
+- =FRAMING=
+- =BOUNDS=
+- =SEGMENT=
+- =KIND=
+- =SCHEMA=
+- =DEPTH=
+- =TRAVERSAL=
+- =PACKED=
+- =CANONICAL=
+- =TEXT=
+- =JSON=
+- =UNSUPPORTED=
+
+** capnp kinds.ts
+
+Wire constants and =CapnpError=. The limit constants in the package introduction are defined here. =assertCapnp= throws when its condition is false.
+
+**** capnp.WORD_BYTES
+#+begin_src text
+WORD_BYTES: 8
+#+end_src
+
+**** capnp.DEFAULT_TRAVERSAL_WORDS
+#+begin_src text
+DEFAULT_TRAVERSAL_WORDS: number
+#+end_src
+
+**** capnp.DEFAULT_DEPTH_LIMIT
+#+begin_src text
+DEFAULT_DEPTH_LIMIT: 64
+#+end_src
+
+**** capnp.MAX_SEGMENTS
+#+begin_src text
+MAX_SEGMENTS: 512
+#+end_src
+
+**** capnp.WireKind
+#+begin_src text
+type WireKind = 0 | 1 | 2 | 3
+#+end_src
+
+**** capnp.PtrKind
+#+begin_src text
+type PtrKind = 0 | 1 | 2 | 3
+#+end_src
+
+**** capnp.ElemSize
+#+begin_src text
+type ElemSize = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7
+#+end_src
+
+**** capnp.ElementSize
+#+begin_src text
+type ElementSize = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7
+#+end_src
+
+**** capnp.listStepBits
+#+begin_src text
+listStepBits(esize: number): number
+#+end_src
+
+**** capnp.MAX_LIST_ELEMENTS
+#+begin_src text
+MAX_LIST_ELEMENTS: number
+#+end_src
+
+**** capnp.MAX_TEXT_BYTES
+#+begin_src text
+MAX_TEXT_BYTES: number
+#+end_src
+
+**** capnp.MAX_BLOB_BYTES
+#+begin_src text
+MAX_BLOB_BYTES: number
+#+end_src
+
+**** capnp.MAX_COMPOSITE_CONTENT_WORDS
+#+begin_src text
+MAX_COMPOSITE_CONTENT_WORDS: number
+#+end_src
+
+**** capnp.assertListElementCount
+#+begin_src text
+assertListElementCount(count: number): void
+#+end_src
+
+**** capnp.assertTextBlobSize
+#+begin_src text
+assertTextBlobSize(size: number, message: string): void
+#+end_src
+
+**** capnp.assertDataBlobSize
+#+begin_src text
+assertDataBlobSize(size: number, message: string): void
+#+end_src
+
+**** capnp.exactProduct
+#+begin_src text
+exactProduct(a: number, b: number): number
+#+end_src
+
+**** capnp.primitiveBodySize
+#+begin_src text
+primitiveBodySize(count: number, stepBits: number): { nbytes: number; nwords: number; }
+#+end_src
+
+**** capnp.clearTrailingListBits
+#+begin_src text
+clearTrailingListBits(dest: Uint8Array, start: number, count: number, stepBits: number): void
+#+end_src
+
+**** capnp.bytesToWords
+#+begin_src text
+bytesToWords(nbytes: number): number
+#+end_src
+
+**** capnp.compositeContentWords
+#+begin_src text
+compositeContentWords(count: number, step: number): number
+#+end_src
+
+**** capnp.CapnpErrorCode
+#+begin_src text
+type CapnpErrorCode = "ARG" | "ALLOC" | "FRAMING" | "BOUNDS" | "SEGMENT" | "KIND" | "SCHEMA" | "DEPTH" | "TRAVERSAL" | "PACKED" | "CANONICAL" | "TEXT" | "JSON" | "UNSUPPORTED"
+#+end_src
+
+**** capnp.CapnpError
+#+begin_src text
+class CapnpError
+#+end_src
+
+***** capnp.CapnpError.new
+#+begin_src text
+new CapnpError(code: CapnpErrorCode | string, message?: string): CapnpError
+#+end_src
+
+***** capnp.CapnpError.code
+#+begin_src text
+code: string
+#+end_src
+
+**** capnp.assertCapnp
+#+begin_src text
+assertCapnp(cond: unknown, code: CapnpErrorCode | string, message?: string): asserts cond
+#+end_src
+
+** capnp endian.ts
+
+Little-endian loads and stores. Offsets are byte offsets. =loadU32= of an empty buffer at offset 0 returns 0. =loadU8= of that buffer returns undefined. =loadU32= of a one-byte buffer holding 0x11 at offset 0 returns 17.
+
+**** capnp.loadU8
+#+begin_src text
+loadU8(buf: Uint8Array, off: number): number
+#+end_src
+
+**** capnp.storeU8
+#+begin_src text
+storeU8(buf: Uint8Array, off: number, v: number): void
+#+end_src
+
+**** capnp.loadU16
+#+begin_src text
+loadU16(buf: Uint8Array, off: number): number
+#+end_src
+
+**** capnp.storeU16
+#+begin_src text
+storeU16(buf: Uint8Array, off: number, v: number): void
+#+end_src
+
+**** capnp.loadU32
+#+begin_src text
+loadU32(buf: Uint8Array, off: number): number
+#+end_src
+
+**** capnp.storeU32
+#+begin_src text
+storeU32(buf: Uint8Array, off: number, v: number): void
+#+end_src
+
+**** capnp.loadU64
+#+begin_src text
+loadU64(buf: Uint8Array, off: number): bigint
+#+end_src
+
+**** capnp.storeU64
+#+begin_src text
+storeU64(buf: Uint8Array, off: number, v: bigint): void
+#+end_src
+
+**** capnp.loadI8
+#+begin_src text
+loadI8(buf: Uint8Array, off: number): number
+#+end_src
+
+**** capnp.storeI8
+#+begin_src text
+storeI8(buf: Uint8Array, off: number, v: number): void
+#+end_src
+
+**** capnp.loadI16
+#+begin_src text
+loadI16(buf: Uint8Array, off: number): number
+#+end_src
+
+**** capnp.storeI16
+#+begin_src text
+storeI16(buf: Uint8Array, off: number, v: number): void
+#+end_src
+
+**** capnp.loadI32
+#+begin_src text
+loadI32(buf: Uint8Array, off: number): number
+#+end_src
+
+**** capnp.storeI32
+#+begin_src text
+storeI32(buf: Uint8Array, off: number, v: number): void
+#+end_src
+
+**** capnp.loadI64
+#+begin_src text
+loadI64(buf: Uint8Array, off: number): bigint
+#+end_src
+
+**** capnp.storeI64
+#+begin_src text
+storeI64(buf: Uint8Array, off: number, v: bigint): void
+#+end_src
+
+**** capnp.loadF32
+#+begin_src text
+loadF32(buf: Uint8Array, off: number): number
+#+end_src
+
+**** capnp.storeF32
+#+begin_src text
+storeF32(buf: Uint8Array, off: number, v: number): void
+#+end_src
+
+**** capnp.loadF64
+#+begin_src text
+loadF64(buf: Uint8Array, off: number): number
+#+end_src
+
+**** capnp.storeF64
+#+begin_src text
+storeF64(buf: Uint8Array, off: number, v: number): void
+#+end_src
+
+**** capnp.f64ToBits
+#+begin_src text
+f64ToBits(v: number): bigint
+#+end_src
+
+**** capnp.bitsToF64
+#+begin_src text
+bitsToF64(bits: bigint): number
+#+end_src
+
+**** capnp.f32ToBits
+#+begin_src text
+f32ToBits(v: number): number
+#+end_src
+
+**** capnp.bitsToF32
+#+begin_src text
+bitsToF32(bits: number): number
+#+end_src
+
+** capnp pointer.ts
+
+Pure bit operations on one pointer word. They do not read a message and they do not throw.
+
+**** capnp.wpKind
+#+begin_src text
+wpKind(w: bigint): number
+#+end_src
+
+**** capnp.wpOffset
+#+begin_src text
+wpOffset(w: bigint): number
+#+end_src
+
+**** capnp.wpStructDwords
+#+begin_src text
+wpStructDwords(w: bigint): number
+#+end_src
+
+**** capnp.wpStructPwords
+#+begin_src text
+wpStructPwords(w: bigint): number
+#+end_src
+
+**** capnp.wpListEsize
+#+begin_src text
+wpListEsize(w: bigint): number
+#+end_src
+
+**** capnp.wpListCount
+#+begin_src text
+wpListCount(w: bigint): number
+#+end_src
+
+**** capnp.wpCompositeElementCount
+#+begin_src text
+wpCompositeElementCount(tag: bigint): number
+#+end_src
+
+**** capnp.wpFarTwo
+#+begin_src text
+wpFarTwo(w: bigint): boolean
+#+end_src
+
+**** capnp.wpFarOff
+#+begin_src text
+wpFarOff(w: bigint): number
+#+end_src
+
+**** capnp.wpFarSeg
+#+begin_src text
+wpFarSeg(w: bigint): number
+#+end_src
+
+**** capnp.wpCapIndex
+#+begin_src text
+wpCapIndex(w: bigint): number
+#+end_src
+
+**** capnp.wpMakeStruct
+#+begin_src text
+wpMakeStruct(off: number, dwords: number, pwords: number): bigint
+#+end_src
+
+**** capnp.wpMakeList
+#+begin_src text
+wpMakeList(off: number, esize: number, count: number): bigint
+#+end_src
+
+**** capnp.wpMakeFar
+#+begin_src text
+wpMakeFar(twoWordPad: boolean, wordOff: number, segId: number): bigint
+#+end_src
+
+**** capnp.wpMakeCap
+#+begin_src text
+wpMakeCap(index: number): bigint
+#+end_src
+
+**** capnp.makeStruct
+#+begin_src text
+makeStruct(off: number, dwords: number, pwords: number): bigint
+#+end_src
+
+**** capnp.makeList
+#+begin_src text
+makeList(off: number, esize: number, count: number): bigint
+#+end_src
+
+**** capnp.makeFar
+#+begin_src text
+makeFar(twoWordPad: boolean, wordOff: number, segId: number): bigint
+#+end_src
+
+**** capnp.makeCap
+#+begin_src text
+makeCap(index: number): bigint
+#+end_src
+
+** capnp message.ts
+
+Readers. A =Ptr= is a resolved struct or a list. It can also be a capability or null. Far pointers are resolved before a =Ptr= is returned. The class constructor is private. Build a =Ptr= through =Message= or the static factories.
+
+**** capnp.SegmentView
+#+begin_src text
+interface SegmentView
+#+end_src
+
+***** capnp.SegmentView.data
+#+begin_src text
+data: Uint8Array<ArrayBufferLike>
+#+end_src
+
+***** capnp.SegmentView.words
+#+begin_src text
+words: number
+#+end_src
+
+**** capnp.SegmentInput
+#+begin_src text
+type SegmentInput = SegmentView | Uint8Array<ArrayBufferLike>
+#+end_src
+
+**** capnp.RecoverableReadError
+#+begin_src text
+interface RecoverableReadError
+#+end_src
+
+***** capnp.RecoverableReadError.description
+#+begin_src text
+description: string
+#+end_src
+
+***** capnp.RecoverableReadError.location
+#+begin_src text
+location: string
+#+end_src
+
+**** capnp.FlatOptions
+#+begin_src text
+interface FlatOptions
+#+end_src
+
+***** capnp.FlatOptions.traversalWords
+#+begin_src text
+traversalWords: number | undefined
+#+end_src
+
+***** capnp.FlatOptions.depthLimit
+#+begin_src text
+depthLimit: number | undefined
+#+end_src
+
+***** capnp.FlatOptions.maxSegments
+#+begin_src text
+maxSegments: number | undefined
+#+end_src
+
+**** capnp.Message
+#+begin_src text
+class Message
+#+end_src
+
+***** capnp.Message.fromFlat
+#+begin_src text
+static fromFlat(data: Uint8Array, opts?: FlatOptions): Message
+#+end_src
+
+***** capnp.Message.viewFlat
+#+begin_src text
+static viewFlat(data: Uint8Array, opts?: FlatOptions): Message
+#+end_src
+
+***** capnp.Message.fromSegments
+#+begin_src text
+static fromSegments(segs: SegmentInput[], opts?: { traversalWords?: number; depthLimit?: number; segmentLimit?: number; }): Message
+#+end_src
+
+***** capnp.Message.segs
+#+begin_src text
+segs: SegmentView[]
+#+end_src
+
+***** capnp.Message.traversalLeft
+#+begin_src text
+traversalLeft: number
+#+end_src
+
+***** capnp.Message.depthLimit
+#+begin_src text
+depthLimit: number
+#+end_src
+
+***** capnp.Message.owned
+#+begin_src text
+owned: Uint8Array<ArrayBufferLike> | undefined
+#+end_src
+
+***** capnp.Message.onRecoverable
+#+begin_src text
+onRecoverable: ((error: RecoverableReadError) => void) | undefined
+#+end_src
+
+***** capnp.Message.capSlots
+#+begin_src text
+capSlots: unknown[] | null
+#+end_src
+
+***** capnp.Message.segmentCount
+#+begin_src text
+segmentCount: number
+#+end_src
+
+***** capnp.Message.segments
+#+begin_src text
+segments: Uint8Array<ArrayBufferLike>[]
+#+end_src
+
+***** capnp.Message.root
+#+begin_src text
+root(expected?: "struct" | "text" | "data" | "copy" | "list"): Ptr
+#+end_src
+
+***** capnp.Message.segWords
+#+begin_src text
+segWords(seg: number): number
+#+end_src
+
+***** capnp.Message.readWord
+#+begin_src text
+readWord(seg: number, word: number): bigint
+#+end_src
+
+***** capnp.Message.recover
+#+begin_src text
+recover(description: string, location: string): void
+#+end_src
+
+***** capnp.Message.copyFlat
+#+begin_src text
+copyFlat(): Uint8Array
+#+end_src
+
+***** capnp.Message.charge
+#+begin_src text
+charge(words: number): void
+#+end_src
+
+***** capnp.Message.remainingTraversal
+#+begin_src text
+remainingTraversal(): number
+#+end_src
+
+**** capnp.nonStructPointerMessage
+#+begin_src text
+nonStructPointerMessage(wireKind: number): string
+#+end_src
+
+**** capnp.pointerFieldIsNull
+#+begin_src text
+pointerFieldIsNull(m: Message, seg: number, word: number): boolean
+#+end_src
+
+**** capnp.decodeWireText
+#+begin_src text
+decodeWireText(list: Ptr): string
+#+end_src
+
+**** capnp.Ptr
+#+begin_src text
+class Ptr
+#+end_src
+
+***** capnp.Ptr.nullPtr
+#+begin_src text
+static nullPtr(msg: Message, seg: number, word: number, depth?: number): Ptr
+#+end_src
+
+***** capnp.Ptr.struct
+#+begin_src text
+static struct(msg: Message, seg: number, word: number, dwords: number, pwords: number, depth?: number): Ptr
+#+end_src
+
+***** capnp.Ptr.list
+#+begin_src text
+static list(msg: Message, seg: number, word: number, esize: number, count: number, dwords: number, pwords: number, stepWords: number, depth?: number): Ptr
+#+end_src
+
+***** capnp.Ptr.cap
+#+begin_src text
+static cap(msg: Message, seg: number, word: number, index: number, depth?: number): Ptr
+#+end_src
+
+***** capnp.Ptr.msg
+#+begin_src text
+msg: Message
+#+end_src
+
+***** capnp.Ptr.seg
+#+begin_src text
+seg: number
+#+end_src
+
+***** capnp.Ptr.word
+#+begin_src text
+word: number
+#+end_src
+
+***** capnp.Ptr.kind
+#+begin_src text
+kind: number
+#+end_src
+
+***** capnp.Ptr.dwords
+#+begin_src text
+dwords: number
+#+end_src
+
+***** capnp.Ptr.pwords
+#+begin_src text
+pwords: number
+#+end_src
+
+***** capnp.Ptr.esize
+#+begin_src text
+esize: number
+#+end_src
+
+***** capnp.Ptr.count
+#+begin_src text
+count: number
+#+end_src
+
+***** capnp.Ptr.stepWords
+#+begin_src text
+stepWords: number
+#+end_src
+
+***** capnp.Ptr.bodyByte
+#+begin_src text
+bodyByte: number
+#+end_src
+
+***** capnp.Ptr.dataBits
+#+begin_src text
+dataBits: number
+#+end_src
+
+***** capnp.Ptr.depth
+#+begin_src text
+depth: number
+#+end_src
+
+***** capnp.Ptr.isNull
+#+begin_src text
+isNull: boolean
+#+end_src
+
+***** capnp.Ptr.getU8
+#+begin_src text
+getU8(byteOffset: number, dflt?: number): number
+#+end_src
+
+***** capnp.Ptr.getU16
+#+begin_src text
+getU16(byteOffset: number, dflt?: number): number
+#+end_src
+
+***** capnp.Ptr.getU32
+#+begin_src text
+getU32(byteOffset: number, dflt?: number): number
+#+end_src
+
+***** capnp.Ptr.getU64
+#+begin_src text
+getU64(byteOffset: number, dflt?: bigint): bigint
+#+end_src
+
+***** capnp.Ptr.getF32
+#+begin_src text
+getF32(byteOffset: number, dflt?: number): number
+#+end_src
+
+***** capnp.Ptr.getF64
+#+begin_src text
+getF64(byteOffset: number, dflt?: number): number
+#+end_src
+
+***** capnp.Ptr.getBool
+#+begin_src text
+getBool(bitOffset: number, dflt?: boolean): boolean
+#+end_src
+
+***** capnp.Ptr.getP
+#+begin_src text
+getP(ptrIndex: number, expected?: "struct" | "text" | "data" | "copy" | "list" | "any"): Ptr
+#+end_src
+
+***** capnp.Ptr.getAnyPointer
+#+begin_src text
+getAnyPointer(index: number): Ptr
+#+end_src
+
+***** capnp.Ptr.asText
+#+begin_src text
+asText(): string
+#+end_src
+
+***** capnp.Ptr.readStructPointer
+#+begin_src text
+readStructPointer(index: number, fallback?: Ptr | null): Ptr
+#+end_src
+
+***** capnp.Ptr.readListPointer
+#+begin_src text
+readListPointer(index: number, fallback?: Ptr | null): Ptr
+#+end_src
+
+***** capnp.Ptr.adoptDefault
+#+begin_src text
+adoptDefault(fallback: Ptr): Ptr
+#+end_src
+
+***** capnp.Ptr.isNullP
+#+begin_src text
+isNullP(ptrIndex: number): boolean
+#+end_src
+
+***** capnp.Ptr.getp
+#+begin_src text
+getp(ptrIndex: number): Ptr
+#+end_src
+
+***** capnp.Ptr.getText
+#+begin_src text
+getText(ptrIndex: number, dflt?: string): string
+#+end_src
+
+***** capnp.Ptr.getData
+#+begin_src text
+getData(ptrIndex: number, dflt?: Uint8Array): Uint8Array
+#+end_src
+
+***** capnp.Ptr.listLen
+#+begin_src text
+listLen(): number
+#+end_src
+
+***** capnp.Ptr.listGetP
+#+begin_src text
+listGetP(index: number, expected?: "struct" | "text" | "data" | "copy"): Ptr
+#+end_src
+
+***** capnp.Ptr.listGetPointerElement
+#+begin_src text
+listGetPointerElement(index: number, expected?: "struct" | "text" | "data" | "copy" | "list" | "any"): Ptr
+#+end_src
+
+***** capnp.Ptr.listGetp
+#+begin_src text
+listGetp(index: number): Ptr
+#+end_src
+
+***** capnp.Ptr.listGetStruct
+#+begin_src text
+listGetStruct(index: number): Ptr
+#+end_src
+
+***** capnp.Ptr.listGetText
+#+begin_src text
+listGetText(index: number): string
+#+end_src
+
+***** capnp.Ptr.assertListCompat
+#+begin_src text
+assertListCompat(expectedBits: number, expectedPointers: number): void
+#+end_src
+
+***** capnp.Ptr.listGetU8
+#+begin_src text
+listGetU8(index: number, dflt?: number): number
+#+end_src
+
+***** capnp.Ptr.listGetU16
+#+begin_src text
+listGetU16(index: number, dflt?: number): number
+#+end_src
+
+***** capnp.Ptr.listGetU32
+#+begin_src text
+listGetU32(index: number, dflt?: number): number
+#+end_src
+
+***** capnp.Ptr.listGetU64
+#+begin_src text
+listGetU64(index: number, dflt?: bigint): bigint
+#+end_src
+
+***** capnp.Ptr.listGetF64
+#+begin_src text
+listGetF64(index: number, dflt?: number): number
+#+end_src
+
+***** capnp.Ptr.listGetBool
+#+begin_src text
+listGetBool(index: number, dflt?: boolean): boolean
+#+end_src
+
+**** capnp.CapnpPointer
+#+begin_src text
+class CapnpPointer
+#+end_src
+
+***** capnp.CapnpPointer.nullPtr
+#+begin_src text
+static nullPtr(msg: Message, seg: number, word: number, depth?: number): Ptr
+#+end_src
+
+***** capnp.CapnpPointer.struct
+#+begin_src text
+static struct(msg: Message, seg: number, word: number, dwords: number, pwords: number, depth?: number): Ptr
+#+end_src
+
+***** capnp.CapnpPointer.list
+#+begin_src text
+static list(msg: Message, seg: number, word: number, esize: number, count: number, dwords: number, pwords: number, stepWords: number, depth?: number): Ptr
+#+end_src
+
+***** capnp.CapnpPointer.cap
+#+begin_src text
+static cap(msg: Message, seg: number, word: number, index: number, depth?: number): Ptr
+#+end_src
+
+***** capnp.CapnpPointer.msg
+#+begin_src text
+msg: Message
+#+end_src
+
+***** capnp.CapnpPointer.seg
+#+begin_src text
+seg: number
+#+end_src
+
+***** capnp.CapnpPointer.word
+#+begin_src text
+word: number
+#+end_src
+
+***** capnp.CapnpPointer.kind
+#+begin_src text
+kind: number
+#+end_src
+
+***** capnp.CapnpPointer.dwords
+#+begin_src text
+dwords: number
+#+end_src
+
+***** capnp.CapnpPointer.pwords
+#+begin_src text
+pwords: number
+#+end_src
+
+***** capnp.CapnpPointer.esize
+#+begin_src text
+esize: number
+#+end_src
+
+***** capnp.CapnpPointer.count
+#+begin_src text
+count: number
+#+end_src
+
+***** capnp.CapnpPointer.stepWords
+#+begin_src text
+stepWords: number
+#+end_src
+
+***** capnp.CapnpPointer.bodyByte
+#+begin_src text
+bodyByte: number
+#+end_src
+
+***** capnp.CapnpPointer.dataBits
+#+begin_src text
+dataBits: number
+#+end_src
+
+***** capnp.CapnpPointer.depth
+#+begin_src text
+depth: number
+#+end_src
+
+***** capnp.CapnpPointer.isNull
+#+begin_src text
+isNull: boolean
+#+end_src
+
+***** capnp.CapnpPointer.getU8
+#+begin_src text
+getU8(byteOffset: number, dflt?: number): number
+#+end_src
+
+***** capnp.CapnpPointer.getU16
+#+begin_src text
+getU16(byteOffset: number, dflt?: number): number
+#+end_src
+
+***** capnp.CapnpPointer.getU32
+#+begin_src text
+getU32(byteOffset: number, dflt?: number): number
+#+end_src
+
+***** capnp.CapnpPointer.getU64
+#+begin_src text
+getU64(byteOffset: number, dflt?: bigint): bigint
+#+end_src
+
+***** capnp.CapnpPointer.getF32
+#+begin_src text
+getF32(byteOffset: number, dflt?: number): number
+#+end_src
+
+***** capnp.CapnpPointer.getF64
+#+begin_src text
+getF64(byteOffset: number, dflt?: number): number
+#+end_src
+
+***** capnp.CapnpPointer.getBool
+#+begin_src text
+getBool(bitOffset: number, dflt?: boolean): boolean
+#+end_src
+
+***** capnp.CapnpPointer.getP
+#+begin_src text
+getP(ptrIndex: number, expected?: "struct" | "text" | "data" | "copy" | "list" | "any"): Ptr
+#+end_src
+
+***** capnp.CapnpPointer.getAnyPointer
+#+begin_src text
+getAnyPointer(index: number): Ptr
+#+end_src
+
+***** capnp.CapnpPointer.asText
+#+begin_src text
+asText(): string
+#+end_src
+
+***** capnp.CapnpPointer.readStructPointer
+#+begin_src text
+readStructPointer(index: number, fallback?: Ptr | null): Ptr
+#+end_src
+
+***** capnp.CapnpPointer.readListPointer
+#+begin_src text
+readListPointer(index: number, fallback?: Ptr | null): Ptr
+#+end_src
+
+***** capnp.CapnpPointer.adoptDefault
+#+begin_src text
+adoptDefault(fallback: Ptr): Ptr
+#+end_src
+
+***** capnp.CapnpPointer.isNullP
+#+begin_src text
+isNullP(ptrIndex: number): boolean
+#+end_src
+
+***** capnp.CapnpPointer.getp
+#+begin_src text
+getp(ptrIndex: number): Ptr
+#+end_src
+
+***** capnp.CapnpPointer.getText
+#+begin_src text
+getText(ptrIndex: number, dflt?: string): string
+#+end_src
+
+***** capnp.CapnpPointer.getData
+#+begin_src text
+getData(ptrIndex: number, dflt?: Uint8Array): Uint8Array
+#+end_src
+
+***** capnp.CapnpPointer.listLen
+#+begin_src text
+listLen(): number
+#+end_src
+
+***** capnp.CapnpPointer.listGetP
+#+begin_src text
+listGetP(index: number, expected?: "struct" | "text" | "data" | "copy"): Ptr
+#+end_src
+
+***** capnp.CapnpPointer.listGetPointerElement
+#+begin_src text
+listGetPointerElement(index: number, expected?: "struct" | "text" | "data" | "copy" | "list" | "any"): Ptr
+#+end_src
+
+***** capnp.CapnpPointer.listGetp
+#+begin_src text
+listGetp(index: number): Ptr
+#+end_src
+
+***** capnp.CapnpPointer.listGetStruct
+#+begin_src text
+listGetStruct(index: number): Ptr
+#+end_src
+
+***** capnp.CapnpPointer.listGetText
+#+begin_src text
+listGetText(index: number): string
+#+end_src
+
+***** capnp.CapnpPointer.assertListCompat
+#+begin_src text
+assertListCompat(expectedBits: number, expectedPointers: number): void
+#+end_src
+
+***** capnp.CapnpPointer.listGetU8
+#+begin_src text
+listGetU8(index: number, dflt?: number): number
+#+end_src
+
+***** capnp.CapnpPointer.listGetU16
+#+begin_src text
+listGetU16(index: number, dflt?: number): number
+#+end_src
+
+***** capnp.CapnpPointer.listGetU32
+#+begin_src text
+listGetU32(index: number, dflt?: number): number
+#+end_src
+
+***** capnp.CapnpPointer.listGetU64
+#+begin_src text
+listGetU64(index: number, dflt?: bigint): bigint
+#+end_src
+
+***** capnp.CapnpPointer.listGetF64
+#+begin_src text
+listGetF64(index: number, dflt?: number): number
+#+end_src
+
+***** capnp.CapnpPointer.listGetBool
+#+begin_src text
+listGetBool(index: number, dflt?: boolean): boolean
+#+end_src
+
+** capnp list-evolution.ts
+
+Free functions that forward to =Ptr= list readers. A bit list read as a struct throws =KIND=. A primitive promotion throws =SCHEMA=. A Bool list read as a wider data list throws =SCHEMA=. A demotion reads the low-order bytes.
+
+**** capnp.listGetStruct
+#+begin_src text
+listGetStruct(list: Ptr, index: number): Ptr
+#+end_src
+
+**** capnp.listGetText
+#+begin_src text
+listGetText(list: Ptr, index: number): string
+#+end_src
+
+**** capnp.listGetU8
+#+begin_src text
+listGetU8(list: Ptr, index: number, dflt?: number): number
+#+end_src
+
+**** capnp.listGetU16
+#+begin_src text
+listGetU16(list: Ptr, index: number, dflt?: number): number
+#+end_src
+
+**** capnp.listGetU32
+#+begin_src text
+listGetU32(list: Ptr, index: number, dflt?: number): number
+#+end_src
+
+**** capnp.listGetU64
+#+begin_src text
+listGetU64(list: Ptr, index: number, dflt?: bigint): bigint
+#+end_src
+
+**** capnp.listGetF64
+#+begin_src text
+listGetF64(list: Ptr, index: number, dflt?: number): number
+#+end_src
+
+**** capnp.listGetBool
+#+begin_src text
+listGetBool(list: Ptr, index: number, dflt?: boolean): boolean
+#+end_src
+
+** capnp serialize.ts
+
+Stream framing. =frameSegments= writes the segment table and bodies. =serializeToFlat= frames an existing =Message=.
+
+**** capnp.FrameSeg
+#+begin_src text
+type FrameSeg = Uint8Array<ArrayBufferLike> | { data: Uint8Array; words: number; }
+#+end_src
+
+**** capnp.frameSegments
+#+begin_src text
+frameSegments(segs: readonly FrameSeg[]): Uint8Array
+#+end_src
+
+**** capnp.serializeToFlat
+#+begin_src text
+serializeToFlat(msg: Message): Uint8Array
+#+end_src
+
+** capnp packed.ts
+
+Packed codec. =pack= encodes the bytes it is given. =compactFramed: true= copies reachable objects into one segment and then packs that frame. A one-segment frame with a 16000-byte Data field stays 16024 bytes and 1 segment. Cap'n Proto 1.4.0 =capnp convert binary:packed= uses a 1024-word first segment, so that blob spills. The tool writes 16040 bytes and 2 segments. =unpack(pack(x))= keeps the input bytes when that option is omitted.
+
+**** capnp.MAX_UNPACKED_WORDS
+#+begin_src text
+MAX_UNPACKED_WORDS: number
+#+end_src
+
+**** capnp.PackOptions
+#+begin_src text
+interface PackOptions
+#+end_src
+
+***** capnp.PackOptions.compactFramed
+#+begin_src text
+compactFramed: boolean | undefined
+#+end_src
+
+**** capnp.pack
+#+begin_src text
+pack(input: Uint8Array, opts?: PackOptions): Uint8Array
+#+end_src
+
+**** capnp.unpack
+#+begin_src text
+unpack(input: Uint8Array, opts?: { maxWords?: number; }): Uint8Array
+#+end_src
+
+** capnp canonical.ts
+
+Canonical form is one raw segment that starts at the root pointer, with no segment table. =canonicalize= requires a struct root and throws =KIND= for a list or capability root. =isCanonical= reports whether a message already has that shape. It returns false for an empty message.
+
+**** capnp.canonicalize
+#+begin_src text
+canonicalize(message: Message, limits?: { traversalWords?: number; depthLimit?: number; }): Uint8Array
+#+end_src
+
+**** capnp.canonicalizeFlat
+#+begin_src text
+canonicalizeFlat(framed: Uint8Array): Uint8Array
+#+end_src
+
+**** capnp.messageFromRawSegment
+#+begin_src text
+messageFromRawSegment(raw: Uint8Array, limits?: { traversalWords?: number; depthLimit?: number; }): Message
+#+end_src
+
+**** capnp.isCanonical
+#+begin_src text
+isCanonical(message: Message): boolean
+#+end_src
+
+** capnp builder.ts
+
+Builders and orphans. =initRoot= reserves the root pointer and allocates the struct body, writing a far pointer when the body is larger than the root segment. =initList= allocates a composite list and returns the first element. =nextElement= steps by =dwords + pwords=. =toFlat= throws =ARG= for an unreserved root pointer. Data setters check the segment end. A write past the struct data size can overwrite a neighbor.
+
+**** capnp.DEFAULT_FIRST_WORDS
+#+begin_src text
+DEFAULT_FIRST_WORDS: 1024
+#+end_src
+
+**** capnp.MAX_SEGMENT_WORDS
+#+begin_src text
+MAX_SEGMENT_WORDS: number
+#+end_src
+
+**** capnp.BuilderOptions
+#+begin_src text
+interface BuilderOptions
+#+end_src
+
+***** capnp.BuilderOptions.firstWords
+#+begin_src text
+firstWords: number | undefined
+#+end_src
+
+***** capnp.BuilderOptions.maxSegWords
+#+begin_src text
+maxSegWords: number | undefined
+#+end_src
+
+***** capnp.BuilderOptions.forceSingle
+#+begin_src text
+forceSingle: boolean | undefined
+#+end_src
+
+***** capnp.BuilderOptions.fixedSegmentGrowth
+#+begin_src text
+fixedSegmentGrowth: boolean | undefined
+#+end_src
+
+**** capnp.BuilderPointer
+#+begin_src text
+class BuilderPointer
+#+end_src
+
+***** capnp.BuilderPointer.new
+#+begin_src text
+new BuilderPointer(builder: MessageBuilder, seg: number, word: number): BuilderPointer
+#+end_src
+
+***** capnp.BuilderPointer.builder
+#+begin_src text
+builder: MessageBuilder
+#+end_src
+
+***** capnp.BuilderPointer.seg
+#+begin_src text
+seg: number
+#+end_src
+
+***** capnp.BuilderPointer.word
+#+begin_src text
+word: number
+#+end_src
+
+***** capnp.BuilderPointer.add
+#+begin_src text
+add(wordDelta: number): BuilderPointer
+#+end_src
+
+**** capnp.Orphan
+#+begin_src text
+class Orphan
+#+end_src
+
+***** capnp.Orphan.null
+#+begin_src text
+static null(builder?: MessageBuilder | null): Orphan
+#+end_src
+
+***** capnp.Orphan.struct
+#+begin_src text
+static struct(builder: MessageBuilder, seg: number, word: number, dwords: number, pwords: number): Orphan
+#+end_src
+
+***** capnp.Orphan.list
+#+begin_src text
+static list(builder: MessageBuilder, seg: number, word: number, esize: number, count: number): Orphan
+#+end_src
+
+***** capnp.Orphan.cap
+#+begin_src text
+static cap(builder: MessageBuilder, index: number): Orphan
+#+end_src
+
+***** capnp.Orphan.builder
+#+begin_src text
+builder: MessageBuilder | null
+#+end_src
+
+***** capnp.Orphan.kind
+#+begin_src text
+kind: number
+#+end_src
+
+***** capnp.Orphan.seg
+#+begin_src text
+seg: number
+#+end_src
+
+***** capnp.Orphan.word
+#+begin_src text
+word: number
+#+end_src
+
+***** capnp.Orphan.dwords
+#+begin_src text
+dwords: number
+#+end_src
+
+***** capnp.Orphan.pwords
+#+begin_src text
+pwords: number
+#+end_src
+
+***** capnp.Orphan.esize
+#+begin_src text
+esize: number
+#+end_src
+
+***** capnp.Orphan.count
+#+begin_src text
+count: number
+#+end_src
+
+***** capnp.Orphan.isNull
+#+begin_src text
+isNull: boolean
+#+end_src
+
+***** capnp.Orphan.farWord
+#+begin_src text
+farWord: bigint | null
+#+end_src
+
+***** capnp.Orphan.noteFar
+#+begin_src text
+noteFar(word: bigint): void
+#+end_src
+
+***** capnp.Orphan.isAlive
+#+begin_src text
+isAlive: boolean
+#+end_src
+
+***** capnp.Orphan.wasDisposed
+#+begin_src text
+wasDisposed: boolean
+#+end_src
+
+***** capnp.Orphan.dispose
+#+begin_src text
+dispose(): void
+#+end_src
+
+***** capnp.Orphan.consume
+#+begin_src text
+consume(): void
+#+end_src
+
+***** capnp.Orphan.matchesBuilder
+#+begin_src text
+matchesBuilder(builder: MessageBuilder): boolean
+#+end_src
+
+**** capnp.MessageBuilder
+#+begin_src text
+class MessageBuilder
+#+end_src
+
+***** capnp.MessageBuilder.new
+#+begin_src text
+new MessageBuilder(opts?: BuilderOptions): MessageBuilder
+#+end_src
+
+***** capnp.MessageBuilder.segs
+#+begin_src text
+segs: BSeg[]
+#+end_src
+
+***** capnp.MessageBuilder.maxSegWords
+#+begin_src text
+maxSegWords: number
+#+end_src
+
+***** capnp.MessageBuilder.forceSingle
+#+begin_src text
+forceSingle: boolean
+#+end_src
+
+***** capnp.MessageBuilder.firstWords
+#+begin_src text
+firstWords: number
+#+end_src
+
+***** capnp.MessageBuilder.fixedSegmentGrowth
+#+begin_src text
+fixedSegmentGrowth: boolean
+#+end_src
+
+***** capnp.MessageBuilder.capSlots
+#+begin_src text
+capSlots: unknown[]
+#+end_src
+
+***** capnp.MessageBuilder.injectCap
+#+begin_src text
+injectCap(hook: unknown): number
+#+end_src
+
+***** capnp.MessageBuilder.dropCap
+#+begin_src text
+dropCap(index: number): void
+#+end_src
+
+***** capnp.MessageBuilder.segmentCount
+#+begin_src text
+segmentCount: number
+#+end_src
+
+***** capnp.MessageBuilder.segmentWords
+#+begin_src text
+segmentWords(seg: number): number
+#+end_src
+
+***** capnp.MessageBuilder.segmentData
+#+begin_src text
+segmentData(seg: number): Uint8Array
+#+end_src
+
+***** capnp.MessageBuilder.segBytes
+#+begin_src text
+segBytes(seg: number): Uint8Array
+#+end_src
+
+***** capnp.MessageBuilder.allocWords
+#+begin_src text
+allocWords(n: number): { seg: number; word: number; }
+#+end_src
+
+***** capnp.MessageBuilder.emptyListTarget
+#+begin_src text
+emptyListTarget(slotSeg: number): { seg: number; word: number; }
+#+end_src
+
+***** capnp.MessageBuilder.storeW
+#+begin_src text
+storeW(seg: number, word: number, w: bigint): void
+#+end_src
+
+***** capnp.MessageBuilder.loadW
+#+begin_src text
+loadW(seg: number, word: number): bigint
+#+end_src
+
+***** capnp.MessageBuilder.resolveSlot
+#+begin_src text
+resolveSlot(slot: BuilderPointer): Orphan
+#+end_src
+
+***** capnp.MessageBuilder.allocLikeCpp
+#+begin_src text
+allocLikeCpp(slotSeg: number, amount: number): { seg: number; word: number; pad: { seg: number; word: number; } | null; }
+#+end_src
+
+***** capnp.MessageBuilder.allocArena
+#+begin_src text
+allocArena(n: number): { seg: number; word: number; }
+#+end_src
+
+***** capnp.MessageBuilder.allocWithin
+#+begin_src text
+allocWithin(seg: number, n: number): number | null
+#+end_src
+
+***** capnp.MessageBuilder.writeStructPtr
+#+begin_src text
+writeStructPtr(slotSeg: number, slotWord: number, bodySeg: number, bodyWord: number, dwords: number, pwords: number): void
+#+end_src
+
+***** capnp.MessageBuilder.writeListPtr
+#+begin_src text
+writeListPtr(slotSeg: number, slotWord: number, contentSeg: number, contentWord: number, esize: number, count: number): void
+#+end_src
+
+***** capnp.MessageBuilder.rootSlot
+#+begin_src text
+rootSlot(): BuilderPointer
+#+end_src
+
+***** capnp.MessageBuilder.initRoot
+#+begin_src text
+initRoot(dwords: number, pwords: number): StructBuilder
+#+end_src
+
+***** capnp.MessageBuilder.initStructAt
+#+begin_src text
+initStructAt(slot: BuilderPointer, dwords: number, pwords: number): StructBuilder
+#+end_src
+
+***** capnp.MessageBuilder.toFlat
+#+begin_src text
+toFlat(): Uint8Array
+#+end_src
+
+***** capnp.MessageBuilder.disown
+#+begin_src text
+disown(slot: BuilderPointer): Orphan
+#+end_src
+
+***** capnp.MessageBuilder.adopt
+#+begin_src text
+adopt(slot: BuilderPointer, orphan: Orphan): void
+#+end_src
+
+**** capnp.StructBuilder
+#+begin_src text
+class StructBuilder
+#+end_src
+
+***** capnp.StructBuilder.new
+#+begin_src text
+new StructBuilder(builder: MessageBuilder, seg: number, word: number, dwords: number, pwords: number): StructBuilder
+#+end_src
+
+***** capnp.StructBuilder.builder
+#+begin_src text
+builder: MessageBuilder
+#+end_src
+
+***** capnp.StructBuilder.seg
+#+begin_src text
+seg: number
+#+end_src
+
+***** capnp.StructBuilder.word
+#+begin_src text
+word: number
+#+end_src
+
+***** capnp.StructBuilder.dwords
+#+begin_src text
+dwords: number
+#+end_src
+
+***** capnp.StructBuilder.pwords
+#+begin_src text
+pwords: number
+#+end_src
+
+***** capnp.StructBuilder.asPointer
+#+begin_src text
+asPointer(): BuilderPointer
+#+end_src
+
+***** capnp.StructBuilder.setU8
+#+begin_src text
+setU8(byteOffset: number, value: number, dflt?: number): void
+#+end_src
+
+***** capnp.StructBuilder.setU16
+#+begin_src text
+setU16(byteOffset: number, value: number, dflt?: number): void
+#+end_src
+
+***** capnp.StructBuilder.setU32
+#+begin_src text
+setU32(byteOffset: number, value: number, dflt?: number): void
+#+end_src
+
+***** capnp.StructBuilder.setU64
+#+begin_src text
+setU64(byteOffset: number, value: bigint, dflt?: bigint): void
+#+end_src
+
+***** capnp.StructBuilder.setF32
+#+begin_src text
+setF32(byteOffset: number, value: number, dflt?: number): void
+#+end_src
+
+***** capnp.StructBuilder.setF64
+#+begin_src text
+setF64(byteOffset: number, value: number, dflt?: number): void
+#+end_src
+
+***** capnp.StructBuilder.setBool
+#+begin_src text
+setBool(bitOffset: number, value: boolean, dflt?: boolean): void
+#+end_src
+
+***** capnp.StructBuilder.slot
+#+begin_src text
+slot(ptrIndex: number): BuilderPointer
+#+end_src
+
+***** capnp.StructBuilder.disown
+#+begin_src text
+disown(ptrIndex: number): Orphan
+#+end_src
+
+***** capnp.StructBuilder.adopt
+#+begin_src text
+adopt(ptrIndex: number, orphan: Orphan): void
+#+end_src
+
+***** capnp.StructBuilder.setP
+#+begin_src text
+setP(ptrIndex: number, src: Ptr): void
+#+end_src
+
+***** capnp.StructBuilder.clearPointer
+#+begin_src text
+clearPointer(ptrIndex: number): void
+#+end_src
+
+***** capnp.StructBuilder.initStruct
+#+begin_src text
+initStruct(ptrIndex: number, dwords: number, pwords: number): StructBuilder
+#+end_src
+
+***** capnp.StructBuilder.setText
+#+begin_src text
+setText(ptrIndex: number, text: string): void
+#+end_src
+
+***** capnp.StructBuilder.setTextBytes
+#+begin_src text
+setTextBytes(ptrIndex: number, enc: Uint8Array): void
+#+end_src
+
+***** capnp.StructBuilder.setData
+#+begin_src text
+setData(ptrIndex: number, bytes: Uint8Array): void
+#+end_src
+
+***** capnp.StructBuilder.initCompositeList
+#+begin_src text
+initCompositeList(ptrIndex: number, count: number, elemDwords: number, elemPwords: number): StructBuilder
+#+end_src
+
+***** capnp.StructBuilder.initList
+#+begin_src text
+initList(ptrIndex: number, count: number, elemDwords: number, elemPwords: number): StructBuilder
+#+end_src
+
+***** capnp.StructBuilder.initPointerList
+#+begin_src text
+initPointerList(ptrIndex: number, count: number): BuilderPointer
+#+end_src
+
+***** capnp.StructBuilder.initPrimList
+#+begin_src text
+initPrimList(ptrIndex: number, esize: number, count: number, itemBytes: number, items?: Uint8Array): BuilderPointer
+#+end_src
+
+***** capnp.StructBuilder.nextElement
+#+begin_src text
+nextElement(): StructBuilder
+#+end_src
+
+** capnp copy.ts
+
+Deep copy into a destination arena. A capability is copied when the source cap table contains it. The destination table assigns the index stored on the wire. A missing cap table entry throws =CapnpError=.
+
+**** capnp.deepCopyPtr
+#+begin_src text
+deepCopyPtr(src: Ptr, builder: MessageBuilder, slot: BuilderPointer, depth?: number): void
+#+end_src
+
+**** capnp.deepCopyPtrToSlot
+#+begin_src text
+deepCopyPtrToSlot(builder: MessageBuilder, slot: BuilderPointer, src: Ptr, depth?: number): void
+#+end_src
+
+**** capnp.structSetP
+#+begin_src text
+structSetP(sb: StructBuilder, ptrIndex: number, src: Ptr): void
+#+end_src
+
+** capnp schema.ts
+
+Schema reflection loaded from a =CodeGeneratorRequest= or from a =Node=. =SchemaLoader.fromCgr= parses the frame. A schema that fails validation throws =SCHEMA= and leaves a rejected load unchanged.
+
+**** capnp.SchemaNodeKind
+#+begin_src text
+type SchemaNodeKind = 0 | 1 | 2 | 3 | 4 | 5
+#+end_src
+
+**** capnp.SchemaNodeWhich
+#+begin_src text
+type SchemaNodeWhich = "struct" | "file" | "enum" | "interface" | "const" | "annotation"
+#+end_src
+
+**** capnp.TypeKind
+#+begin_src text
+type TypeKind = 0 | 8 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18
+#+end_src
+
+**** capnp.TypeWhich
+#+begin_src text
+type TypeWhich = "struct" | "text" | "data" | "list" | "enum" | "interface" | "void" | "bool" | "int8" | "int16" | "int32" | "int64" | "uint8" | "uint16" | "uint32" | "uint64" | "float32" | "float64" | "anyPointer"
+#+end_src
+
+**** capnp.AnyPointerKind
+#+begin_src text
+type AnyPointerKind = "struct" | "list" | "anyKind" | "capability"
+#+end_src
+
+**** capnp.NO_DISCRIMINANT
+#+begin_src text
+NO_DISCRIMINANT: 65535
+#+end_src
+
+**** capnp.SchemaValue
+#+begin_src text
+type SchemaValue = { readonly which: "void"; } | { readonly which: "bool"; readonly value: boolean; } | { readonly which: "int8" | "int16" | "int32" | "uint8" | "uint16" | "uint32" | "enum"; readonly value: number; } | { readonly which: "int64" | "uint64"; readonly value: bigint; } | { readonly which: "float32"; readonly value: number; readonly rawBits: number; } | { readonly which: "float64"; readonly value: number; readonly rawBits: bigint; } | { readonly which: "text"; readonly value: string; readonly ptr: Ptr; } | { readonly which: "data"; readonly value: Uint8Array; readonly ptr: Ptr; } | { readonly which: "list"; readonly ptr: Ptr; } | { readonly which: "struct"; readonly ptr: Ptr; } | { readonly which: "interface"; } | { readonly which: "anyPointer"; readonly ptr: Ptr; }
+#+end_src
+
+**** capnp.NestedNodeInfo
+#+begin_src text
+interface NestedNodeInfo
+#+end_src
+
+***** capnp.NestedNodeInfo.name
+#+begin_src text
+name: string
+#+end_src
+
+***** capnp.NestedNodeInfo.id
+#+begin_src text
+id: bigint
+#+end_src
+
+**** capnp.RequestedFileImport
+#+begin_src text
+interface RequestedFileImport
+#+end_src
+
+***** capnp.RequestedFileImport.id
+#+begin_src text
+id: bigint
+#+end_src
+
+***** capnp.RequestedFileImport.name
+#+begin_src text
+name: string
+#+end_src
+
+**** capnp.RequestedFileSchema
+#+begin_src text
+interface RequestedFileSchema
+#+end_src
+
+***** capnp.RequestedFileSchema.id
+#+begin_src text
+id: bigint
+#+end_src
+
+***** capnp.RequestedFileSchema.filename
+#+begin_src text
+filename: string
+#+end_src
+
+***** capnp.RequestedFileSchema.imports
+#+begin_src text
+imports: readonly RequestedFileImport[]
+#+end_src
+
+**** capnp.AnnotationTargets
+#+begin_src text
+interface AnnotationTargets
+#+end_src
+
+***** capnp.AnnotationTargets.file
+#+begin_src text
+file: boolean
+#+end_src
+
+***** capnp.AnnotationTargets.const
+#+begin_src text
+const: boolean
+#+end_src
+
+***** capnp.AnnotationTargets.enum
+#+begin_src text
+enum: boolean
+#+end_src
+
+***** capnp.AnnotationTargets.enumerant
+#+begin_src text
+enumerant: boolean
+#+end_src
+
+***** capnp.AnnotationTargets.struct
+#+begin_src text
+struct: boolean
+#+end_src
+
+***** capnp.AnnotationTargets.field
+#+begin_src text
+field: boolean
+#+end_src
+
+***** capnp.AnnotationTargets.union
+#+begin_src text
+union: boolean
+#+end_src
+
+***** capnp.AnnotationTargets.group
+#+begin_src text
+group: boolean
+#+end_src
+
+***** capnp.AnnotationTargets.interface
+#+begin_src text
+interface: boolean
+#+end_src
+
+***** capnp.AnnotationTargets.method
+#+begin_src text
+method: boolean
+#+end_src
+
+***** capnp.AnnotationTargets.param
+#+begin_src text
+param: boolean
+#+end_src
+
+***** capnp.AnnotationTargets.annotation
+#+begin_src text
+annotation: boolean
+#+end_src
+
+**** capnp.BrandParameterRef
+#+begin_src text
+interface BrandParameterRef
+#+end_src
+
+***** capnp.BrandParameterRef.scopeId
+#+begin_src text
+scopeId: bigint
+#+end_src
+
+***** capnp.BrandParameterRef.index
+#+begin_src text
+index: number
+#+end_src
+
+**** capnp.ImplicitParameterRef
+#+begin_src text
+interface ImplicitParameterRef
+#+end_src
+
+***** capnp.ImplicitParameterRef.index
+#+begin_src text
+index: number
+#+end_src
+
+**** capnp.AppliedAnnotation
+#+begin_src text
+class AppliedAnnotation
+#+end_src
+
+***** capnp.AppliedAnnotation.new
+#+begin_src text
+new AppliedAnnotation(loader: SchemaLoader, raw: RawAnnotationRecord, parentBrand: BrandMap): AppliedAnnotation
+#+end_src
+
+***** capnp.AppliedAnnotation.id
+#+begin_src text
+id: bigint
+#+end_src
+
+***** capnp.AppliedAnnotation.rawValue
+#+begin_src text
+rawValue: { readonly which: "void"; } | { readonly which: "bool"; readonly value: boolean; } | { readonly which: "int8" | "int16" | "int32" | "uint8" | "uint16" | "uint32" | "enum"; readonly value: number; } | { readonly which: "int64" | "uint64"; readonly value: bigint; } | { readonly which: "float32"; readonly value: number; readonly rawBits: number; } | { readonly which: "float64"; readonly value: number; readonly rawBits: bigint; } | { readonly which: "text"; readonly value: string; readonly ptr: Ptr; } | { readonly which: "data"; readonly value: Uint8Array; readonly ptr: Ptr; } | { readonly which: "list"; readonly ptr: Ptr; } | { readonly which: "struct"; readonly ptr: Ptr; } | { readonly which: "interface"; } | { readonly which: "anyPointer"; readonly ptr: Ptr; }
+#+end_src
+
+***** capnp.AppliedAnnotation.getSchema
+#+begin_src text
+getSchema(): AnnotationSchema | null
+#+end_src
+
+***** capnp.AppliedAnnotation.getType
+#+begin_src text
+getType(): Type | null
+#+end_src
+
+**** capnp.Type
+#+begin_src text
+class Type
+#+end_src
+
+***** capnp.Type.VOID
+#+begin_src text
+static VOID: Type
+#+end_src
+
+***** capnp.Type.BOOL
+#+begin_src text
+static BOOL: Type
+#+end_src
+
+***** capnp.Type.INT8
+#+begin_src text
+static INT8: Type
+#+end_src
+
+***** capnp.Type.INT16
+#+begin_src text
+static INT16: Type
+#+end_src
+
+***** capnp.Type.INT32
+#+begin_src text
+static INT32: Type
+#+end_src
+
+***** capnp.Type.INT64
+#+begin_src text
+static INT64: Type
+#+end_src
+
+***** capnp.Type.UINT8
+#+begin_src text
+static UINT8: Type
+#+end_src
+
+***** capnp.Type.UINT16
+#+begin_src text
+static UINT16: Type
+#+end_src
+
+***** capnp.Type.UINT32
+#+begin_src text
+static UINT32: Type
+#+end_src
+
+***** capnp.Type.UINT64
+#+begin_src text
+static UINT64: Type
+#+end_src
+
+***** capnp.Type.FLOAT32
+#+begin_src text
+static FLOAT32: Type
+#+end_src
+
+***** capnp.Type.FLOAT64
+#+begin_src text
+static FLOAT64: Type
+#+end_src
+
+***** capnp.Type.TEXT
+#+begin_src text
+static TEXT: Type
+#+end_src
+
+***** capnp.Type.DATA
+#+begin_src text
+static DATA: Type
+#+end_src
+
+***** capnp.Type.ANY_POINTER
+#+begin_src text
+static ANY_POINTER: Type
+#+end_src
+
+***** capnp.Type.ANY_STRUCT
+#+begin_src text
+static ANY_STRUCT: Type
+#+end_src
+
+***** capnp.Type.ANY_LIST
+#+begin_src text
+static ANY_LIST: Type
+#+end_src
+
+***** capnp.Type.CAPABILITY
+#+begin_src text
+static CAPABILITY: Type
+#+end_src
+
+***** capnp.Type.primitive
+#+begin_src text
+static primitive(which: TypeWhich): Type
+#+end_src
+
+***** capnp.Type.fromStruct
+#+begin_src text
+static fromStruct(schema: StructSchema): Type
+#+end_src
+
+***** capnp.Type.fromEnum
+#+begin_src text
+static fromEnum(schema: EnumSchema): Type
+#+end_src
+
+***** capnp.Type.fromInterface
+#+begin_src text
+static fromInterface(schema: InterfaceSchema): Type
+#+end_src
+
+***** capnp.Type.fromList
+#+begin_src text
+static fromList(schema: ListSchema): Type
+#+end_src
+
+***** capnp.Type.anyPointer
+#+begin_src text
+static anyPointer(kind?: AnyPointerKind): Type
+#+end_src
+
+***** capnp.Type.fromBrandParameter
+#+begin_src text
+static fromBrandParameter(scopeId: bigint, index: number): Type
+#+end_src
+
+***** capnp.Type.fromImplicitParameter
+#+begin_src text
+static fromImplicitParameter(index: number): Type
+#+end_src
+
+***** capnp.Type.which
+#+begin_src text
+which: "struct" | "text" | "data" | "list" | "enum" | "interface" | "void" | "bool" | "int8" | "int16" | "int32" | "int64" | "uint8" | "uint16" | "uint32" | "uint64" | "float32" | "float64" | "anyPointer"
+#+end_src
+
+***** capnp.Type.whichCode
+#+begin_src text
+whichCode: number
+#+end_src
+
+***** capnp.Type._getOrCreateList
+#+begin_src text
+_getOrCreateList(factory: () => ListSchema): ListSchema
+#+end_src
+
+***** capnp.Type.isVoid
+#+begin_src text
+isVoid(): boolean
+#+end_src
+
+***** capnp.Type.isBool
+#+begin_src text
+isBool(): boolean
+#+end_src
+
+***** capnp.Type.isInt8
+#+begin_src text
+isInt8(): boolean
+#+end_src
+
+***** capnp.Type.isInt16
+#+begin_src text
+isInt16(): boolean
+#+end_src
+
+***** capnp.Type.isInt32
+#+begin_src text
+isInt32(): boolean
+#+end_src
+
+***** capnp.Type.isInt64
+#+begin_src text
+isInt64(): boolean
+#+end_src
+
+***** capnp.Type.isUInt8
+#+begin_src text
+isUInt8(): boolean
+#+end_src
+
+***** capnp.Type.isUInt16
+#+begin_src text
+isUInt16(): boolean
+#+end_src
+
+***** capnp.Type.isUInt32
+#+begin_src text
+isUInt32(): boolean
+#+end_src
+
+***** capnp.Type.isUInt64
+#+begin_src text
+isUInt64(): boolean
+#+end_src
+
+***** capnp.Type.isFloat32
+#+begin_src text
+isFloat32(): boolean
+#+end_src
+
+***** capnp.Type.isFloat64
+#+begin_src text
+isFloat64(): boolean
+#+end_src
+
+***** capnp.Type.isText
+#+begin_src text
+isText(): boolean
+#+end_src
+
+***** capnp.Type.isData
+#+begin_src text
+isData(): boolean
+#+end_src
+
+***** capnp.Type.isList
+#+begin_src text
+isList(): boolean
+#+end_src
+
+***** capnp.Type.isEnum
+#+begin_src text
+isEnum(): boolean
+#+end_src
+
+***** capnp.Type.isStruct
+#+begin_src text
+isStruct(): boolean
+#+end_src
+
+***** capnp.Type.isInterface
+#+begin_src text
+isInterface(): boolean
+#+end_src
+
+***** capnp.Type.isAnyPointer
+#+begin_src text
+isAnyPointer(): boolean
+#+end_src
+
+***** capnp.Type.isPointerType
+#+begin_src text
+isPointerType(): boolean
+#+end_src
+
+***** capnp.Type.whichAnyPointerKind
+#+begin_src text
+whichAnyPointerKind(): AnyPointerKind
+#+end_src
+
+***** capnp.Type.getBrandParameter
+#+begin_src text
+getBrandParameter(): BrandParameterRef | null
+#+end_src
+
+***** capnp.Type.getImplicitParameter
+#+begin_src text
+getImplicitParameter(): ImplicitParameterRef | null
+#+end_src
+
+***** capnp.Type.asStruct
+#+begin_src text
+asStruct(): StructSchema
+#+end_src
+
+***** capnp.Type.asEnum
+#+begin_src text
+asEnum(): EnumSchema
+#+end_src
+
+***** capnp.Type.asInterface
+#+begin_src text
+asInterface(): InterfaceSchema
+#+end_src
+
+***** capnp.Type.asList
+#+begin_src text
+asList(): ListSchema
+#+end_src
+
+***** capnp.Type.wrapInList
+#+begin_src text
+wrapInList(depth?: number): Type
+#+end_src
+
+***** capnp.Type.canonicalKey
+#+begin_src text
+canonicalKey(): string
+#+end_src
+
+***** capnp.Type.equals
+#+begin_src text
+equals(other: Type): boolean
+#+end_src
+
+**** capnp.ListSchema
+#+begin_src text
+class ListSchema
+#+end_src
+
+***** capnp.ListSchema.of
+#+begin_src text
+static of(elementType: Type): ListSchema
+#+end_src
+
+***** capnp.ListSchema.elementType
+#+begin_src text
+elementType: Type
+#+end_src
+
+***** capnp.ListSchema._getOrCreateType
+#+begin_src text
+_getOrCreateType(factory: () => Type): Type
+#+end_src
+
+***** capnp.ListSchema.getElementType
+#+begin_src text
+getElementType(): Type
+#+end_src
+
+***** capnp.ListSchema.whichElementType
+#+begin_src text
+whichElementType(): TypeWhich
+#+end_src
+
+***** capnp.ListSchema.whichElementTypeCode
+#+begin_src text
+whichElementTypeCode(): number
+#+end_src
+
+***** capnp.ListSchema.getStructElementType
+#+begin_src text
+getStructElementType(): StructSchema
+#+end_src
+
+***** capnp.ListSchema.getEnumElementType
+#+begin_src text
+getEnumElementType(): EnumSchema
+#+end_src
+
+***** capnp.ListSchema.getListElementType
+#+begin_src text
+getListElementType(): ListSchema
+#+end_src
+
+***** capnp.ListSchema.getInterfaceElementType
+#+begin_src text
+getInterfaceElementType(): InterfaceSchema
+#+end_src
+
+***** capnp.ListSchema.wireElementSize
+#+begin_src text
+wireElementSize(): number
+#+end_src
+
+***** capnp.ListSchema.asType
+#+begin_src text
+asType(): Type
+#+end_src
+
+**** capnp.Schema
+#+begin_src text
+class Schema
+#+end_src
+
+***** capnp.Schema.new
+#+begin_src text
+new Schema(loader: SchemaLoader, raw: RawNodeRecord, brandMap: BrandMap, brandKey: string): Schema
+#+end_src
+
+***** capnp.Schema.loader
+#+begin_src text
+loader: SchemaLoader
+#+end_src
+
+***** capnp.Schema.raw
+#+begin_src text
+raw: RawNodeRecord
+#+end_src
+
+***** capnp.Schema.brandMap
+#+begin_src text
+brandMap: ReadonlyMap<bigint, readonly Type[]>
+#+end_src
+
+***** capnp.Schema.brandKey
+#+begin_src text
+brandKey: string
+#+end_src
+
+***** capnp.Schema._getOrCreateType
+#+begin_src text
+_getOrCreateType(factory: () => Type): Type
+#+end_src
+
+***** capnp.Schema.id
+#+begin_src text
+id: bigint
+#+end_src
+
+***** capnp.Schema.which
+#+begin_src text
+which: "struct" | "file" | "enum" | "interface" | "const" | "annotation"
+#+end_src
+
+***** capnp.Schema.displayName
+#+begin_src text
+displayName: string
+#+end_src
+
+***** capnp.Schema.displayNamePrefixLength
+#+begin_src text
+displayNamePrefixLength: number
+#+end_src
+
+***** capnp.Schema.scopeId
+#+begin_src text
+scopeId: bigint
+#+end_src
+
+***** capnp.Schema.isGeneric
+#+begin_src text
+isGeneric: boolean
+#+end_src
+
+***** capnp.Schema.parameters
+#+begin_src text
+parameters: readonly string[]
+#+end_src
+
+***** capnp.Schema.nestedNodes
+#+begin_src text
+nestedNodes: readonly NestedNodeInfo[]
+#+end_src
+
+***** capnp.Schema.getProto
+#+begin_src text
+getProto(): Ptr
+#+end_src
+
+***** capnp.Schema.getShortDisplayName
+#+begin_src text
+getShortDisplayName(): string
+#+end_src
+
+***** capnp.Schema.getUnqualifiedName
+#+begin_src text
+getUnqualifiedName(): string
+#+end_src
+
+***** capnp.Schema.isBranded
+#+begin_src text
+isBranded(): boolean
+#+end_src
+
+***** capnp.Schema.getGeneric
+#+begin_src text
+getGeneric(): Schema
+#+end_src
+
+***** capnp.Schema.getBrandArgumentsAtScope
+#+begin_src text
+getBrandArgumentsAtScope(scopeId: bigint): readonly Type[]
+#+end_src
+
+***** capnp.Schema.getAnnotations
+#+begin_src text
+getAnnotations(): readonly AppliedAnnotation[]
+#+end_src
+
+***** capnp.Schema.hasAnnotation
+#+begin_src text
+hasAnnotation(idOrSchema: bigint | AnnotationSchema): boolean
+#+end_src
+
+***** capnp.Schema.findAnnotation
+#+begin_src text
+findAnnotation(idOrSchema: bigint | AnnotationSchema): AppliedAnnotation | null
+#+end_src
+
+***** capnp.Schema.getAnnotation
+#+begin_src text
+getAnnotation(idOrSchema: bigint | AnnotationSchema): AppliedAnnotation
+#+end_src
+
+***** capnp.Schema.asStruct
+#+begin_src text
+asStruct(): StructSchema
+#+end_src
+
+***** capnp.Schema.asEnum
+#+begin_src text
+asEnum(): EnumSchema
+#+end_src
+
+***** capnp.Schema.asInterface
+#+begin_src text
+asInterface(): InterfaceSchema
+#+end_src
+
+***** capnp.Schema.asConst
+#+begin_src text
+asConst(): ConstSchema
+#+end_src
+
+***** capnp.Schema.asAnnotation
+#+begin_src text
+asAnnotation(): AnnotationSchema
+#+end_src
+
+**** capnp.StructField
+#+begin_src text
+class StructField
+#+end_src
+
+***** capnp.StructField.new
+#+begin_src text
+new StructField(parent: StructSchema, raw: RawFieldRecord): StructField
+#+end_src
+
+***** capnp.StructField.raw
+#+begin_src text
+raw: RawFieldRecord
+#+end_src
+
+***** capnp.StructField.name
+#+begin_src text
+name: string
+#+end_src
+
+***** capnp.StructField.index
+#+begin_src text
+index: number
+#+end_src
+
+***** capnp.StructField.codeOrder
+#+begin_src text
+codeOrder: number
+#+end_src
+
+***** capnp.StructField.discriminantValue
+#+begin_src text
+discriminantValue: number
+#+end_src
+
+***** capnp.StructField.isUnionMember
+#+begin_src text
+isUnionMember: boolean
+#+end_src
+
+***** capnp.StructField.kind
+#+begin_src text
+kind: "slot" | "group"
+#+end_src
+
+***** capnp.StructField.offset
+#+begin_src text
+offset: number
+#+end_src
+
+***** capnp.StructField.defaultValue
+#+begin_src text
+defaultValue: { readonly which: "void"; } | { readonly which: "bool"; readonly value: boolean; } | { readonly which: "int8" | "int16" | "int32" | "uint8" | "uint16" | "uint32" | "enum"; readonly value: number; } | { readonly which: "int64" | "uint64"; readonly value: bigint; } | { readonly which: "float32"; readonly value: number; readonly rawBits: number; } | { readonly which: "float64"; readonly value: number; readonly rawBits: bigint; } | { readonly which: "text"; readonly value: string; readonly ptr: Ptr; } | { readonly which: "data"; readonly value: Uint8Array; readonly ptr: Ptr; } | { readonly which: "list"; readonly ptr: Ptr; } | { readonly which: "struct"; readonly ptr: Ptr; } | { readonly which: "interface"; } | { readonly which: "anyPointer"; readonly ptr: Ptr; }
+#+end_src
+
+***** capnp.StructField.hadExplicitDefault
+#+begin_src text
+hadExplicitDefault: boolean
+#+end_src
+
+***** capnp.StructField.explicitOrdinal
+#+begin_src text
+explicitOrdinal: number | null
+#+end_src
+
+***** capnp.StructField.getProto
+#+begin_src text
+getProto(): Ptr
+#+end_src
+
+***** capnp.StructField.getIndex
+#+begin_src text
+getIndex(): number
+#+end_src
+
+***** capnp.StructField.getContainingStruct
+#+begin_src text
+getContainingStruct(): StructSchema
+#+end_src
+
+***** capnp.StructField.isSlot
+#+begin_src text
+isSlot(): boolean
+#+end_src
+
+***** capnp.StructField.isGroup
+#+begin_src text
+isGroup(): boolean
+#+end_src
+
+***** capnp.StructField.getType
+#+begin_src text
+getType(): Type
+#+end_src
+
+***** capnp.StructField.getAnnotations
+#+begin_src text
+getAnnotations(): readonly AppliedAnnotation[]
+#+end_src
+
+***** capnp.StructField.hasAnnotation
+#+begin_src text
+hasAnnotation(idOrSchema: bigint | AnnotationSchema): boolean
+#+end_src
+
+***** capnp.StructField.findAnnotation
+#+begin_src text
+findAnnotation(idOrSchema: bigint | AnnotationSchema): AppliedAnnotation | null
+#+end_src
+
+***** capnp.StructField.getAnnotation
+#+begin_src text
+getAnnotation(idOrSchema: bigint | AnnotationSchema): AppliedAnnotation
+#+end_src
+
+**** capnp.StructSchema
+#+begin_src text
+class StructSchema
+#+end_src
+
+***** capnp.StructSchema.new
+#+begin_src text
+new StructSchema(loader: SchemaLoader, raw: RawNodeRecord, brandMap: BrandMap, brandKey: string): StructSchema
+#+end_src
+
+***** capnp.StructSchema.Field
+#+begin_src text
+static Field: typeof StructField
+#+end_src
+
+***** capnp.StructSchema.loader
+#+begin_src text
+loader: SchemaLoader
+#+end_src
+
+***** capnp.StructSchema.raw
+#+begin_src text
+raw: RawNodeRecord
+#+end_src
+
+***** capnp.StructSchema.brandMap
+#+begin_src text
+brandMap: ReadonlyMap<bigint, readonly Type[]>
+#+end_src
+
+***** capnp.StructSchema.brandKey
+#+begin_src text
+brandKey: string
+#+end_src
+
+***** capnp.StructSchema._getOrCreateType
+#+begin_src text
+_getOrCreateType(factory: () => Type): Type
+#+end_src
+
+***** capnp.StructSchema.id
+#+begin_src text
+id: bigint
+#+end_src
+
+***** capnp.StructSchema.which
+#+begin_src text
+which: "struct" | "file" | "enum" | "interface" | "const" | "annotation"
+#+end_src
+
+***** capnp.StructSchema.displayName
+#+begin_src text
+displayName: string
+#+end_src
+
+***** capnp.StructSchema.displayNamePrefixLength
+#+begin_src text
+displayNamePrefixLength: number
+#+end_src
+
+***** capnp.StructSchema.scopeId
+#+begin_src text
+scopeId: bigint
+#+end_src
+
+***** capnp.StructSchema.isGeneric
+#+begin_src text
+isGeneric: boolean
+#+end_src
+
+***** capnp.StructSchema.parameters
+#+begin_src text
+parameters: readonly string[]
+#+end_src
+
+***** capnp.StructSchema.nestedNodes
+#+begin_src text
+nestedNodes: readonly NestedNodeInfo[]
+#+end_src
+
+***** capnp.StructSchema.getProto
+#+begin_src text
+getProto(): Ptr
+#+end_src
+
+***** capnp.StructSchema.getShortDisplayName
+#+begin_src text
+getShortDisplayName(): string
+#+end_src
+
+***** capnp.StructSchema.getUnqualifiedName
+#+begin_src text
+getUnqualifiedName(): string
+#+end_src
+
+***** capnp.StructSchema.isBranded
+#+begin_src text
+isBranded(): boolean
+#+end_src
+
+***** capnp.StructSchema.getGeneric
+#+begin_src text
+getGeneric(): Schema
+#+end_src
+
+***** capnp.StructSchema.getBrandArgumentsAtScope
+#+begin_src text
+getBrandArgumentsAtScope(scopeId: bigint): readonly Type[]
+#+end_src
+
+***** capnp.StructSchema.getAnnotations
+#+begin_src text
+getAnnotations(): readonly AppliedAnnotation[]
+#+end_src
+
+***** capnp.StructSchema.hasAnnotation
+#+begin_src text
+hasAnnotation(idOrSchema: bigint | AnnotationSchema): boolean
+#+end_src
+
+***** capnp.StructSchema.findAnnotation
+#+begin_src text
+findAnnotation(idOrSchema: bigint | AnnotationSchema): AppliedAnnotation | null
+#+end_src
+
+***** capnp.StructSchema.getAnnotation
+#+begin_src text
+getAnnotation(idOrSchema: bigint | AnnotationSchema): AppliedAnnotation
+#+end_src
+
+***** capnp.StructSchema.asStruct
+#+begin_src text
+asStruct(): StructSchema
+#+end_src
+
+***** capnp.StructSchema.asEnum
+#+begin_src text
+asEnum(): EnumSchema
+#+end_src
+
+***** capnp.StructSchema.asInterface
+#+begin_src text
+asInterface(): InterfaceSchema
+#+end_src
+
+***** capnp.StructSchema.asConst
+#+begin_src text
+asConst(): ConstSchema
+#+end_src
+
+***** capnp.StructSchema.asAnnotation
+#+begin_src text
+asAnnotation(): AnnotationSchema
+#+end_src
+
+***** capnp.StructSchema.dataWordCount
+#+begin_src text
+dataWordCount: number
+#+end_src
+
+***** capnp.StructSchema.pointerCount
+#+begin_src text
+pointerCount: number
+#+end_src
+
+***** capnp.StructSchema.preferredListEncoding
+#+begin_src text
+preferredListEncoding: number
+#+end_src
+
+***** capnp.StructSchema.isGroup
+#+begin_src text
+isGroup: boolean
+#+end_src
+
+***** capnp.StructSchema.discriminantCount
+#+begin_src text
+discriminantCount: number
+#+end_src
+
+***** capnp.StructSchema.discriminantOffset
+#+begin_src text
+discriminantOffset: number
+#+end_src
+
+***** capnp.StructSchema.getFields
+#+begin_src text
+getFields(): readonly StructField[]
+#+end_src
+
+***** capnp.StructSchema.getFieldsByCodeOrder
+#+begin_src text
+getFieldsByCodeOrder(): readonly StructField[]
+#+end_src
+
+***** capnp.StructSchema.getUnionFields
+#+begin_src text
+getUnionFields(): readonly StructField[]
+#+end_src
+
+***** capnp.StructSchema.getNonUnionFields
+#+begin_src text
+getNonUnionFields(): readonly StructField[]
+#+end_src
+
+***** capnp.StructSchema.findFieldByName
+#+begin_src text
+findFieldByName(name: string): StructField | null
+#+end_src
+
+***** capnp.StructSchema.getFieldByName
+#+begin_src text
+getFieldByName(name: string): StructField
+#+end_src
+
+***** capnp.StructSchema.getFieldByDiscriminant
+#+begin_src text
+getFieldByDiscriminant(discriminant: number): StructField | null
+#+end_src
+
+***** capnp.StructSchema.mayContainCapabilities
+#+begin_src text
+mayContainCapabilities(seen?: Set<string>): boolean
+#+end_src
+
+***** capnp.StructSchema.asType
+#+begin_src text
+asType(): Type
+#+end_src
+
+**** capnp.Enumerant
+#+begin_src text
+class Enumerant
+#+end_src
+
+***** capnp.Enumerant.new
+#+begin_src text
+new Enumerant(parent: EnumSchema, raw: RawEnumerantRecord): Enumerant
+#+end_src
+
+***** capnp.Enumerant.raw
+#+begin_src text
+raw: RawEnumerantRecord
+#+end_src
+
+***** capnp.Enumerant.name
+#+begin_src text
+name: string
+#+end_src
+
+***** capnp.Enumerant.ordinal
+#+begin_src text
+ordinal: number
+#+end_src
+
+***** capnp.Enumerant.codeOrder
+#+begin_src text
+codeOrder: number
+#+end_src
+
+***** capnp.Enumerant.getProto
+#+begin_src text
+getProto(): Ptr
+#+end_src
+
+***** capnp.Enumerant.getOrdinal
+#+begin_src text
+getOrdinal(): number
+#+end_src
+
+***** capnp.Enumerant.getIndex
+#+begin_src text
+getIndex(): number
+#+end_src
+
+***** capnp.Enumerant.getContainingEnum
+#+begin_src text
+getContainingEnum(): EnumSchema
+#+end_src
+
+***** capnp.Enumerant.getAnnotations
+#+begin_src text
+getAnnotations(): readonly AppliedAnnotation[]
+#+end_src
+
+***** capnp.Enumerant.hasAnnotation
+#+begin_src text
+hasAnnotation(idOrSchema: bigint | AnnotationSchema): boolean
+#+end_src
+
+***** capnp.Enumerant.findAnnotation
+#+begin_src text
+findAnnotation(idOrSchema: bigint | AnnotationSchema): AppliedAnnotation | null
+#+end_src
+
+***** capnp.Enumerant.getAnnotation
+#+begin_src text
+getAnnotation(idOrSchema: bigint | AnnotationSchema): AppliedAnnotation
+#+end_src
+
+**** capnp.EnumSchema
+#+begin_src text
+class EnumSchema
+#+end_src
+
+***** capnp.EnumSchema.new
+#+begin_src text
+new EnumSchema(loader: SchemaLoader, raw: RawNodeRecord, brandMap: BrandMap, brandKey: string): EnumSchema
+#+end_src
+
+***** capnp.EnumSchema.Enumerant
+#+begin_src text
+static Enumerant: typeof Enumerant
+#+end_src
+
+***** capnp.EnumSchema.loader
+#+begin_src text
+loader: SchemaLoader
+#+end_src
+
+***** capnp.EnumSchema.raw
+#+begin_src text
+raw: RawNodeRecord
+#+end_src
+
+***** capnp.EnumSchema.brandMap
+#+begin_src text
+brandMap: ReadonlyMap<bigint, readonly Type[]>
+#+end_src
+
+***** capnp.EnumSchema.brandKey
+#+begin_src text
+brandKey: string
+#+end_src
+
+***** capnp.EnumSchema._getOrCreateType
+#+begin_src text
+_getOrCreateType(factory: () => Type): Type
+#+end_src
+
+***** capnp.EnumSchema.id
+#+begin_src text
+id: bigint
+#+end_src
+
+***** capnp.EnumSchema.which
+#+begin_src text
+which: "struct" | "file" | "enum" | "interface" | "const" | "annotation"
+#+end_src
+
+***** capnp.EnumSchema.displayName
+#+begin_src text
+displayName: string
+#+end_src
+
+***** capnp.EnumSchema.displayNamePrefixLength
+#+begin_src text
+displayNamePrefixLength: number
+#+end_src
+
+***** capnp.EnumSchema.scopeId
+#+begin_src text
+scopeId: bigint
+#+end_src
+
+***** capnp.EnumSchema.isGeneric
+#+begin_src text
+isGeneric: boolean
+#+end_src
+
+***** capnp.EnumSchema.parameters
+#+begin_src text
+parameters: readonly string[]
+#+end_src
+
+***** capnp.EnumSchema.nestedNodes
+#+begin_src text
+nestedNodes: readonly NestedNodeInfo[]
+#+end_src
+
+***** capnp.EnumSchema.getProto
+#+begin_src text
+getProto(): Ptr
+#+end_src
+
+***** capnp.EnumSchema.getShortDisplayName
+#+begin_src text
+getShortDisplayName(): string
+#+end_src
+
+***** capnp.EnumSchema.getUnqualifiedName
+#+begin_src text
+getUnqualifiedName(): string
+#+end_src
+
+***** capnp.EnumSchema.isBranded
+#+begin_src text
+isBranded(): boolean
+#+end_src
+
+***** capnp.EnumSchema.getGeneric
+#+begin_src text
+getGeneric(): Schema
+#+end_src
+
+***** capnp.EnumSchema.getBrandArgumentsAtScope
+#+begin_src text
+getBrandArgumentsAtScope(scopeId: bigint): readonly Type[]
+#+end_src
+
+***** capnp.EnumSchema.getAnnotations
+#+begin_src text
+getAnnotations(): readonly AppliedAnnotation[]
+#+end_src
+
+***** capnp.EnumSchema.hasAnnotation
+#+begin_src text
+hasAnnotation(idOrSchema: bigint | AnnotationSchema): boolean
+#+end_src
+
+***** capnp.EnumSchema.findAnnotation
+#+begin_src text
+findAnnotation(idOrSchema: bigint | AnnotationSchema): AppliedAnnotation | null
+#+end_src
+
+***** capnp.EnumSchema.getAnnotation
+#+begin_src text
+getAnnotation(idOrSchema: bigint | AnnotationSchema): AppliedAnnotation
+#+end_src
+
+***** capnp.EnumSchema.asStruct
+#+begin_src text
+asStruct(): StructSchema
+#+end_src
+
+***** capnp.EnumSchema.asEnum
+#+begin_src text
+asEnum(): EnumSchema
+#+end_src
+
+***** capnp.EnumSchema.asInterface
+#+begin_src text
+asInterface(): InterfaceSchema
+#+end_src
+
+***** capnp.EnumSchema.asConst
+#+begin_src text
+asConst(): ConstSchema
+#+end_src
+
+***** capnp.EnumSchema.asAnnotation
+#+begin_src text
+asAnnotation(): AnnotationSchema
+#+end_src
+
+***** capnp.EnumSchema.getEnumerants
+#+begin_src text
+getEnumerants(): readonly Enumerant[]
+#+end_src
+
+***** capnp.EnumSchema.findEnumerantByName
+#+begin_src text
+findEnumerantByName(name: string): Enumerant | null
+#+end_src
+
+***** capnp.EnumSchema.getEnumerantByName
+#+begin_src text
+getEnumerantByName(name: string): Enumerant
+#+end_src
+
+***** capnp.EnumSchema.asType
+#+begin_src text
+asType(): Type
+#+end_src
+
+**** capnp.InterfaceMethod
+#+begin_src text
+class InterfaceMethod
+#+end_src
+
+***** capnp.InterfaceMethod.new
+#+begin_src text
+new InterfaceMethod(parent: InterfaceSchema, raw: RawMethodRecord): InterfaceMethod
+#+end_src
+
+***** capnp.InterfaceMethod.raw
+#+begin_src text
+raw: RawMethodRecord
+#+end_src
+
+***** capnp.InterfaceMethod.name
+#+begin_src text
+name: string
+#+end_src
+
+***** capnp.InterfaceMethod.ordinal
+#+begin_src text
+ordinal: number
+#+end_src
+
+***** capnp.InterfaceMethod.codeOrder
+#+begin_src text
+codeOrder: number
+#+end_src
+
+***** capnp.InterfaceMethod.implicitParameters
+#+begin_src text
+implicitParameters: readonly string[]
+#+end_src
+
+***** capnp.InterfaceMethod.getProto
+#+begin_src text
+getProto(): Ptr
+#+end_src
+
+***** capnp.InterfaceMethod.getOrdinal
+#+begin_src text
+getOrdinal(): number
+#+end_src
+
+***** capnp.InterfaceMethod.getIndex
+#+begin_src text
+getIndex(): number
+#+end_src
+
+***** capnp.InterfaceMethod.getContainingInterface
+#+begin_src text
+getContainingInterface(): InterfaceSchema
+#+end_src
+
+***** capnp.InterfaceMethod.getParamType
+#+begin_src text
+getParamType(): StructSchema
+#+end_src
+
+***** capnp.InterfaceMethod.getResultType
+#+begin_src text
+getResultType(): StructSchema
+#+end_src
+
+***** capnp.InterfaceMethod.getAnnotations
+#+begin_src text
+getAnnotations(): readonly AppliedAnnotation[]
+#+end_src
+
+***** capnp.InterfaceMethod.hasAnnotation
+#+begin_src text
+hasAnnotation(idOrSchema: bigint | AnnotationSchema): boolean
+#+end_src
+
+***** capnp.InterfaceMethod.findAnnotation
+#+begin_src text
+findAnnotation(idOrSchema: bigint | AnnotationSchema): AppliedAnnotation | null
+#+end_src
+
+***** capnp.InterfaceMethod.getAnnotation
+#+begin_src text
+getAnnotation(idOrSchema: bigint | AnnotationSchema): AppliedAnnotation
+#+end_src
+
+**** capnp.InterfaceSchema
+#+begin_src text
+class InterfaceSchema
+#+end_src
+
+***** capnp.InterfaceSchema.new
+#+begin_src text
+new InterfaceSchema(loader: SchemaLoader, raw: RawNodeRecord, brandMap: BrandMap, brandKey: string): InterfaceSchema
+#+end_src
+
+***** capnp.InterfaceSchema.Method
+#+begin_src text
+static Method: typeof InterfaceMethod
+#+end_src
+
+***** capnp.InterfaceSchema.loader
+#+begin_src text
+loader: SchemaLoader
+#+end_src
+
+***** capnp.InterfaceSchema.raw
+#+begin_src text
+raw: RawNodeRecord
+#+end_src
+
+***** capnp.InterfaceSchema.brandMap
+#+begin_src text
+brandMap: ReadonlyMap<bigint, readonly Type[]>
+#+end_src
+
+***** capnp.InterfaceSchema.brandKey
+#+begin_src text
+brandKey: string
+#+end_src
+
+***** capnp.InterfaceSchema._getOrCreateType
+#+begin_src text
+_getOrCreateType(factory: () => Type): Type
+#+end_src
+
+***** capnp.InterfaceSchema.id
+#+begin_src text
+id: bigint
+#+end_src
+
+***** capnp.InterfaceSchema.which
+#+begin_src text
+which: "struct" | "file" | "enum" | "interface" | "const" | "annotation"
+#+end_src
+
+***** capnp.InterfaceSchema.displayName
+#+begin_src text
+displayName: string
+#+end_src
+
+***** capnp.InterfaceSchema.displayNamePrefixLength
+#+begin_src text
+displayNamePrefixLength: number
+#+end_src
+
+***** capnp.InterfaceSchema.scopeId
+#+begin_src text
+scopeId: bigint
+#+end_src
+
+***** capnp.InterfaceSchema.isGeneric
+#+begin_src text
+isGeneric: boolean
+#+end_src
+
+***** capnp.InterfaceSchema.parameters
+#+begin_src text
+parameters: readonly string[]
+#+end_src
+
+***** capnp.InterfaceSchema.nestedNodes
+#+begin_src text
+nestedNodes: readonly NestedNodeInfo[]
+#+end_src
+
+***** capnp.InterfaceSchema.getProto
+#+begin_src text
+getProto(): Ptr
+#+end_src
+
+***** capnp.InterfaceSchema.getShortDisplayName
+#+begin_src text
+getShortDisplayName(): string
+#+end_src
+
+***** capnp.InterfaceSchema.getUnqualifiedName
+#+begin_src text
+getUnqualifiedName(): string
+#+end_src
+
+***** capnp.InterfaceSchema.isBranded
+#+begin_src text
+isBranded(): boolean
+#+end_src
+
+***** capnp.InterfaceSchema.getGeneric
+#+begin_src text
+getGeneric(): Schema
+#+end_src
+
+***** capnp.InterfaceSchema.getBrandArgumentsAtScope
+#+begin_src text
+getBrandArgumentsAtScope(scopeId: bigint): readonly Type[]
+#+end_src
+
+***** capnp.InterfaceSchema.getAnnotations
+#+begin_src text
+getAnnotations(): readonly AppliedAnnotation[]
+#+end_src
+
+***** capnp.InterfaceSchema.hasAnnotation
+#+begin_src text
+hasAnnotation(idOrSchema: bigint | AnnotationSchema): boolean
+#+end_src
+
+***** capnp.InterfaceSchema.findAnnotation
+#+begin_src text
+findAnnotation(idOrSchema: bigint | AnnotationSchema): AppliedAnnotation | null
+#+end_src
+
+***** capnp.InterfaceSchema.getAnnotation
+#+begin_src text
+getAnnotation(idOrSchema: bigint | AnnotationSchema): AppliedAnnotation
+#+end_src
+
+***** capnp.InterfaceSchema.asStruct
+#+begin_src text
+asStruct(): StructSchema
+#+end_src
+
+***** capnp.InterfaceSchema.asEnum
+#+begin_src text
+asEnum(): EnumSchema
+#+end_src
+
+***** capnp.InterfaceSchema.asInterface
+#+begin_src text
+asInterface(): InterfaceSchema
+#+end_src
+
+***** capnp.InterfaceSchema.asConst
+#+begin_src text
+asConst(): ConstSchema
+#+end_src
+
+***** capnp.InterfaceSchema.asAnnotation
+#+begin_src text
+asAnnotation(): AnnotationSchema
+#+end_src
+
+***** capnp.InterfaceSchema.getMethods
+#+begin_src text
+getMethods(): readonly InterfaceMethod[]
+#+end_src
+
+***** capnp.InterfaceSchema.getSuperclasses
+#+begin_src text
+getSuperclasses(): readonly InterfaceSchema[]
+#+end_src
+
+***** capnp.InterfaceSchema.findMethodByName
+#+begin_src text
+findMethodByName(name: string): InterfaceMethod | null
+#+end_src
+
+***** capnp.InterfaceSchema.getMethodByName
+#+begin_src text
+getMethodByName(name: string): InterfaceMethod
+#+end_src
+
+***** capnp.InterfaceSchema.extends
+#+begin_src text
+extends(other: InterfaceSchema): boolean
+#+end_src
+
+***** capnp.InterfaceSchema.findSuperclass
+#+begin_src text
+findSuperclass(typeId: bigint): InterfaceSchema | null
+#+end_src
+
+***** capnp.InterfaceSchema.asType
+#+begin_src text
+asType(): Type
+#+end_src
+
+**** capnp.ConstSchema
+#+begin_src text
+class ConstSchema
+#+end_src
+
+***** capnp.ConstSchema.new
+#+begin_src text
+new ConstSchema(loader: SchemaLoader, raw: RawNodeRecord, brandMap: BrandMap, brandKey: string): ConstSchema
+#+end_src
+
+***** capnp.ConstSchema.loader
+#+begin_src text
+loader: SchemaLoader
+#+end_src
+
+***** capnp.ConstSchema.raw
+#+begin_src text
+raw: RawNodeRecord
+#+end_src
+
+***** capnp.ConstSchema.brandMap
+#+begin_src text
+brandMap: ReadonlyMap<bigint, readonly Type[]>
+#+end_src
+
+***** capnp.ConstSchema.brandKey
+#+begin_src text
+brandKey: string
+#+end_src
+
+***** capnp.ConstSchema._getOrCreateType
+#+begin_src text
+_getOrCreateType(factory: () => Type): Type
+#+end_src
+
+***** capnp.ConstSchema.id
+#+begin_src text
+id: bigint
+#+end_src
+
+***** capnp.ConstSchema.which
+#+begin_src text
+which: "struct" | "file" | "enum" | "interface" | "const" | "annotation"
+#+end_src
+
+***** capnp.ConstSchema.displayName
+#+begin_src text
+displayName: string
+#+end_src
+
+***** capnp.ConstSchema.displayNamePrefixLength
+#+begin_src text
+displayNamePrefixLength: number
+#+end_src
+
+***** capnp.ConstSchema.scopeId
+#+begin_src text
+scopeId: bigint
+#+end_src
+
+***** capnp.ConstSchema.isGeneric
+#+begin_src text
+isGeneric: boolean
+#+end_src
+
+***** capnp.ConstSchema.parameters
+#+begin_src text
+parameters: readonly string[]
+#+end_src
+
+***** capnp.ConstSchema.nestedNodes
+#+begin_src text
+nestedNodes: readonly NestedNodeInfo[]
+#+end_src
+
+***** capnp.ConstSchema.getProto
+#+begin_src text
+getProto(): Ptr
+#+end_src
+
+***** capnp.ConstSchema.getShortDisplayName
+#+begin_src text
+getShortDisplayName(): string
+#+end_src
+
+***** capnp.ConstSchema.getUnqualifiedName
+#+begin_src text
+getUnqualifiedName(): string
+#+end_src
+
+***** capnp.ConstSchema.isBranded
+#+begin_src text
+isBranded(): boolean
+#+end_src
+
+***** capnp.ConstSchema.getGeneric
+#+begin_src text
+getGeneric(): Schema
+#+end_src
+
+***** capnp.ConstSchema.getBrandArgumentsAtScope
+#+begin_src text
+getBrandArgumentsAtScope(scopeId: bigint): readonly Type[]
+#+end_src
+
+***** capnp.ConstSchema.getAnnotations
+#+begin_src text
+getAnnotations(): readonly AppliedAnnotation[]
+#+end_src
+
+***** capnp.ConstSchema.hasAnnotation
+#+begin_src text
+hasAnnotation(idOrSchema: bigint | AnnotationSchema): boolean
+#+end_src
+
+***** capnp.ConstSchema.findAnnotation
+#+begin_src text
+findAnnotation(idOrSchema: bigint | AnnotationSchema): AppliedAnnotation | null
+#+end_src
+
+***** capnp.ConstSchema.getAnnotation
+#+begin_src text
+getAnnotation(idOrSchema: bigint | AnnotationSchema): AppliedAnnotation
+#+end_src
+
+***** capnp.ConstSchema.asStruct
+#+begin_src text
+asStruct(): StructSchema
+#+end_src
+
+***** capnp.ConstSchema.asEnum
+#+begin_src text
+asEnum(): EnumSchema
+#+end_src
+
+***** capnp.ConstSchema.asInterface
+#+begin_src text
+asInterface(): InterfaceSchema
+#+end_src
+
+***** capnp.ConstSchema.asConst
+#+begin_src text
+asConst(): ConstSchema
+#+end_src
+
+***** capnp.ConstSchema.asAnnotation
+#+begin_src text
+asAnnotation(): AnnotationSchema
+#+end_src
+
+***** capnp.ConstSchema.rawValue
+#+begin_src text
+rawValue: { readonly which: "void"; } | { readonly which: "bool"; readonly value: boolean; } | { readonly which: "int8" | "int16" | "int32" | "uint8" | "uint16" | "uint32" | "enum"; readonly value: number; } | { readonly which: "int64" | "uint64"; readonly value: bigint; } | { readonly which: "float32"; readonly value: number; readonly rawBits: number; } | { readonly which: "float64"; readonly value: number; readonly rawBits: bigint; } | { readonly which: "text"; readonly value: string; readonly ptr: Ptr; } | { readonly which: "data"; readonly value: Uint8Array; readonly ptr: Ptr; } | { readonly which: "list"; readonly ptr: Ptr; } | { readonly which: "struct"; readonly ptr: Ptr; } | { readonly which: "interface"; } | { readonly which: "anyPointer"; readonly ptr: Ptr; }
+#+end_src
+
+***** capnp.ConstSchema.getType
+#+begin_src text
+getType(): Type
+#+end_src
+
+**** capnp.AnnotationSchema
+#+begin_src text
+class AnnotationSchema
+#+end_src
+
+***** capnp.AnnotationSchema.new
+#+begin_src text
+new AnnotationSchema(loader: SchemaLoader, raw: RawNodeRecord, brandMap: BrandMap, brandKey: string): AnnotationSchema
+#+end_src
+
+***** capnp.AnnotationSchema.loader
+#+begin_src text
+loader: SchemaLoader
+#+end_src
+
+***** capnp.AnnotationSchema.raw
+#+begin_src text
+raw: RawNodeRecord
+#+end_src
+
+***** capnp.AnnotationSchema.brandMap
+#+begin_src text
+brandMap: ReadonlyMap<bigint, readonly Type[]>
+#+end_src
+
+***** capnp.AnnotationSchema.brandKey
+#+begin_src text
+brandKey: string
+#+end_src
+
+***** capnp.AnnotationSchema._getOrCreateType
+#+begin_src text
+_getOrCreateType(factory: () => Type): Type
+#+end_src
+
+***** capnp.AnnotationSchema.id
+#+begin_src text
+id: bigint
+#+end_src
+
+***** capnp.AnnotationSchema.which
+#+begin_src text
+which: "struct" | "file" | "enum" | "interface" | "const" | "annotation"
+#+end_src
+
+***** capnp.AnnotationSchema.displayName
+#+begin_src text
+displayName: string
+#+end_src
+
+***** capnp.AnnotationSchema.displayNamePrefixLength
+#+begin_src text
+displayNamePrefixLength: number
+#+end_src
+
+***** capnp.AnnotationSchema.scopeId
+#+begin_src text
+scopeId: bigint
+#+end_src
+
+***** capnp.AnnotationSchema.isGeneric
+#+begin_src text
+isGeneric: boolean
+#+end_src
+
+***** capnp.AnnotationSchema.parameters
+#+begin_src text
+parameters: readonly string[]
+#+end_src
+
+***** capnp.AnnotationSchema.nestedNodes
+#+begin_src text
+nestedNodes: readonly NestedNodeInfo[]
+#+end_src
+
+***** capnp.AnnotationSchema.getProto
+#+begin_src text
+getProto(): Ptr
+#+end_src
+
+***** capnp.AnnotationSchema.getShortDisplayName
+#+begin_src text
+getShortDisplayName(): string
+#+end_src
+
+***** capnp.AnnotationSchema.getUnqualifiedName
+#+begin_src text
+getUnqualifiedName(): string
+#+end_src
+
+***** capnp.AnnotationSchema.isBranded
+#+begin_src text
+isBranded(): boolean
+#+end_src
+
+***** capnp.AnnotationSchema.getGeneric
+#+begin_src text
+getGeneric(): Schema
+#+end_src
+
+***** capnp.AnnotationSchema.getBrandArgumentsAtScope
+#+begin_src text
+getBrandArgumentsAtScope(scopeId: bigint): readonly Type[]
+#+end_src
+
+***** capnp.AnnotationSchema.getAnnotations
+#+begin_src text
+getAnnotations(): readonly AppliedAnnotation[]
+#+end_src
+
+***** capnp.AnnotationSchema.hasAnnotation
+#+begin_src text
+hasAnnotation(idOrSchema: bigint | AnnotationSchema): boolean
+#+end_src
+
+***** capnp.AnnotationSchema.findAnnotation
+#+begin_src text
+findAnnotation(idOrSchema: bigint | AnnotationSchema): AppliedAnnotation | null
+#+end_src
+
+***** capnp.AnnotationSchema.getAnnotation
+#+begin_src text
+getAnnotation(idOrSchema: bigint | AnnotationSchema): AppliedAnnotation
+#+end_src
+
+***** capnp.AnnotationSchema.asStruct
+#+begin_src text
+asStruct(): StructSchema
+#+end_src
+
+***** capnp.AnnotationSchema.asEnum
+#+begin_src text
+asEnum(): EnumSchema
+#+end_src
+
+***** capnp.AnnotationSchema.asInterface
+#+begin_src text
+asInterface(): InterfaceSchema
+#+end_src
+
+***** capnp.AnnotationSchema.asConst
+#+begin_src text
+asConst(): ConstSchema
+#+end_src
+
+***** capnp.AnnotationSchema.asAnnotation
+#+begin_src text
+asAnnotation(): AnnotationSchema
+#+end_src
+
+***** capnp.AnnotationSchema.targets
+#+begin_src text
+targets: AnnotationTargets
+#+end_src
+
+***** capnp.AnnotationSchema.getType
+#+begin_src text
+getType(): Type
+#+end_src
+
+**** capnp.SchemaLoader
+#+begin_src text
+class SchemaLoader
+#+end_src
+
+***** capnp.SchemaLoader.new
+#+begin_src text
+new SchemaLoader(): SchemaLoader
+#+end_src
+
+***** capnp.SchemaLoader.fromCgr
+#+begin_src text
+static fromCgr(input: Uint8Array | Message): SchemaLoader
+#+end_src
+
+***** capnp.SchemaLoader.loadNode
+#+begin_src text
+loadNode(nodePtr: Ptr): Schema
+#+end_src
+
+***** capnp.SchemaLoader.loadCgr
+#+begin_src text
+loadCgr(input: Uint8Array | Message): void
+#+end_src
+
+***** capnp.SchemaLoader.allNodes
+#+begin_src text
+allNodes(): Schema[]
+#+end_src
+
+***** capnp.SchemaLoader.requestedFiles
+#+begin_src text
+requestedFiles(): readonly RequestedFileSchema[]
+#+end_src
+
+***** capnp.SchemaLoader.has
+#+begin_src text
+has(id: bigint): boolean
+#+end_src
+
+***** capnp.SchemaLoader.resolveBrandPtr
+#+begin_src text
+resolveBrandPtr(brandPtr: Ptr | null | undefined, parentBrand: BrandMap): BrandMap
+#+end_src
+
+***** capnp.SchemaLoader.getWithBrandMap
+#+begin_src text
+getWithBrandMap(id: bigint, brandMap: BrandMap): Schema
+#+end_src
+
+***** capnp.SchemaLoader.tryGet
+#+begin_src text
+tryGet(id: bigint, brandPtr?: Ptr | null, parentBrand?: BrandMap): Schema | null
+#+end_src
+
+***** capnp.SchemaLoader.get
+#+begin_src text
+get(id: bigint, brandPtr?: Ptr | null, parentBrand?: BrandMap): Schema
+#+end_src
+
+***** capnp.SchemaLoader.dependency
+#+begin_src text
+dependency(id: bigint, brandPtr: Ptr | null | undefined, brandMap: BrandMap, brandReady?: boolean): Schema
+#+end_src
+
+***** capnp.SchemaLoader.getStruct
+#+begin_src text
+getStruct(id: bigint): StructSchema
+#+end_src
+
+***** capnp.SchemaLoader.getEnum
+#+begin_src text
+getEnum(id: bigint): EnumSchema
+#+end_src
+
+***** capnp.SchemaLoader.getInterface
+#+begin_src text
+getInterface(id: bigint): InterfaceSchema
+#+end_src
+
+***** capnp.SchemaLoader.getConst
+#+begin_src text
+getConst(id: bigint): ConstSchema
+#+end_src
+
+***** capnp.SchemaLoader.getAnnotation
+#+begin_src text
+getAnnotation(id: bigint): AnnotationSchema
+#+end_src
+
+***** capnp.SchemaLoader.interpretType
+#+begin_src text
+interpretType(typePtr: Ptr | null | undefined, brandMap: BrandMap): Type
+#+end_src
+
+***** capnp.SchemaLoader.lookupChild
+#+begin_src text
+lookupChild(scopeId: bigint, name: string): bigint | null
+#+end_src
+
+***** capnp.SchemaLoader.resolve
+#+begin_src text
+resolve(expr: string, fileId?: bigint): Schema
+#+end_src
+
+***** capnp.SchemaLoader.resolveStruct
+#+begin_src text
+resolveStruct(expr: string, fileId?: bigint): StructSchema
+#+end_src
+
+***** capnp.SchemaLoader.resolveType
+#+begin_src text
+resolveType(expr: string, fileId?: bigint): Type
+#+end_src
+
+***** capnp.SchemaLoader.findRootSymbol
+#+begin_src text
+findRootSymbol(name: string, fileId?: bigint): bigint
+#+end_src
+
+** capnp dynamic.ts
+
+Dynamic readers and builders. =DynamicStruct.initRoot= allocates a struct and applies schema defaults on read. =get= on an unset union arm throws =CapnpError=. =which= returns the selected field. A default arm such as unemployed is that field. An unknown discriminant returns null.
+
+**** capnp.HasMode
+#+begin_src text
+type HasMode = "nonNull" | "nonDefault"
+#+end_src
+
+**** capnp.DynamicValueType
+#+begin_src text
+type DynamicValueType = "struct" | "text" | "data" | "list" | "enum" | "void" | "bool" | "anyPointer" | "capability" | "unknown" | "int" | "uint" | "float"
+#+end_src
+
+**** capnp.DynamicEnum
+#+begin_src text
+class DynamicEnum
+#+end_src
+
+***** capnp.DynamicEnum.new
+#+begin_src text
+new DynamicEnum(schema: EnumSchema, raw: number): DynamicEnum
+#+end_src
+
+***** capnp.DynamicEnum.fromEnumerant
+#+begin_src text
+static fromEnumerant(enumerant: Enumerant): DynamicEnum
+#+end_src
+
+***** capnp.DynamicEnum.schema
+#+begin_src text
+schema: EnumSchema
+#+end_src
+
+***** capnp.DynamicEnum.raw
+#+begin_src text
+raw: number
+#+end_src
+
+***** capnp.DynamicEnum.getSchema
+#+begin_src text
+getSchema(): EnumSchema
+#+end_src
+
+***** capnp.DynamicEnum.getRaw
+#+begin_src text
+getRaw(): number
+#+end_src
+
+***** capnp.DynamicEnum.getEnumerant
+#+begin_src text
+getEnumerant(): Enumerant | null
+#+end_src
+
+***** capnp.DynamicEnum.getName
+#+begin_src text
+getName(): string | null
+#+end_src
+
+**** capnp.DynamicCapabilityHook
+#+begin_src text
+interface DynamicCapabilityHook
+#+end_src
+
+***** capnp.DynamicCapabilityHook.call
+#+begin_src text
+call(interfaceId: bigint, methodId: number, params: DynamicStructReader, paramSchema: StructSchema, resultSchema: StructSchema): Promise<DynamicStructReader> | DynamicStructReader
+#+end_src
+
+**** capnp.DynamicCapabilityServer
+#+begin_src text
+class DynamicCapabilityServer
+#+end_src
+
+***** capnp.DynamicCapabilityServer.new
+#+begin_src text
+new DynamicCapabilityServer(schema: InterfaceSchema): DynamicCapabilityServer
+#+end_src
+
+***** capnp.DynamicCapabilityServer.schema
+#+begin_src text
+schema: InterfaceSchema
+#+end_src
+
+***** capnp.DynamicCapabilityServer.getSchema
+#+begin_src text
+getSchema(): InterfaceSchema
+#+end_src
+
+***** capnp.DynamicCapabilityServer.call
+#+begin_src text
+call(method: InterfaceMethod, params: DynamicStructReader, results: DynamicStructBuilder): Promise<void> | void
+#+end_src
+
+***** capnp.DynamicCapabilityServer.dispatchCall
+#+begin_src text
+dispatchCall(interfaceId: bigint, methodId: number, paramsPtr: Ptr): Promise<DynamicStructReader>
+#+end_src
+
+**** capnp.DynamicCapabilityClient
+#+begin_src text
+class DynamicCapabilityClient
+#+end_src
+
+***** capnp.DynamicCapabilityClient.new
+#+begin_src text
+new DynamicCapabilityClient(schema: InterfaceSchema, target?: number | DynamicCapabilityServer | null, hook?: DynamicCapabilityHook | null): DynamicCapabilityClient
+#+end_src
+
+***** capnp.DynamicCapabilityClient.schema
+#+begin_src text
+schema: InterfaceSchema
+#+end_src
+
+***** capnp.DynamicCapabilityClient.capIndex
+#+begin_src text
+capIndex: number | null
+#+end_src
+
+***** capnp.DynamicCapabilityClient.server
+#+begin_src text
+server: DynamicCapabilityServer | null
+#+end_src
+
+***** capnp.DynamicCapabilityClient.hook
+#+begin_src text
+hook: DynamicCapabilityHook | null
+#+end_src
+
+***** capnp.DynamicCapabilityClient.isNull
+#+begin_src text
+isNull: boolean
+#+end_src
+
+***** capnp.DynamicCapabilityClient.getSchema
+#+begin_src text
+getSchema(): InterfaceSchema
+#+end_src
+
+***** capnp.DynamicCapabilityClient.getCapIndex
+#+begin_src text
+getCapIndex(): number | null
+#+end_src
+
+***** capnp.DynamicCapabilityClient.upcast
+#+begin_src text
+upcast(requestedSchema: InterfaceSchema): DynamicCapabilityClient
+#+end_src
+
+***** capnp.DynamicCapabilityClient.castAs
+#+begin_src text
+castAs(requestedSchema: InterfaceSchema): DynamicCapabilityClient
+#+end_src
+
+***** capnp.DynamicCapabilityClient.call
+#+begin_src text
+call(methodOrName: InterfaceMethod | string, buildParams?: (params: DynamicStructBuilder) => void): Promise<DynamicStructReader>
+#+end_src
+
+**** capnp.DynamicCapability
+#+begin_src text
+DynamicCapability: { readonly Client: typeof DynamicCapabilityClient; readonly Server: typeof DynamicCapabilityServer; }
+#+end_src
+
+**** capnp.DynamicCapability.Client
+#+begin_src text
+type DynamicCapability.Client = DynamicCapabilityClient
+#+end_src
+
+**** capnp.DynamicCapability.Server
+#+begin_src text
+type DynamicCapability.Server = DynamicCapabilityServer
+#+end_src
+
+**** capnp.DynamicSetValue
+#+begin_src text
+type DynamicSetValue = string | number | bigint | boolean | Ptr | DynamicValueReader | DynamicStructReader | DynamicStructBuilder | DynamicListBuilder | DynamicEnum | DynamicCapabilityServer | DynamicCapabilityClient | DynamicValueBuilder | DynamicListReader | Uint8Array<ArrayBufferLike> | readonly DynamicSetValue[] | null | undefined
+#+end_src
+
+**** capnp.DynamicValueReader
+#+begin_src text
+class DynamicValueReader
+#+end_src
+
+***** capnp.DynamicValueReader.UNKNOWN
+#+begin_src text
+static UNKNOWN: DynamicValueReader
+#+end_src
+
+***** capnp.DynamicValueReader.VOID
+#+begin_src text
+static VOID: DynamicValueReader
+#+end_src
+
+***** capnp.DynamicValueReader.fromBool
+#+begin_src text
+static fromBool(v: boolean): DynamicValueReader
+#+end_src
+
+***** capnp.DynamicValueReader.fromInt
+#+begin_src text
+static fromInt(v: number | bigint): DynamicValueReader
+#+end_src
+
+***** capnp.DynamicValueReader.fromUInt
+#+begin_src text
+static fromUInt(v: number | bigint): DynamicValueReader
+#+end_src
+
+***** capnp.DynamicValueReader.fromFloat
+#+begin_src text
+static fromFloat(v: number): DynamicValueReader
+#+end_src
+
+***** capnp.DynamicValueReader.fromFloat64Bits
+#+begin_src text
+static fromFloat64Bits(bits: bigint): DynamicValueReader
+#+end_src
+
+***** capnp.DynamicValueReader.fromFloat32Bits
+#+begin_src text
+static fromFloat32Bits(bits: number): DynamicValueReader
+#+end_src
+
+***** capnp.DynamicValueReader.fromText
+#+begin_src text
+static fromText(v: string): DynamicValueReader
+#+end_src
+
+***** capnp.DynamicValueReader.fromTextBytes
+#+begin_src text
+static fromTextBytes(bytes: Uint8Array): DynamicValueReader
+#+end_src
+
+***** capnp.DynamicValueReader.fromData
+#+begin_src text
+static fromData(v: Uint8Array): DynamicValueReader
+#+end_src
+
+***** capnp.DynamicValueReader.fromEnum
+#+begin_src text
+static fromEnum(v: DynamicEnum): DynamicValueReader
+#+end_src
+
+***** capnp.DynamicValueReader.fromStruct
+#+begin_src text
+static fromStruct(v: DynamicStructReader): DynamicValueReader
+#+end_src
+
+***** capnp.DynamicValueReader.fromList
+#+begin_src text
+static fromList(v: DynamicListReader): DynamicValueReader
+#+end_src
+
+***** capnp.DynamicValueReader.fromCapability
+#+begin_src text
+static fromCapability(v: DynamicCapabilityClient): DynamicValueReader
+#+end_src
+
+***** capnp.DynamicValueReader.fromAnyPointer
+#+begin_src text
+static fromAnyPointer(v: Ptr): DynamicValueReader
+#+end_src
+
+***** capnp.DynamicValueReader.fromConst
+#+begin_src text
+static fromConst(constant: ConstSchema): DynamicValueReader
+#+end_src
+
+***** capnp.DynamicValueReader.fromAnnotation
+#+begin_src text
+static fromAnnotation(annotation: AppliedAnnotation): DynamicValueReader
+#+end_src
+
+***** capnp.DynamicValueReader.type
+#+begin_src text
+type: "struct" | "text" | "data" | "list" | "enum" | "void" | "bool" | "anyPointer" | "capability" | "unknown" | "int" | "uint" | "float"
+#+end_src
+
+***** capnp.DynamicValueReader.getType
+#+begin_src text
+getType(): DynamicValueType
+#+end_src
+
+***** capnp.DynamicValueReader.asVoid
+#+begin_src text
+asVoid(): undefined
+#+end_src
+
+***** capnp.DynamicValueReader.asBool
+#+begin_src text
+asBool(): boolean
+#+end_src
+
+***** capnp.DynamicValueReader.asInt8
+#+begin_src text
+asInt8(): number
+#+end_src
+
+***** capnp.DynamicValueReader.asInt16
+#+begin_src text
+asInt16(): number
+#+end_src
+
+***** capnp.DynamicValueReader.asInt32
+#+begin_src text
+asInt32(): number
+#+end_src
+
+***** capnp.DynamicValueReader.asInt64
+#+begin_src text
+asInt64(): bigint
+#+end_src
+
+***** capnp.DynamicValueReader.asUInt8
+#+begin_src text
+asUInt8(): number
+#+end_src
+
+***** capnp.DynamicValueReader.asUInt16
+#+begin_src text
+asUInt16(): number
+#+end_src
+
+***** capnp.DynamicValueReader.asUInt32
+#+begin_src text
+asUInt32(): number
+#+end_src
+
+***** capnp.DynamicValueReader.asUInt64
+#+begin_src text
+asUInt64(): bigint
+#+end_src
+
+***** capnp.DynamicValueReader.asBigInt
+#+begin_src text
+asBigInt(): bigint
+#+end_src
+
+***** capnp.DynamicValueReader.asFloat32
+#+begin_src text
+asFloat32(): number
+#+end_src
+
+***** capnp.DynamicValueReader.asFloat32Bits
+#+begin_src text
+asFloat32Bits(): number
+#+end_src
+
+***** capnp.DynamicValueReader.asFloat64
+#+begin_src text
+asFloat64(): number
+#+end_src
+
+***** capnp.DynamicValueReader.asFloat64Bits
+#+begin_src text
+asFloat64Bits(): bigint
+#+end_src
+
+***** capnp.DynamicValueReader.asNumber
+#+begin_src text
+asNumber(): number
+#+end_src
+
+***** capnp.DynamicValueReader.asText
+#+begin_src text
+asText(): string
+#+end_src
+
+***** capnp.DynamicValueReader.asTextBytes
+#+begin_src text
+asTextBytes(): Uint8Array
+#+end_src
+
+***** capnp.DynamicValueReader.asData
+#+begin_src text
+asData(): Uint8Array
+#+end_src
+
+***** capnp.DynamicValueReader.asEnum
+#+begin_src text
+asEnum(): DynamicEnum
+#+end_src
+
+***** capnp.DynamicValueReader.asStruct
+#+begin_src text
+asStruct(): DynamicStructReader
+#+end_src
+
+***** capnp.DynamicValueReader.asList
+#+begin_src text
+asList(): DynamicListReader
+#+end_src
+
+***** capnp.DynamicValueReader.asCapability
+#+begin_src text
+asCapability(): DynamicCapabilityClient
+#+end_src
+
+***** capnp.DynamicValueReader.asAnyPointer
+#+begin_src text
+asAnyPointer(): Ptr
+#+end_src
+
+**** capnp.DynamicValueBuilder
+#+begin_src text
+class DynamicValueBuilder
+#+end_src
+
+***** capnp.DynamicValueBuilder.new
+#+begin_src text
+new DynamicValueBuilder(type: DynamicValueType, payload: unknown): DynamicValueBuilder
+#+end_src
+
+***** capnp.DynamicValueBuilder.type
+#+begin_src text
+type: "struct" | "text" | "data" | "list" | "enum" | "void" | "bool" | "anyPointer" | "capability" | "unknown" | "int" | "uint" | "float"
+#+end_src
+
+***** capnp.DynamicValueBuilder.getType
+#+begin_src text
+getType(): DynamicValueType
+#+end_src
+
+***** capnp.DynamicValueBuilder.asReader
+#+begin_src text
+asReader(): DynamicValueReader
+#+end_src
+
+***** capnp.DynamicValueBuilder.asBool
+#+begin_src text
+asBool(): boolean
+#+end_src
+
+***** capnp.DynamicValueBuilder.asInt8
+#+begin_src text
+asInt8(): number
+#+end_src
+
+***** capnp.DynamicValueBuilder.asInt16
+#+begin_src text
+asInt16(): number
+#+end_src
+
+***** capnp.DynamicValueBuilder.asInt32
+#+begin_src text
+asInt32(): number
+#+end_src
+
+***** capnp.DynamicValueBuilder.asInt64
+#+begin_src text
+asInt64(): bigint
+#+end_src
+
+***** capnp.DynamicValueBuilder.asUInt8
+#+begin_src text
+asUInt8(): number
+#+end_src
+
+***** capnp.DynamicValueBuilder.asUInt16
+#+begin_src text
+asUInt16(): number
+#+end_src
+
+***** capnp.DynamicValueBuilder.asUInt32
+#+begin_src text
+asUInt32(): number
+#+end_src
+
+***** capnp.DynamicValueBuilder.asUInt64
+#+begin_src text
+asUInt64(): bigint
+#+end_src
+
+***** capnp.DynamicValueBuilder.asFloat32
+#+begin_src text
+asFloat32(): number
+#+end_src
+
+***** capnp.DynamicValueBuilder.asFloat64
+#+begin_src text
+asFloat64(): number
+#+end_src
+
+***** capnp.DynamicValueBuilder.asNumber
+#+begin_src text
+asNumber(): number
+#+end_src
+
+***** capnp.DynamicValueBuilder.asText
+#+begin_src text
+asText(): string
+#+end_src
+
+***** capnp.DynamicValueBuilder.asData
+#+begin_src text
+asData(): Uint8Array
+#+end_src
+
+***** capnp.DynamicValueBuilder.asEnum
+#+begin_src text
+asEnum(): DynamicEnum
+#+end_src
+
+***** capnp.DynamicValueBuilder.asCapability
+#+begin_src text
+asCapability(): DynamicCapabilityClient
+#+end_src
+
+***** capnp.DynamicValueBuilder.asStruct
+#+begin_src text
+asStruct(): DynamicStructBuilder
+#+end_src
+
+***** capnp.DynamicValueBuilder.asList
+#+begin_src text
+asList(): DynamicListBuilder
+#+end_src
+
+***** capnp.DynamicValueBuilder.asAnyPointer
+#+begin_src text
+asAnyPointer(): BuilderPointer
+#+end_src
+
+**** capnp.DynamicValue
+#+begin_src text
+DynamicValue: { readonly Type: { readonly UNKNOWN: "unknown"; readonly VOID: "void"; readonly BOOL: "bool"; readonly INT: "int"; readonly UINT: "uint"; readonly FLOAT: "float"; readonly TEXT: "text"; readonly DATA: "data"; readonly LIST: "list"; readonly ENUM: "enum"; readonly STRUCT: "struct"; readonly CAPABILITY: "capability"; readonly ANY_POINTER: "anyPointer"; }; readonly Reader: typeof DynamicValueReader; readonly Builder: typeof DynamicValueBuilder; readonly UNKNOWN: DynamicValueReader; readonly VOID: DynamicValueReader; readonly fromConst: (constant: ConstSchema) => DynamicValueReader; readonly fromAnnotation: (annotation: AppliedAnnotation) => DynamicValueReader; }
+#+end_src
+
+**** capnp.DynamicValue.Builder
+#+begin_src text
+type DynamicValue.Builder = DynamicValueBuilder
+#+end_src
+
+**** capnp.DynamicValue.Reader
+#+begin_src text
+type DynamicValue.Reader = DynamicValueReader
+#+end_src
+
+**** capnp.schemaValueToDynamic
+#+begin_src text
+schemaValueToDynamic(sv: SchemaValue, type: Type | null): DynamicValueReader
+#+end_src
+
+**** capnp.DynamicOrphan
+#+begin_src text
+class DynamicOrphan
+#+end_src
+
+***** capnp.DynamicOrphan.new
+#+begin_src text
+new DynamicOrphan(init: { type: DynamicValueType; orphan?: Orphan | null; scalarReader?: DynamicValueReader | null; structSchema?: StructSchema | null; listSchema?: ListSchema | null; interfaceSchema?: InterfaceSchema | null; }): DynamicOrphan
+#+end_src
+
+***** capnp.DynamicOrphan.type
+#+begin_src text
+type: "struct" | "text" | "data" | "list" | "enum" | "void" | "bool" | "anyPointer" | "capability" | "unknown" | "int" | "uint" | "float"
+#+end_src
+
+***** capnp.DynamicOrphan.orphan
+#+begin_src text
+orphan: Orphan | null
+#+end_src
+
+***** capnp.DynamicOrphan.scalarReader
+#+begin_src text
+scalarReader: DynamicValueReader | null
+#+end_src
+
+***** capnp.DynamicOrphan.structSchema
+#+begin_src text
+structSchema: StructSchema | null
+#+end_src
+
+***** capnp.DynamicOrphan.listSchema
+#+begin_src text
+listSchema: ListSchema | null
+#+end_src
+
+***** capnp.DynamicOrphan.interfaceSchema
+#+begin_src text
+interfaceSchema: InterfaceSchema | null
+#+end_src
+
+***** capnp.DynamicOrphan.isAlive
+#+begin_src text
+isAlive: boolean
+#+end_src
+
+***** capnp.DynamicOrphan.getType
+#+begin_src text
+getType(): DynamicValueType
+#+end_src
+
+***** capnp.DynamicOrphan.markConsumed
+#+begin_src text
+markConsumed(): void
+#+end_src
+
+***** capnp.DynamicOrphan.getReader
+#+begin_src text
+getReader(): DynamicValueReader
+#+end_src
+
+**** capnp.DynamicStructReader
+#+begin_src text
+class DynamicStructReader
+#+end_src
+
+***** capnp.DynamicStructReader.new
+#+begin_src text
+new DynamicStructReader(schema: StructSchema, ptr: Ptr): DynamicStructReader
+#+end_src
+
+***** capnp.DynamicStructReader.empty
+#+begin_src text
+static empty(schema: StructSchema): DynamicStructReader
+#+end_src
+
+***** capnp.DynamicStructReader.schema
+#+begin_src text
+schema: StructSchema
+#+end_src
+
+***** capnp.DynamicStructReader.ptr
+#+begin_src text
+ptr: Ptr
+#+end_src
+
+***** capnp.DynamicStructReader.getSchema
+#+begin_src text
+getSchema(): StructSchema
+#+end_src
+
+***** capnp.DynamicStructReader.which
+#+begin_src text
+which(): StructField | null
+#+end_src
+
+***** capnp.DynamicStructReader.has
+#+begin_src text
+has(fieldOrName: StructField | string, mode?: HasMode): boolean
+#+end_src
+
+***** capnp.DynamicStructReader.get
+#+begin_src text
+get(fieldOrName: StructField | string): DynamicValueReader
+#+end_src
+
+**** capnp.DynamicStructBuilder
+#+begin_src text
+class DynamicStructBuilder
+#+end_src
+
+***** capnp.DynamicStructBuilder.new
+#+begin_src text
+new DynamicStructBuilder(schema: StructSchema, sb: StructBuilder): DynamicStructBuilder
+#+end_src
+
+***** capnp.DynamicStructBuilder.schema
+#+begin_src text
+schema: StructSchema
+#+end_src
+
+***** capnp.DynamicStructBuilder.sb
+#+begin_src text
+sb: StructBuilder
+#+end_src
+
+***** capnp.DynamicStructBuilder.getSchema
+#+begin_src text
+getSchema(): StructSchema
+#+end_src
+
+***** capnp.DynamicStructBuilder.asReader
+#+begin_src text
+asReader(): DynamicStructReader
+#+end_src
+
+***** capnp.DynamicStructBuilder.which
+#+begin_src text
+which(): StructField | null
+#+end_src
+
+***** capnp.DynamicStructBuilder.has
+#+begin_src text
+has(fieldOrName: StructField | string, mode?: HasMode): boolean
+#+end_src
+
+***** capnp.DynamicStructBuilder.get
+#+begin_src text
+get(fieldOrName: StructField | string): DynamicValueBuilder
+#+end_src
+
+***** capnp.DynamicStructBuilder.init
+#+begin_src text
+init(fieldOrName: StructField | string, size?: number): DynamicValueBuilder
+#+end_src
+
+***** capnp.DynamicStructBuilder.setTextBytes
+#+begin_src text
+setTextBytes(fieldOrName: StructField | string, bytes: Uint8Array): void
+#+end_src
+
+***** capnp.DynamicStructBuilder.set
+#+begin_src text
+set(fieldOrName: StructField | string, rawInput: DynamicSetValue): void
+#+end_src
+
+***** capnp.DynamicStructBuilder.clear
+#+begin_src text
+clear(fieldOrName: StructField | string): void
+#+end_src
+
+***** capnp.DynamicStructBuilder.disown
+#+begin_src text
+disown(fieldOrName: StructField | string): DynamicOrphan
+#+end_src
+
+***** capnp.DynamicStructBuilder.adopt
+#+begin_src text
+adopt(fieldOrName: StructField | string, orphan: DynamicOrphan): void
+#+end_src
+
+**** capnp.DynamicListReader
+#+begin_src text
+class DynamicListReader
+#+end_src
+
+***** capnp.DynamicListReader.new
+#+begin_src text
+new DynamicListReader(schema: ListSchema, ptr: Ptr): DynamicListReader
+#+end_src
+
+***** capnp.DynamicListReader.empty
+#+begin_src text
+static empty(schema: ListSchema): DynamicListReader
+#+end_src
+
+***** capnp.DynamicListReader.schema
+#+begin_src text
+schema: ListSchema
+#+end_src
+
+***** capnp.DynamicListReader.ptr
+#+begin_src text
+ptr: Ptr
+#+end_src
+
+***** capnp.DynamicListReader.getSchema
+#+begin_src text
+getSchema(): ListSchema
+#+end_src
+
+***** capnp.DynamicListReader.size
+#+begin_src text
+size(): number
+#+end_src
+
+***** capnp.DynamicListReader.length
+#+begin_src text
+length: number
+#+end_src
+
+***** capnp.DynamicListReader.get
+#+begin_src text
+get(index: number): DynamicValueReader
+#+end_src
+
+***** capnp.DynamicListReader.[Symbol.iterator]
+#+begin_src text
+[Symbol.iterator](): Iterator<DynamicValueReader>
+#+end_src
+
+***** capnp.DynamicListReader.toArray
+#+begin_src text
+toArray(): DynamicValueReader[]
+#+end_src
+
+**** capnp.DynamicListBuilder
+#+begin_src text
+class DynamicListBuilder
+#+end_src
+
+***** capnp.DynamicListBuilder.empty
+#+begin_src text
+static empty(builder: MessageBuilder, schema: ListSchema): DynamicListBuilder
+#+end_src
+
+***** capnp.DynamicListBuilder.fromResolvedOrphan
+#+begin_src text
+static fromResolvedOrphan(builder: MessageBuilder, schema: ListSchema, orphan: Orphan): DynamicListBuilder
+#+end_src
+
+***** capnp.DynamicListBuilder.allocateCompositeAtSlot
+#+begin_src text
+static allocateCompositeAtSlot(builder: MessageBuilder, slot: BuilderPointer, schema: ListSchema, count: number, dw: number, pw: number, cppPlace?: boolean, reserved?: ReturnType<MessageBuilder["allocLikeCpp"]>): DynamicListBuilder
+#+end_src
+
+***** capnp.DynamicListBuilder.allocateAtSlot
+#+begin_src text
+static allocateAtSlot(builder: MessageBuilder, slot: BuilderPointer, schema: ListSchema, count: number): DynamicListBuilder
+#+end_src
+
+***** capnp.DynamicListBuilder.builder
+#+begin_src text
+builder: MessageBuilder
+#+end_src
+
+***** capnp.DynamicListBuilder.schema
+#+begin_src text
+schema: ListSchema
+#+end_src
+
+***** capnp.DynamicListBuilder.seg
+#+begin_src text
+seg: number
+#+end_src
+
+***** capnp.DynamicListBuilder.word
+#+begin_src text
+word: number
+#+end_src
+
+***** capnp.DynamicListBuilder.esize
+#+begin_src text
+esize: number
+#+end_src
+
+***** capnp.DynamicListBuilder.count
+#+begin_src text
+count: number
+#+end_src
+
+***** capnp.DynamicListBuilder.elemDwords
+#+begin_src text
+elemDwords: number
+#+end_src
+
+***** capnp.DynamicListBuilder.elemPwords
+#+begin_src text
+elemPwords: number
+#+end_src
+
+***** capnp.DynamicListBuilder.getSchema
+#+begin_src text
+getSchema(): ListSchema
+#+end_src
+
+***** capnp.DynamicListBuilder.size
+#+begin_src text
+size(): number
+#+end_src
+
+***** capnp.DynamicListBuilder.length
+#+begin_src text
+length: number
+#+end_src
+
+***** capnp.DynamicListBuilder.asReader
+#+begin_src text
+asReader(): DynamicListReader
+#+end_src
+
+***** capnp.DynamicListBuilder.get
+#+begin_src text
+get(index: number): DynamicValueBuilder
+#+end_src
+
+***** capnp.DynamicListBuilder.init
+#+begin_src text
+init(index: number, subSize: number): DynamicValueBuilder
+#+end_src
+
+***** capnp.DynamicListBuilder.setTextBytes
+#+begin_src text
+setTextBytes(index: number, bytes: Uint8Array): void
+#+end_src
+
+***** capnp.DynamicListBuilder.set
+#+begin_src text
+set(index: number, rawInput: DynamicSetValue): void
+#+end_src
+
+***** capnp.DynamicListBuilder.disown
+#+begin_src text
+disown(index: number): DynamicOrphan
+#+end_src
+
+***** capnp.DynamicListBuilder.adopt
+#+begin_src text
+adopt(index: number, orphan: DynamicOrphan): void
+#+end_src
+
+***** capnp.DynamicListBuilder.[Symbol.iterator]
+#+begin_src text
+[Symbol.iterator](): Iterator<DynamicValueBuilder>
+#+end_src
+
+**** capnp.readDynamicRoot
+#+begin_src text
+readDynamicRoot(msg: Message, schema: StructSchema): DynamicStructReader
+#+end_src
+
+**** capnp.initDynamicRoot
+#+begin_src text
+initDynamicRoot(builder: MessageBuilder, schema: StructSchema): DynamicStructBuilder
+#+end_src
+
+**** capnp.setDynamicRoot
+#+begin_src text
+setDynamicRoot(builder: MessageBuilder, value: DynamicStructReader): void
+#+end_src
+
+**** capnp.upgradeDynamicRoot
+#+begin_src text
+upgradeDynamicRoot(builder: MessageBuilder, source: Message | DynamicStructReader | Ptr, schema: StructSchema): DynamicStructBuilder
+#+end_src
+
+**** capnp.newDynamicStructOrphan
+#+begin_src text
+newDynamicStructOrphan(builder: MessageBuilder, schema: StructSchema): { orphan: DynamicOrphan; builder: DynamicStructBuilder; }
+#+end_src
+
+**** capnp.newDynamicListOrphan
+#+begin_src text
+newDynamicListOrphan(builder: MessageBuilder, schema: ListSchema, size: number): { orphan: DynamicOrphan; builder: DynamicListBuilder; }
+#+end_src
+
+**** capnp.DynamicStruct
+#+begin_src text
+DynamicStruct: { readonly Reader: typeof DynamicStructReader; readonly Builder: typeof DynamicStructBuilder; readonly fromMessage: (msg: Message, schema: StructSchema) => DynamicStructReader; readonly initRoot: (builder: MessageBuilder, schema: StructSchema) => DynamicStructBuilder; readonly setRoot: (builder: MessageBuilder, value: DynamicStructReader) => void; readonly upgradeRoot: (builder: MessageBuilder, source: Message | DynamicStructReader | Ptr, schema: StructSchema) => DynamicStructBuilder; readonly empty: (schema: StructSchema) => DynamicStructReader; }
+#+end_src
+
+**** capnp.DynamicStruct.Builder
+#+begin_src text
+type DynamicStruct.Builder = DynamicStructBuilder
+#+end_src
+
+**** capnp.DynamicStruct.Reader
+#+begin_src text
+type DynamicStruct.Reader = DynamicStructReader
+#+end_src
+
+**** capnp.DynamicList
+#+begin_src text
+DynamicList: { readonly Reader: typeof DynamicListReader; readonly Builder: typeof DynamicListBuilder; readonly empty: (schema: ListSchema) => DynamicListReader; }
+#+end_src
+
+**** capnp.DynamicList.Builder
+#+begin_src text
+type DynamicList.Builder = DynamicListBuilder
+#+end_src
+
+**** capnp.DynamicList.Reader
+#+begin_src text
+type DynamicList.Reader = DynamicListReader
+#+end_src
+
+** capnp text.ts
+
+Text codec matching =capnp decode= and =capnp encode=. =encodeText= returns a string, so a Text byte that is not UTF-8 becomes U+FFFD. =encodeTextBytes= keeps those bytes. =decodeText= parses one struct literal into a stream-framed message.
+
+**** capnp.formatKjFloat32
+#+begin_src text
+formatKjFloat32(v: number): string
+#+end_src
+
+**** capnp.formatKjFloat64
+#+begin_src text
+formatKjFloat64(v: number): string
+#+end_src
+
+**** capnp.encodeCEscapeData
+#+begin_src text
+encodeCEscapeData(bytes: Uint8Array): string
+#+end_src
+
+**** capnp.encodeCEscapeTextBytes
+#+begin_src text
+encodeCEscapeTextBytes(bytes: Uint8Array): string
+#+end_src
+
+**** capnp.encodeCEscapeText
+#+begin_src text
+encodeCEscapeText(text: string): string
+#+end_src
+
+**** capnp.PrintableDynamic
+#+begin_src text
+type PrintableDynamic = DynamicValueReader | DynamicStructReader | DynamicStructBuilder | DynamicListBuilder | DynamicEnum | DynamicCapabilityClient | DynamicValueBuilder | DynamicListReader
+#+end_src
+
+**** capnp.prettyPrint
+#+begin_src text
+prettyPrint(value: DynamicStructReader | DynamicStructBuilder | DynamicListReader | DynamicListBuilder): string
+#+end_src
+
+**** capnp.stringify
+#+begin_src text
+stringify(value: PrintableDynamic, type?: Type): string
+#+end_src
+
+**** capnp.TextFatalError
+#+begin_src text
+class TextFatalError
+#+end_src
+
+***** capnp.TextFatalError.new
+#+begin_src text
+new TextFatalError(location: string, description: string): TextFatalError
+#+end_src
+
+***** capnp.TextFatalError.code
+#+begin_src text
+code: string
+#+end_src
+
+***** capnp.TextFatalError.location
+#+begin_src text
+location: string
+#+end_src
+
+***** capnp.TextFatalError.description
+#+begin_src text
+description: string
+#+end_src
+
+**** capnp.TextInputError
+#+begin_src text
+interface TextInputError
+#+end_src
+
+***** capnp.TextInputError.description
+#+begin_src text
+description: string
+#+end_src
+
+***** capnp.TextInputError.location
+#+begin_src text
+location: string
+#+end_src
+
+**** capnp.TextCodec
+#+begin_src text
+class TextCodec
+#+end_src
+
+***** capnp.TextCodec.new
+#+begin_src text
+new TextCodec(opts?: { prettyPrint?: boolean; readCapabilities?: boolean; }): TextCodec
+#+end_src
+
+***** capnp.TextCodec.setPrettyPrint
+#+begin_src text
+setPrettyPrint(enabled: boolean): void
+#+end_src
+
+***** capnp.TextCodec.encode
+#+begin_src text
+encode(value: PrintableDynamic, type?: Type): string
+#+end_src
+
+***** capnp.TextCodec.encodeBytes
+#+begin_src text
+encodeBytes(value: PrintableDynamic, type?: Type): Uint8Array
+#+end_src
+
+***** capnp.TextCodec.decodeStruct
+#+begin_src text
+decodeStruct(input: string, output: DynamicStructBuilder, report?: (error: TextInputError) => void): void
+#+end_src
+
+***** capnp.TextCodec.decodeStructBytes
+#+begin_src text
+decodeStructBytes(input: string, output: DynamicStructBuilder, report?: (error: TextInputError) => void): void
+#+end_src
+
+***** capnp.TextCodec.decode
+#+begin_src text
+decode(input: string, schema: StructSchema, builder?: MessageBuilder): DynamicStructReader
+#+end_src
+
+***** capnp.TextCodec.decodeValue
+#+begin_src text
+decodeValue(input: string, type: Type, builder?: MessageBuilder): DynamicValueReader
+#+end_src
+
+**** capnp.encodeText
+#+begin_src text
+encodeText(value: DynamicStructReader | DynamicStructBuilder, opts?: { pretty?: boolean; }): string
+#+end_src
+
+**** capnp.encodeTextBytes
+#+begin_src text
+encodeTextBytes(value: DynamicStructReader | DynamicStructBuilder, opts?: { pretty?: boolean; readCapabilities?: boolean; }): Uint8Array
+#+end_src
+
+**** capnp.decodeText
+#+begin_src text
+decodeText(input: string, schema: StructSchema): Message
+#+end_src
+
+**** capnp.decodeTextBytes
+#+begin_src text
+decodeTextBytes(input: string | Uint8Array, schema: StructSchema): Message
+#+end_src
+
+**** capnp.splitTextMessages
+#+begin_src text
+splitTextMessages(input: string): string[]
+#+end_src
+
+** capnp json.ts
+
+JSON codec matching =capnp/compat/json.h=. =encodeJson= applies =$Json= annotations unless =annotations= is false. =decodeJson= rejects a document whose nesting exceeds =maxNestingDepth=, which defaults to =DEFAULT_DEPTH_LIMIT=. Unknown fields are ignored. =decodeJson= of a KitchenSink object that adds extra and nope to title Note gives the same bytes as title Note alone. =encodeJson= of that message matches =encodeJson= of title Note alone. Setting =rejectUnknownFields= throws =CapnpError= with code =JSON=.
+
+**** capnp.JSON_NAME_ANNOTATION_ID
+#+begin_src text
+JSON_NAME_ANNOTATION_ID: 18040047736818924605n
+#+end_src
+
+**** capnp.JSON_FLATTEN_ANNOTATION_ID
+#+begin_src text
+JSON_FLATTEN_ANNOTATION_ID: 9427133886837765823n
+#+end_src
+
+**** capnp.JSON_DISCRIMINATOR_ANNOTATION_ID
+#+begin_src text
+JSON_DISCRIMINATOR_ANNOTATION_ID: 14963092014631616866n
+#+end_src
+
+**** capnp.JSON_BASE64_ANNOTATION_ID
+#+begin_src text
+JSON_BASE64_ANNOTATION_ID: 15553314650553925195n
+#+end_src
+
+**** capnp.JSON_HEX_ANNOTATION_ID
+#+begin_src text
+JSON_HEX_ANNOTATION_ID: 17321374333517809589n
+#+end_src
+
+**** capnp.JsonAst
+#+begin_src text
+type JsonAst = { readonly which: "null"; } | { readonly which: "boolean"; readonly value: boolean; } | { readonly which: "number"; readonly value: number; } | { readonly which: "string"; readonly value: string; readonly bytes?: Uint8Array; } | { readonly which: "array"; readonly value: readonly JsonAst[]; } | { readonly which: "object"; readonly value: readonly { readonly name: string; readonly value: JsonAst; }[]; } | { readonly which: "call"; readonly fn: string; readonly params: readonly JsonAst[]; } | { readonly which: "raw"; readonly value: string; }
+#+end_src
+
+**** capnp.JsonCustomHandler
+#+begin_src text
+interface JsonCustomHandler
+#+end_src
+
+***** capnp.JsonCustomHandler.encode
+#+begin_src text
+encode(codec: JsonCodec, input: DynamicValueReader, type: Type): JsonAst
+#+end_src
+
+***** capnp.JsonCustomHandler.decode
+#+begin_src text
+decode: ((codec: JsonCodec, input: JsonAst, type: Type, builder: MessageBuilder) => DynamicValueReader) | undefined
+#+end_src
+
+***** capnp.JsonCustomHandler.decodeStruct
+#+begin_src text
+decodeStruct: ((codec: JsonCodec, input: JsonAst, output: DynamicStructBuilder) => void) | undefined
+#+end_src
+
+**** capnp.JsonCodecOptions
+#+begin_src text
+interface JsonCodecOptions
+#+end_src
+
+***** capnp.JsonCodecOptions.prettyPrint
+#+begin_src text
+prettyPrint: boolean | undefined
+#+end_src
+
+***** capnp.JsonCodecOptions.hasMode
+#+begin_src text
+hasMode: HasMode | undefined
+#+end_src
+
+***** capnp.JsonCodecOptions.maxNestingDepth
+#+begin_src text
+maxNestingDepth: number | undefined
+#+end_src
+
+***** capnp.JsonCodecOptions.rejectUnknownFields
+#+begin_src text
+rejectUnknownFields: boolean | undefined
+#+end_src
+
+***** capnp.JsonCodecOptions.onRecoverable
+#+begin_src text
+onRecoverable: ((error: RecoverableReadError) => void) | undefined
+#+end_src
+
+**** capnp.encodeBase64
+#+begin_src text
+encodeBase64(bytes: Uint8Array): string
+#+end_src
+
+**** capnp.decodeBase64
+#+begin_src text
+decodeBase64(input: string): Uint8Array
+#+end_src
+
+**** capnp.encodeHex
+#+begin_src text
+encodeHex(bytes: Uint8Array): string
+#+end_src
+
+**** capnp.decodeHex
+#+begin_src text
+decodeHex(input: string): Uint8Array
+#+end_src
+
+**** capnp.JsonCodec
+#+begin_src text
+class JsonCodec
+#+end_src
+
+***** capnp.JsonCodec.new
+#+begin_src text
+new JsonCodec(opts?: JsonCodecOptions): JsonCodec
+#+end_src
+
+***** capnp.JsonCodec.recoverDecode
+#+begin_src text
+recoverDecode(error: RecoverableReadError): boolean
+#+end_src
+
+***** capnp.JsonCodec.setPrettyPrint
+#+begin_src text
+setPrettyPrint(enabled: boolean): void
+#+end_src
+
+***** capnp.JsonCodec.setHasMode
+#+begin_src text
+setHasMode(mode: HasMode): void
+#+end_src
+
+***** capnp.JsonCodec.getHasMode
+#+begin_src text
+getHasMode(): HasMode
+#+end_src
+
+***** capnp.JsonCodec.setMaxNestingDepth
+#+begin_src text
+setMaxNestingDepth(depth: number): void
+#+end_src
+
+***** capnp.JsonCodec.setRejectUnknownFields
+#+begin_src text
+setRejectUnknownFields(enabled: boolean): void
+#+end_src
+
+***** capnp.JsonCodec.getRejectUnknownFields
+#+begin_src text
+getRejectUnknownFields(): boolean
+#+end_src
+
+***** capnp.JsonCodec.addTypeHandler
+#+begin_src text
+addTypeHandler(typeOrSchema: Type | StructSchema | EnumSchema | ListSchema, handler: JsonCustomHandler): void
+#+end_src
+
+***** capnp.JsonCodec.addFieldHandler
+#+begin_src text
+addFieldHandler(field: StructField, handler: JsonCustomHandler): void
+#+end_src
+
+***** capnp.JsonCodec._hasTypeHandler
+#+begin_src text
+_hasTypeHandler(type: Type): boolean
+#+end_src
+
+***** capnp.JsonCodec._loadAnnotatedStructHandler
+#+begin_src text
+_loadAnnotatedStructHandler(schema: StructSchema, discriminator: DiscriminatorSpec | null, unionDeclName: string | null, dependencies: Schema[], readAnnotations?: boolean): AnnotatedStructHandler
+#+end_src
+
+***** capnp.JsonCodec.handleByAnnotation
+#+begin_src text
+handleByAnnotation(schema: Schema, opts?: { readAnnotations?: boolean; }): void
+#+end_src
+
+***** capnp.JsonCodec.encodeRaw
+#+begin_src text
+encodeRaw(value: JsonAst): string
+#+end_src
+
+***** capnp.JsonCodec.decodeRaw
+#+begin_src text
+decodeRaw(input: string | Uint8Array): JsonAst
+#+end_src
+
+***** capnp.JsonCodec.encode
+#+begin_src text
+encode(value: PrintableDynamic, type?: Type): string
+#+end_src
+
+***** capnp.JsonCodec.encodeBytes
+#+begin_src text
+encodeBytes(value: PrintableDynamic, type?: Type): Uint8Array
+#+end_src
+
+***** capnp.JsonCodec.decodeStruct
+#+begin_src text
+decodeStruct(input: string | Uint8Array | JsonAst, output: DynamicStructBuilder): void
+#+end_src
+
+***** capnp.JsonCodec.decode
+#+begin_src text
+decode(input: string | JsonAst, schema: StructSchema, builder?: MessageBuilder): DynamicStructReader
+#+end_src
+
+***** capnp.JsonCodec.decodeValue
+#+begin_src text
+decodeValue(input: string | JsonAst, type: Type, builder?: MessageBuilder): DynamicValueReader
+#+end_src
+
+***** capnp.JsonCodec._encodeFieldAst
+#+begin_src text
+_encodeFieldAst(field: StructField, value: DynamicValueReader): JsonAst
+#+end_src
+
+***** capnp.JsonCodec._encodeValueAst
+#+begin_src text
+_encodeValueAst(input: DynamicValueReader, type: Type): JsonAst
+#+end_src
+
+***** capnp.JsonCodec._decodeFieldAst
+#+begin_src text
+_decodeFieldAst(field: StructField, value: JsonAst, output: DynamicStructBuilder): void
+#+end_src
+
+***** capnp.JsonCodec._decodeValueAst
+#+begin_src text
+_decodeValueAst(input: JsonAst, type: Type, builder: MessageBuilder): DynamicValueReader
+#+end_src
+
+**** capnp.encodeJson
+#+begin_src text
+encodeJson(value: DynamicStructReader | DynamicStructBuilder, opts?: { pretty?: boolean; hasMode?: HasMode; annotations?: JsonAnnotationMode; }): string
+#+end_src
+
+**** capnp.encodeJsonBytes
+#+begin_src text
+encodeJsonBytes(value: DynamicStructReader | DynamicStructBuilder, opts?: { pretty?: boolean; hasMode?: HasMode; annotations?: JsonAnnotationMode; }): Uint8Array
+#+end_src
+
+**** capnp.JsonAnnotationMode
+#+begin_src text
+type JsonAnnotationMode = boolean | "layoutOnly"
+#+end_src
+
+**** capnp.decodeJson
+#+begin_src text
+decodeJson(input: string | Uint8Array, schema: StructSchema, opts?: { annotations?: boolean; rejectUnknownFields?: boolean; maxNestingDepth?: number; onRecoverable?: (error: RecoverableReadError) => void; }): Message
+#+end_src
+
+**** capnp.splitJsonMessages
+#+begin_src text
+splitJsonMessages(input: string): string[]
+#+end_src
+
+* @haozeke/capnp/cli
+
+Programmatic entry for the =capnp-ts= binary. =runCli= and =main= read schema files and byte streams. An input that cannot be the requested format returns status 1. An empty-struct root passed to convert binary:json reports that the bytes are not in binary format and look like flat format. =main= returns that status. =convertStream= throws =ImplausibleInputError= for those bytes. That error is a =CapnpError= with code =ARG=. An empty stream returns status 1. The stderr line is =capnp-ts: Premature EOF=.
+
+** capnp-cli cli.ts
+
+Command implementation for =encode= and =decode=. Also for =convert= and =eval=.
+
+**** capnp-cli.WireFormat
+#+begin_src text
+type WireFormat = "text" | "binary" | "packed" | "flat" | "flat-packed" | "canonical" | "json"
+#+end_src
+
+**** capnp-cli.parseWireFormat
+#+begin_src text
+parseWireFormat(name: string): WireFormat | null
+#+end_src
+
+**** capnp-cli.formatNeedsSchema
+#+begin_src text
+formatNeedsSchema(fmt: WireFormat): boolean
+#+end_src
+
+**** capnp-cli.splitFramedMessages
+#+begin_src text
+splitFramedMessages(input: Uint8Array): Message[]
+#+end_src
+
+**** capnp-cli.ImplausibleInputError
+#+begin_src text
+class ImplausibleInputError
+#+end_src
+
+***** capnp-cli.ImplausibleInputError.new
+#+begin_src text
+new ImplausibleInputError(message: string): ImplausibleInputError
+#+end_src
+
+***** capnp-cli.ImplausibleInputError.code
+#+begin_src text
+code: string
+#+end_src
+
+**** capnp-cli.ReadFormatOptions
+#+begin_src text
+interface ReadFormatOptions
+#+end_src
+
+***** capnp-cli.ReadFormatOptions.quiet
+#+begin_src text
+quiet: boolean | undefined
+#+end_src
+
+***** capnp-cli.ReadFormatOptions.warn
+#+begin_src text
+warn: ((message: string) => void) | undefined
+#+end_src
+
+**** capnp-cli.readMessagesInFormat
+#+begin_src text
+readMessagesInFormat(input: Uint8Array, from: WireFormat, rootSchema?: StructSchema, opts?: ReadFormatOptions): Message[]
+#+end_src
+
+**** capnp-cli.WriteFormatOptions
+#+begin_src text
+interface WriteFormatOptions
+#+end_src
+
+***** capnp-cli.WriteFormatOptions.short
+#+begin_src text
+short: boolean | undefined
+#+end_src
+
+***** capnp-cli.WriteFormatOptions.segmentSize
+#+begin_src text
+segmentSize: number | undefined
+#+end_src
+
+***** capnp-cli.WriteFormatOptions.annotations
+#+begin_src text
+annotations: JsonAnnotationMode | undefined
+#+end_src
+
+**** capnp-cli.writeMessageInFormat
+#+begin_src text
+writeMessageInFormat(msg: Message, to: WireFormat, rootSchema?: StructSchema, opts?: WriteFormatOptions): Uint8Array
+#+end_src
+
+**** capnp-cli.convertStream
+#+begin_src text
+convertStream(input: Uint8Array, from: WireFormat, to: WireFormat, rootSchema?: StructSchema, opts?: WriteFormatOptions & ReadFormatOptions): Uint8Array
+#+end_src
+
+**** capnp-cli.SchemaLoadOptions
+#+begin_src text
+interface SchemaLoadOptions
+#+end_src
+
+***** capnp-cli.SchemaLoadOptions.importPaths
+#+begin_src text
+importPaths: readonly string[] | undefined
+#+end_src
+
+***** capnp-cli.SchemaLoadOptions.noStandardImport
+#+begin_src text
+noStandardImport: boolean | undefined
+#+end_src
+
+***** capnp-cli.SchemaLoadOptions.cgr
+#+begin_src text
+cgr: boolean | undefined
+#+end_src
+
+**** capnp-cli.loadSchemaFromFile
+#+begin_src text
+loadSchemaFromFile(schemaPath: string, opts?: SchemaLoadOptions): { loader: SchemaLoader; fileId: bigint | undefined; }
+#+end_src
+
+**** capnp-cli.evaluateSchemaPath
+#+begin_src text
+evaluateSchemaPath(loader: SchemaLoader, expr: string, fileId?: bigint): { value: DynamicValueReader; type: Type; }
+#+end_src
+
+**** capnp-cli.formatEvaluatedValue
+#+begin_src text
+formatEvaluatedValue(value: DynamicValueReader, type: Type, format: WireFormat, opts?: WriteFormatOptions): Uint8Array
+#+end_src
+
+**** capnp-cli.CliIo
+#+begin_src text
+interface CliIo
+#+end_src
+
+***** capnp-cli.CliIo.stdin
+#+begin_src text
+stdin: Uint8Array<ArrayBufferLike> | undefined
+#+end_src
+
+***** capnp-cli.CliIo.stdout
+#+begin_src text
+stdout: ((chunk: Uint8Array) => void) | undefined
+#+end_src
+
+***** capnp-cli.CliIo.stderr
+#+begin_src text
+stderr: ((message: string) => void) | undefined
+#+end_src
+
+**** capnp-cli.runCli
+#+begin_src text
+runCli(argv: readonly string[], io?: CliIo): Promise<number>
+#+end_src
+
+**** capnp-cli.main
+#+begin_src text
+main(argv: readonly string[]): Promise<number>
+#+end_src
+
+* @haozeke/capnpc-ts
+
+Schema compiler plugin. =main= reads a framed =CodeGeneratorRequest= from stdin or from a file path and writes one TypeScript module per requested file into the process working directory. =emitFromAst= and =emitSourceString= do the same transform on an AST already in memory. A malformed request throws =CapnpError= from the runtime reader.
+
+** capnpc-ts plugin.ts
+
+Plugin process entry. =main= returns when the files are written.
+
+**** capnpc-ts.main
+#+begin_src text
+main(argv?: string[]): Promise<void>
+#+end_src
+
+** capnpc-ts cgr-walk.ts
+
+Code-generator request walk. =walkCgr= uses the runtime reader. =summarizeViaHandWalk= is the offset walk used when only a summary is required.
+
+**** capnpc-ts.summarizeCgr
+#+begin_src text
+summarizeCgr(bytes: Uint8Array): Promise<CgrSummary>
+#+end_src
+
+**** capnpc-ts.summarizeViaHandWalk
+#+begin_src text
+summarizeViaHandWalk(bytes: Uint8Array): CgrSummary
+#+end_src
+
+**** capnpc-ts.parseFramedSegments
+#+begin_src text
+parseFramedSegments(bytes: Uint8Array): Uint8Array[]
+#+end_src
+
+**** capnpc-ts.walkCgr
+#+begin_src text
+walkCgr(bytes: Uint8Array): Promise<CgrAst>
+#+end_src
+
+**** capnpc-ts.summaryFromAst
+#+begin_src text
+summaryFromAst(ast: CgrAst): CgrSummary
+#+end_src
+
+**** capnpc-ts.formatCgrAst
+#+begin_src text
+formatCgrAst(ast: CgrAst): string
+#+end_src
+
+**** capnpc-ts.formatNode
+#+begin_src text
+formatNode(node: NodeAst): string
+#+end_src
+
+**** capnpc-ts.formatType
+#+begin_src text
+formatType(t: TypeAst): string
+#+end_src
+
+**** capnpc-ts.NO_DISCRIMINANT
+#+begin_src text
+NO_DISCRIMINANT: 65535
+#+end_src
+
+**** capnpc-ts.CgrSummary
+#+begin_src text
+type CgrSummary = { nodeCount: number; requestedFileCount: number; requestedFilenames: string[]; }
+#+end_src
+
+**** capnpc-ts.CgrAst
+#+begin_src text
+type CgrAst = { nodes: NodeAst[]; requestedFiles: RequestedFileAst[]; }
+#+end_src
+
+**** capnpc-ts.NodeAst
+#+begin_src text
+type NodeAst = { id: bigint; displayName: string; displayNamePrefixLength: number; scopeId: bigint; which: NodeWhichName; whichTag: number; nestedNodes: NestedNodeAst[]; parameters?: string[]; struct?: StructNodeAst; enumerants?: EnumerantAst[]; methods?: MethodAst[]; superclasses?: SuperclassAst[]; appliedAnnotations?: AppliedAnnotation[]; const?: { type: TypeAst; value: ValueAst; }; annotation?: { type: TypeAst; targetsMask: number; }; }
+#+end_src
+
+**** capnpc-ts.FieldAst
+#+begin_src text
+type FieldAst = { name: string; codeOrder: number; discriminant: number; slot?: { offset: number; type: TypeAst; defaultValue?: ValueAst; hadExplicitDefault?: boolean; }; group?: { typeId: bigint; }; appliedAnnotations?: AppliedAnnotation[]; }
+#+end_src
+
+**** capnpc-ts.TypeAst
+#+begin_src text
+type TypeAst = { which: Exclude<TypeWhichName, "list" | "enum" | "struct" | "interface" | "anyPointer">; } | { which: "list"; elementType: TypeAst; } | { which: "enum"; typeId: bigint; brand?: BrandAst; } | { which: "struct"; typeId: bigint; brand?: BrandAst; } | { which: "interface"; typeId: bigint; brand?: BrandAst; } | { which: "anyPointer"; constraint: AnyPointerConstraintAst; }
+#+end_src
+
+**** capnpc-ts.EnumerantAst
+#+begin_src text
+type EnumerantAst = { name: string; codeOrder: number; appliedAnnotations?: AppliedAnnotation[]; }
+#+end_src
+
+**** capnpc-ts.StructNodeAst
+#+begin_src text
+type StructNodeAst = { dataWordCount: number; pointerCount: number; isGroup: boolean; discriminantCount: number; discriminantOffset: number; fields: FieldAst[]; }
+#+end_src
+
+**** capnpc-ts.RequestedFileAst
+#+begin_src text
+type RequestedFileAst = { id: bigint; filename: string; imports?: RequestedFileImportAst[]; }
+#+end_src
+
+** capnpc-ts emit.ts
+
+TypeScript module emit. Generated list helpers cover composite structs and Text elements. Primitive-list and pointer-list element builders are left to =StructBuilder=.
+
+**** capnpc-ts.emitFromAst
+#+begin_src text
+emitFromAst(ast: CgrAst, outDir?: string): EmitResult
+#+end_src
+
+**** capnpc-ts.emitFromSummary
+#+begin_src text
+emitFromSummary(summary: CgrSummary, outDir?: string): EmitResult
+#+end_src
+
+**** capnpc-ts.emitSourceString
+#+begin_src text
+emitSourceString(ast: CgrAst): string
+#+end_src
+
+**** capnpc-ts.emitStubModule
+#+begin_src text
+emitStubModule(summary: CgrSummary, schemaPath: string): string
+#+end_src
+
+**** capnpc-ts.emitModuleSource
+#+begin_src text
+emitModuleSource(ast: CgrAst, schemaPath: string, fileId?: bigint): string
+#+end_src
+
+**** capnpc-ts.outputNameForSchema
+#+begin_src text
+outputNameForSchema(schemaPath: string): string
+#+end_src
+
+**** capnpc-ts.nodesForFile
+#+begin_src text
+nodesForFile(ast: CgrAst, fileId: bigint): NodeAst[]
+#+end_src
+
+**** capnpc-ts.shortTypeName
+#+begin_src text
+shortTypeName(displayName: string): string
+#+end_src
+
+**** capnpc-ts.EmitResult
+#+begin_src text
+type EmitResult = { written: string[]; stdoutFallback?: string; }
+#+end_src
+
+* @haozeke/capnp-rpc
+
+RPC vat. A =Client= holds one reference. =dup= adds a reference. =release= drops it. Dropping the last reference releases the export. =RpcPromise= is thenable. =release= on the promise sends =Finish= when nothing else still wants the call. =RpcConnection= owns the transport loop. Call =pump= or =pumpOnce= to turn received frames into progress. =MemoryTransportPair= copies each frame at =send=, so the caller may reuse its buffer after =send= returns.
+
+=RpcError= carries a =type= field. The values are below.
+
+- =failed=
+- =overloaded=
+- =disconnected=
+- =unimplemented=
+
+A broken capability rejects calls with the error it was given. The default stream window is 64 KiB. The transport send-buffer size is used when the transport reports one. =AdaptiveStreamWindow= is used only when passed as =streamWindow=. Its ceiling is =MAX_ADAPTIVE_STREAM_WINDOW= (4 MiB).
+
+** capnp-rpc transport.ts
+
+Frame transport. =send= on =MemoryTransportPair= copies the frame. =receive= returns the next frame. It returns null when none is waiting.
+
+**** capnp-rpc.MemoryTransportPair
+#+begin_src text
+class MemoryTransportPair
+#+end_src
+
+***** capnp-rpc.MemoryTransportPair.new
+#+begin_src text
+new MemoryTransportPair(): MemoryTransportPair
+#+end_src
+
+***** capnp-rpc.MemoryTransportPair.a
+#+begin_src text
+a: Transport
+#+end_src
+
+***** capnp-rpc.MemoryTransportPair.b
+#+begin_src text
+b: Transport
+#+end_src
+
+**** capnp-rpc.Transport
+#+begin_src text
+interface Transport
+#+end_src
+
+***** capnp-rpc.Transport.send
+#+begin_src text
+send(frame: Uint8Array, fds?: readonly number[]): void
+#+end_src
+
+***** capnp-rpc.Transport.receive
+#+begin_src text
+receive(): Uint8Array | null
+#+end_src
+
+***** capnp-rpc.Transport.receivedFds
+#+begin_src text
+receivedFds: (() => readonly number[]) | undefined
+#+end_src
+
+***** capnp-rpc.Transport.ownsReceivedFds
+#+begin_src text
+ownsReceivedFds: (() => boolean) | undefined
+#+end_src
+
+***** capnp-rpc.Transport.pending
+#+begin_src text
+pending: number
+#+end_src
+
+***** capnp-rpc.Transport.close
+#+begin_src text
+close(): void
+#+end_src
+
+***** capnp-rpc.Transport.closed
+#+begin_src text
+closed: boolean
+#+end_src
+
+***** capnp-rpc.Transport.getSendBufferSize
+#+begin_src text
+getSendBufferSize: (() => number | undefined) | undefined
+#+end_src
+
+***** capnp-rpc.Transport.closeFd
+#+begin_src text
+closeFd: ((fd: number) => void) | undefined
+#+end_src
+
+***** capnp-rpc.Transport.setPaused
+#+begin_src text
+setPaused: ((paused: boolean) => void) | undefined
+#+end_src
+
+** capnp-rpc socket.ts
+
+Stream framing for a byte transport. =frameLength= reads the expected size of one stream frame.
+
+**** capnp-rpc.frameLength
+#+begin_src text
+frameLength(buf: Uint8Array, traversalLimitWords?: number): number
+#+end_src
+
+**** capnp-rpc.StreamTransport
+#+begin_src text
+class StreamTransport
+#+end_src
+
+***** capnp-rpc.StreamTransport.new
+#+begin_src text
+new StreamTransport(write: (bytes: Uint8Array) => void, sendBufferSize?: (() => number | undefined) | undefined): StreamTransport
+#+end_src
+
+***** capnp-rpc.StreamTransport.getSendBufferSize
+#+begin_src text
+getSendBufferSize(): number | undefined
+#+end_src
+
+***** capnp-rpc.StreamTransport.setPaused
+#+begin_src text
+setPaused(paused: boolean): void
+#+end_src
+
+***** capnp-rpc.StreamTransport.feed
+#+begin_src text
+feed(chunk: Uint8Array): void
+#+end_src
+
+***** capnp-rpc.StreamTransport.send
+#+begin_src text
+send(frame: Uint8Array): void
+#+end_src
+
+***** capnp-rpc.StreamTransport.receive
+#+begin_src text
+receive(): Uint8Array | null
+#+end_src
+
+***** capnp-rpc.StreamTransport.pending
+#+begin_src text
+pending: number
+#+end_src
+
+***** capnp-rpc.StreamTransport.close
+#+begin_src text
+close(): void
+#+end_src
+
+***** capnp-rpc.StreamTransport.closed
+#+begin_src text
+closed: boolean
+#+end_src
+
+** capnp-rpc membrane.ts
+
+Membranes. =membrane= wraps calls that cross the policy. =reverseMembrane= unwraps them. =RevocablePolicy= rejects later calls after =revoke=.
+
+**** capnp-rpc.copyIntoMembrane
+#+begin_src text
+copyIntoMembrane(from: Payload, policy: MembranePolicy): Payload
+#+end_src
+
+**** capnp-rpc.copyOutOfMembrane
+#+begin_src text
+copyOutOfMembrane(from: Payload, policy: MembranePolicy): Payload
+#+end_src
+
+**** capnp-rpc.MembranePolicy
+#+begin_src text
+class MembranePolicy
+#+end_src
+
+***** capnp-rpc.MembranePolicy.new
+#+begin_src text
+new MembranePolicy(): MembranePolicy
+#+end_src
+
+***** capnp-rpc.MembranePolicy.wrappers
+#+begin_src text
+wrappers: Map<ClientHook, MembraneHook>
+#+end_src
+
+***** capnp-rpc.MembranePolicy.reverseWrappers
+#+begin_src text
+reverseWrappers: Map<ClientHook, MembraneHook>
+#+end_src
+
+***** capnp-rpc.MembranePolicy.revokedError
+#+begin_src text
+revokedError: RpcError | undefined
+#+end_src
+
+***** capnp-rpc.MembranePolicy.watchRevocation
+#+begin_src text
+watchRevocation(onRevoke: (err: RpcError) => void): () => void
+#+end_src
+
+***** capnp-rpc.MembranePolicy.revocationWatcherCount
+#+begin_src text
+revocationWatcherCount(): number
+#+end_src
+
+***** capnp-rpc.MembranePolicy.inboundCall
+#+begin_src text
+inboundCall(interfaceId: bigint, methodId: number, target: Client): Client | undefined
+#+end_src
+
+***** capnp-rpc.MembranePolicy.outboundCall
+#+begin_src text
+outboundCall(interfaceId: bigint, methodId: number, target: Client): Client | undefined
+#+end_src
+
+***** capnp-rpc.MembranePolicy.onRevoked
+#+begin_src text
+onRevoked(): Promise<unknown> | undefined
+#+end_src
+
+***** capnp-rpc.MembranePolicy.allowFdPassthrough
+#+begin_src text
+allowFdPassthrough(): boolean
+#+end_src
+
+***** capnp-rpc.MembranePolicy.shouldResolveBeforeRedirecting
+#+begin_src text
+shouldResolveBeforeRedirecting(): boolean
+#+end_src
+
+***** capnp-rpc.MembranePolicy.importExternal
+#+begin_src text
+importExternal(external: Client): Client
+#+end_src
+
+***** capnp-rpc.MembranePolicy.exportInternal
+#+begin_src text
+exportInternal(internal: Client): Client
+#+end_src
+
+***** capnp-rpc.MembranePolicy.rootPolicy
+#+begin_src text
+rootPolicy(): MembranePolicy
+#+end_src
+
+***** capnp-rpc.MembranePolicy.importInternal
+#+begin_src text
+importInternal(internal: Client, _exportPolicy: MembranePolicy, _importPolicy: MembranePolicy): Client
+#+end_src
+
+***** capnp-rpc.MembranePolicy.exportExternal
+#+begin_src text
+exportExternal(external: Client, _importPolicy: MembranePolicy, _exportPolicy: MembranePolicy): Client
+#+end_src
+
+**** capnp-rpc.membrane
+#+begin_src text
+membrane(inner: Client, policy: MembranePolicy): Client
+#+end_src
+
+**** capnp-rpc.RevocablePolicy
+#+begin_src text
+class RevocablePolicy
+#+end_src
+
+***** capnp-rpc.RevocablePolicy.new
+#+begin_src text
+new RevocablePolicy(): RevocablePolicy
+#+end_src
+
+***** capnp-rpc.RevocablePolicy.wrappers
+#+begin_src text
+wrappers: Map<ClientHook, MembraneHook>
+#+end_src
+
+***** capnp-rpc.RevocablePolicy.reverseWrappers
+#+begin_src text
+reverseWrappers: Map<ClientHook, MembraneHook>
+#+end_src
+
+***** capnp-rpc.RevocablePolicy.revokedError
+#+begin_src text
+revokedError: RpcError | undefined
+#+end_src
+
+***** capnp-rpc.RevocablePolicy.watchRevocation
+#+begin_src text
+watchRevocation(onRevoke: (err: RpcError) => void): () => void
+#+end_src
+
+***** capnp-rpc.RevocablePolicy.revocationWatcherCount
+#+begin_src text
+revocationWatcherCount(): number
+#+end_src
+
+***** capnp-rpc.RevocablePolicy.allowFdPassthrough
+#+begin_src text
+allowFdPassthrough(): boolean
+#+end_src
+
+***** capnp-rpc.RevocablePolicy.shouldResolveBeforeRedirecting
+#+begin_src text
+shouldResolveBeforeRedirecting(): boolean
+#+end_src
+
+***** capnp-rpc.RevocablePolicy.importExternal
+#+begin_src text
+importExternal(external: Client): Client
+#+end_src
+
+***** capnp-rpc.RevocablePolicy.exportInternal
+#+begin_src text
+exportInternal(internal: Client): Client
+#+end_src
+
+***** capnp-rpc.RevocablePolicy.rootPolicy
+#+begin_src text
+rootPolicy(): MembranePolicy
+#+end_src
+
+***** capnp-rpc.RevocablePolicy.importInternal
+#+begin_src text
+importInternal(internal: Client, _exportPolicy: MembranePolicy, _importPolicy: MembranePolicy): Client
+#+end_src
+
+***** capnp-rpc.RevocablePolicy.exportExternal
+#+begin_src text
+exportExternal(external: Client, _importPolicy: MembranePolicy, _exportPolicy: MembranePolicy): Client
+#+end_src
+
+***** capnp-rpc.RevocablePolicy.revoke
+#+begin_src text
+revoke(reason?: Error | string): void
+#+end_src
+
+***** capnp-rpc.RevocablePolicy.inboundCall
+#+begin_src text
+inboundCall(): undefined
+#+end_src
+
+***** capnp-rpc.RevocablePolicy.outboundCall
+#+begin_src text
+outboundCall(): undefined
+#+end_src
+
+***** capnp-rpc.RevocablePolicy.onRevoked
+#+begin_src text
+onRevoked(): Promise<never>
+#+end_src
+
+**** capnp-rpc.reverseMembrane
+#+begin_src text
+reverseMembrane(outer: Client, policy: MembranePolicy): Client
+#+end_src
+
+** capnp-rpc persistent.ts
+
+Level 2 =Persistent.save=. There is no SturdyRef registry in this package. =ObsoleteSave= and =ObsoleteDelete= are answered unimplemented by the connection.
+
+**** capnp-rpc.PERSISTENT_INTERFACE_ID
+#+begin_src text
+PERSISTENT_INTERFACE_ID: 14468694717054801553n
+#+end_src
+
+**** capnp-rpc.PERSISTENT_SAVE_METHOD
+#+begin_src text
+PERSISTENT_SAVE_METHOD: 0
+#+end_src
+
+**** capnp-rpc.savePersistent
+#+begin_src text
+savePersistent(cap: Client, fillSealFor?: (params: StructBuilder, caps: CallBuilder) => void): RpcPromise
+#+end_src
+
+**** capnp-rpc.servePersistent
+#+begin_src text
+servePersistent(inner: RpcServer, save: (params: Ptr, results: StructBuilder, ctx: CallContext) => void | Promise<void>): RpcServer
+#+end_src
+
+** capnp-rpc flow.ts
+
+Stream flow control. =DEFAULT_STREAM_WINDOW= is 65536 bytes.
+
+**** capnp-rpc.AdaptiveWindowOptions
+#+begin_src text
+interface AdaptiveWindowOptions
+#+end_src
+
+***** capnp-rpc.AdaptiveWindowOptions.initialWindow
+#+begin_src text
+initialWindow: number | undefined
+#+end_src
+
+***** capnp-rpc.AdaptiveWindowOptions.minWindow
+#+begin_src text
+minWindow: number | undefined
+#+end_src
+
+***** capnp-rpc.AdaptiveWindowOptions.maxWindow
+#+begin_src text
+maxWindow: number | undefined
+#+end_src
+
+***** capnp-rpc.AdaptiveWindowOptions.minRttFloorMs
+#+begin_src text
+minRttFloorMs: number | undefined
+#+end_src
+
+***** capnp-rpc.AdaptiveWindowOptions.now
+#+begin_src text
+now: (() => number) | undefined
+#+end_src
+
+**** capnp-rpc.AdaptiveStreamWindow
+#+begin_src text
+class AdaptiveStreamWindow
+#+end_src
+
+***** capnp-rpc.AdaptiveStreamWindow.new
+#+begin_src text
+new AdaptiveStreamWindow(options?: AdaptiveWindowOptions): AdaptiveStreamWindow
+#+end_src
+
+***** capnp-rpc.AdaptiveStreamWindow.now
+#+begin_src text
+now(): number
+#+end_src
+
+***** capnp-rpc.AdaptiveStreamWindow.getWindow
+#+begin_src text
+getWindow(): number
+#+end_src
+
+***** capnp-rpc.AdaptiveStreamWindow.onAck
+#+begin_src text
+onAck(bytes: number, rttMs: number, saturated: boolean): void
+#+end_src
+
+**** capnp-rpc.DEFAULT_STREAM_WINDOW
+#+begin_src text
+DEFAULT_STREAM_WINDOW: 65536
+#+end_src
+
+**** capnp-rpc.MAX_ADAPTIVE_STREAM_WINDOW
+#+begin_src text
+MAX_ADAPTIVE_STREAM_WINDOW: number
+#+end_src
+
+**** capnp-rpc.WindowFlowController
+#+begin_src text
+class WindowFlowController
+#+end_src
+
+***** capnp-rpc.WindowFlowController.new
+#+begin_src text
+new WindowFlowController(window?: (() => number) | WindowGetter): WindowFlowController
+#+end_src
+
+***** capnp-rpc.WindowFlowController.peakInFlight
+#+begin_src text
+peakInFlight: number
+#+end_src
+
+***** capnp-rpc.WindowFlowController.waits
+#+begin_src text
+waits: number
+#+end_src
+
+***** capnp-rpc.WindowFlowController.currentWindow
+#+begin_src text
+currentWindow: number
+#+end_src
+
+***** capnp-rpc.WindowFlowController.inFlight
+#+begin_src text
+inFlight: number
+#+end_src
+
+***** capnp-rpc.WindowFlowController.failed
+#+begin_src text
+failed: boolean
+#+end_src
+
+***** capnp-rpc.WindowFlowController.failureError
+#+begin_src text
+failureError: RpcError | undefined
+#+end_src
+
+***** capnp-rpc.WindowFlowController.send
+#+begin_src text
+send(size: number, ack: Ack): Promise<void>
+#+end_src
+
+***** capnp-rpc.WindowFlowController.waitAllAcked
+#+begin_src text
+waitAllAcked(): Promise<void>
+#+end_src
+
+**** capnp-rpc.WindowGetter
+#+begin_src text
+interface WindowGetter
+#+end_src
+
+***** capnp-rpc.WindowGetter.getWindow
+#+begin_src text
+getWindow(): number
+#+end_src
+
+***** capnp-rpc.WindowGetter.onAck
+#+begin_src text
+onAck: ((bytes: number, rttMs: number, saturated: boolean) => void) | undefined
+#+end_src
+
+** capnp-rpc restorer.ts
+
+Export table and named restore. =ExportMap= tracks capabilities this side has sent.
+
+**** capnp-rpc.ExportMap
+#+begin_src text
+class ExportMap
+#+end_src
+
+***** capnp-rpc.ExportMap.new
+#+begin_src text
+new ExportMap(main?: Client): ExportMap
+#+end_src
+
+***** capnp-rpc.ExportMap.exportCap
+#+begin_src text
+exportCap(name: string, cap: Client): void
+#+end_src
+
+***** capnp-rpc.ExportMap.restore
+#+begin_src text
+restore(objectId: Ptr): Client
+#+end_src
+
+**** capnp-rpc.Restorer
+#+begin_src text
+type Restorer = (objectId: Ptr) => Client
+#+end_src
+
+** capnp-rpc stream.ts
+
+Streaming call helper used by =Client.callStreaming=.
+
+**** capnp-rpc.RpcStream
+#+begin_src text
+class RpcStream
+#+end_src
+
+***** capnp-rpc.RpcStream.new
+#+begin_src text
+new RpcStream(client: Client): RpcStream
+#+end_src
+
+***** capnp-rpc.RpcStream.send
+#+begin_src text
+send(interfaceId: bigint, methodId: number, fill?: (params: StructBuilder, caps: CallBuilder) => void, paramsDwords?: number, paramsPwords?: number): Promise<void>
+#+end_src
+
+***** capnp-rpc.RpcStream.finish
+#+begin_src text
+finish(): Promise<void>
+#+end_src
+
+** capnp-rpc capability.ts
+
+Capability handles. =Client.call= builds a parameter struct of one data word and one pointer word unless the caller passes sizes. =LocalClient= runs =RpcServer.dispatch= in-process.
+
+**** capnp-rpc.BrokenClient
+#+begin_src text
+class BrokenClient
+#+end_src
+
+***** capnp-rpc.BrokenClient.new
+#+begin_src text
+new BrokenClient(error: RpcError, isNull?: boolean): BrokenClient
+#+end_src
+
+***** capnp-rpc.BrokenClient.addRef
+#+begin_src text
+addRef(): BrokenClient
+#+end_src
+
+***** capnp-rpc.BrokenClient.release
+#+begin_src text
+release(): void
+#+end_src
+
+***** capnp-rpc.BrokenClient.brand
+#+begin_src text
+brand: typeof BrokenClient
+#+end_src
+
+***** capnp-rpc.BrokenClient.error
+#+begin_src text
+error: RpcError
+#+end_src
+
+***** capnp-rpc.BrokenClient.isNull
+#+begin_src text
+isNull: boolean
+#+end_src
+
+***** capnp-rpc.BrokenClient.brokenError
+#+begin_src text
+brokenError: RpcError
+#+end_src
+
+***** capnp-rpc.BrokenClient.call
+#+begin_src text
+call(_i: bigint, _m: number, params: Payload): CallState
+#+end_src
+
+***** capnp-rpc.BrokenClient.getResolved
+#+begin_src text
+getResolved(): undefined
+#+end_src
+
+***** capnp-rpc.BrokenClient.whenMoreResolved
+#+begin_src text
+whenMoreResolved(): Promise<ClientHook> | undefined
+#+end_src
+
+**** capnp-rpc.CallBuilder
+#+begin_src text
+class CallBuilder
+#+end_src
+
+***** capnp-rpc.CallBuilder.new
+#+begin_src text
+new CallBuilder(dwords?: number, pwords?: number, results?: boolean): CallBuilder
+#+end_src
+
+***** capnp-rpc.CallBuilder.message
+#+begin_src text
+message: MessageBuilder
+#+end_src
+
+***** capnp-rpc.CallBuilder.root
+#+begin_src text
+root: StructBuilder
+#+end_src
+
+***** capnp-rpc.CallBuilder.caps
+#+begin_src text
+caps: ClientHook[]
+#+end_src
+
+***** capnp-rpc.CallBuilder.addCap
+#+begin_src text
+addCap(hook: ClientHook): Orphan
+#+end_src
+
+***** capnp-rpc.CallBuilder.setCap
+#+begin_src text
+setCap(struct: StructBuilder, ptrIndex: number, hook: ClientHook): void
+#+end_src
+
+***** capnp-rpc.CallBuilder.toPayload
+#+begin_src text
+toPayload(): Payload
+#+end_src
+
+**** capnp-rpc.CallContext
+#+begin_src text
+interface CallContext
+#+end_src
+
+***** capnp-rpc.CallContext.signal
+#+begin_src text
+signal: AbortSignal
+#+end_src
+
+***** capnp-rpc.CallContext.allowCancellation
+#+begin_src text
+allowCancellation(): void
+#+end_src
+
+***** capnp-rpc.CallContext.params
+#+begin_src text
+params: Payload
+#+end_src
+
+***** capnp-rpc.CallContext.getCap
+#+begin_src text
+getCap(ptr: Ptr): ClientHook
+#+end_src
+
+***** capnp-rpc.CallContext.initResults
+#+begin_src text
+initResults(dwords: number, pwords: number): StructBuilder
+#+end_src
+
+***** capnp-rpc.CallContext.setResultCap
+#+begin_src text
+setResultCap(struct: StructBuilder, ptrIndex: number, hook: ClientHook): void
+#+end_src
+
+***** capnp-rpc.CallContext.tailCall
+#+begin_src text
+tailCall(target: Client, interfaceId: bigint, methodId: number, fill?: (params: StructBuilder, caps: CallBuilder) => void, paramsDwords?: number, paramsPwords?: number): Promise<void>
+#+end_src
+
+**** capnp-rpc.CallState
+#+begin_src text
+class CallState
+#+end_src
+
+***** capnp-rpc.CallState.new
+#+begin_src text
+new CallState(): CallState
+#+end_src
+
+***** capnp-rpc.CallState.result
+#+begin_src text
+result: Settle<Payload>
+#+end_src
+
+***** capnp-rpc.CallState.pipeline
+#+begin_src text
+pipeline: PipelineHook
+#+end_src
+
+***** capnp-rpc.CallState.released
+#+begin_src text
+released: boolean
+#+end_src
+
+***** capnp-rpc.CallState.onRelease
+#+begin_src text
+onRelease: (() => void) | undefined
+#+end_src
+
+***** capnp-rpc.CallState.onError
+#+begin_src text
+onError: ((error: unknown) => void) | undefined
+#+end_src
+
+***** capnp-rpc.CallState.wireSize
+#+begin_src text
+wireSize: number
+#+end_src
+
+***** capnp-rpc.CallState.release
+#+begin_src text
+release(): void
+#+end_src
+
+**** capnp-rpc.Client
+#+begin_src text
+class Client
+#+end_src
+
+***** capnp-rpc.Client.new
+#+begin_src text
+new Client(hook: ClientHook): Client
+#+end_src
+
+***** capnp-rpc.Client.broken
+#+begin_src text
+static broken(error: unknown): Client
+#+end_src
+
+***** capnp-rpc.Client.local
+#+begin_src text
+static local(server: RpcServer): Client
+#+end_src
+
+***** capnp-rpc.Client.fromPromise
+#+begin_src text
+static fromPromise(eventual: Promise<Client>): Client
+#+end_src
+
+***** capnp-rpc.Client.hook
+#+begin_src text
+hook: ClientHook
+#+end_src
+
+***** capnp-rpc.Client.call
+#+begin_src text
+call(interfaceId: bigint, methodId: number, fill?: (params: StructBuilder, caps: CallBuilder) => void, paramsDwords?: number, paramsPwords?: number, opts?: CallOptions): RpcPromise
+#+end_src
+
+***** capnp-rpc.Client.callStreaming
+#+begin_src text
+callStreaming(interfaceId: bigint, methodId: number, fill?: (params: StructBuilder, caps: CallBuilder) => void, paramsDwords?: number, paramsPwords?: number): Promise<void>
+#+end_src
+
+***** capnp-rpc.Client.flush
+#+begin_src text
+flush(): Promise<void>
+#+end_src
+
+***** capnp-rpc.Client.dup
+#+begin_src text
+dup(): Client
+#+end_src
+
+***** capnp-rpc.Client.release
+#+begin_src text
+release(): void
+#+end_src
+
+***** capnp-rpc.Client.[Symbol.dispose]
+#+begin_src text
+[Symbol.dispose](): void
+#+end_src
+
+***** capnp-rpc.Client.getFd
+#+begin_src text
+getFd(): number | undefined
+#+end_src
+
+***** capnp-rpc.Client.resolved
+#+begin_src text
+resolved(): ClientHook
+#+end_src
+
+***** capnp-rpc.Client.whenResolved
+#+begin_src text
+whenResolved(): Promise<void>
+#+end_src
+
+***** capnp-rpc.Client.isBroken
+#+begin_src text
+isBroken: boolean
+#+end_src
+
+**** capnp-rpc.ClientHook
+#+begin_src text
+interface ClientHook
+#+end_src
+
+***** capnp-rpc.ClientHook.call
+#+begin_src text
+call(interfaceId: bigint, methodId: number, params: Payload, opts?: CallOptions): CallState
+#+end_src
+
+***** capnp-rpc.ClientHook.getResolved
+#+begin_src text
+getResolved(): ClientHook | undefined
+#+end_src
+
+***** capnp-rpc.ClientHook.whenMoreResolved
+#+begin_src text
+whenMoreResolved(): Promise<ClientHook> | undefined
+#+end_src
+
+***** capnp-rpc.ClientHook.addRef
+#+begin_src text
+addRef(): ClientHook
+#+end_src
+
+***** capnp-rpc.ClientHook.release
+#+begin_src text
+release(): void
+#+end_src
+
+***** capnp-rpc.ClientHook.callStreaming
+#+begin_src text
+callStreaming: ((interfaceId: bigint, methodId: number, params: Payload) => Promise<void>) | undefined
+#+end_src
+
+***** capnp-rpc.ClientHook.flush
+#+begin_src text
+flush: (() => Promise<void>) | undefined
+#+end_src
+
+***** capnp-rpc.ClientHook.brand
+#+begin_src text
+brand: unknown
+#+end_src
+
+***** capnp-rpc.ClientHook.brokenError
+#+begin_src text
+brokenError: RpcError | undefined
+#+end_src
+
+***** capnp-rpc.ClientHook.getFd
+#+begin_src text
+getFd: (() => number | undefined) | undefined
+#+end_src
+
+**** capnp-rpc.DispatchResult
+#+begin_src text
+interface DispatchResult
+#+end_src
+
+***** capnp-rpc.DispatchResult.promise
+#+begin_src text
+promise: Promise<void> | undefined
+#+end_src
+
+***** capnp-rpc.DispatchResult.streaming
+#+begin_src text
+streaming: boolean | undefined
+#+end_src
+
+***** capnp-rpc.DispatchResult.allowCancellation
+#+begin_src text
+allowCancellation: boolean | undefined
+#+end_src
+
+**** capnp-rpc.LocalClient
+#+begin_src text
+class LocalClient
+#+end_src
+
+***** capnp-rpc.LocalClient.new
+#+begin_src text
+new LocalClient(server: RpcServer): LocalClient
+#+end_src
+
+***** capnp-rpc.LocalClient.addRef
+#+begin_src text
+addRef(): LocalClient
+#+end_src
+
+***** capnp-rpc.LocalClient.release
+#+begin_src text
+release(): void
+#+end_src
+
+***** capnp-rpc.LocalClient.brand
+#+begin_src text
+brand: typeof LocalClient
+#+end_src
+
+***** capnp-rpc.LocalClient.server
+#+begin_src text
+server: RpcServer
+#+end_src
+
+***** capnp-rpc.LocalClient.brokenError
+#+begin_src text
+brokenError: RpcError | undefined
+#+end_src
+
+***** capnp-rpc.LocalClient.getResolved
+#+begin_src text
+getResolved(): undefined
+#+end_src
+
+***** capnp-rpc.LocalClient.whenMoreResolved
+#+begin_src text
+whenMoreResolved(): undefined
+#+end_src
+
+***** capnp-rpc.LocalClient.getFd
+#+begin_src text
+getFd(): number | undefined
+#+end_src
+
+***** capnp-rpc.LocalClient.call
+#+begin_src text
+call(interfaceId: bigint, methodId: number, params: Payload, opts?: CallOptions): CallState
+#+end_src
+
+**** capnp-rpc.newBrokenCap
+#+begin_src text
+newBrokenCap(error: unknown): ClientHook
+#+end_src
+
+**** capnp-rpc.Payload
+#+begin_src text
+class Payload
+#+end_src
+
+***** capnp-rpc.Payload.new
+#+begin_src text
+new Payload(content: Ptr, caps?: ClientHook[]): Payload
+#+end_src
+
+***** capnp-rpc.Payload.content
+#+begin_src text
+content: Ptr
+#+end_src
+
+***** capnp-rpc.Payload.caps
+#+begin_src text
+caps: ClientHook[]
+#+end_src
+
+***** capnp-rpc.Payload.contentIsNull
+#+begin_src text
+contentIsNull: boolean
+#+end_src
+
+***** capnp-rpc.Payload.getCap
+#+begin_src text
+getCap(ptr: Ptr): ClientHook
+#+end_src
+
+***** capnp-rpc.Payload.getPipelinedCap
+#+begin_src text
+getPipelinedCap(ops: readonly number[]): ClientHook
+#+end_src
+
+***** capnp-rpc.Payload.release
+#+begin_src text
+release(): void
+#+end_src
+
+***** capnp-rpc.Payload.pipelinedCapAt
+#+begin_src text
+pipelinedCapAt(ops: readonly number[]): ClientHook
+#+end_src
+
+**** capnp-rpc.PipelineHook
+#+begin_src text
+interface PipelineHook
+#+end_src
+
+***** capnp-rpc.PipelineHook.getPipelinedCap
+#+begin_src text
+getPipelinedCap(ops: readonly number[]): ClientHook
+#+end_src
+
+**** capnp-rpc.QueuedClient
+#+begin_src text
+class QueuedClient
+#+end_src
+
+***** capnp-rpc.QueuedClient.new
+#+begin_src text
+new QueuedClient(eventual: Settle<ClientHook>, onPendingDispose?: (() => void) | undefined): QueuedClient
+#+end_src
+
+***** capnp-rpc.QueuedClient.addRef
+#+begin_src text
+addRef(): QueuedClient
+#+end_src
+
+***** capnp-rpc.QueuedClient.release
+#+begin_src text
+release(): void
+#+end_src
+
+***** capnp-rpc.QueuedClient.brand
+#+begin_src text
+brand: typeof QueuedClient
+#+end_src
+
+***** capnp-rpc.QueuedClient.brokenError
+#+begin_src text
+brokenError: RpcError | undefined
+#+end_src
+
+***** capnp-rpc.QueuedClient.getResolved
+#+begin_src text
+getResolved(): ClientHook | undefined
+#+end_src
+
+***** capnp-rpc.QueuedClient.whenMoreResolved
+#+begin_src text
+whenMoreResolved(): Promise<ClientHook>
+#+end_src
+
+***** capnp-rpc.QueuedClient.call
+#+begin_src text
+call(interfaceId: bigint, methodId: number, params: Payload, opts?: CallOptions): CallState
+#+end_src
+
+***** capnp-rpc.QueuedClient.callStreaming
+#+begin_src text
+callStreaming(interfaceId: bigint, methodId: number, params: Payload): Promise<void>
+#+end_src
+
+***** capnp-rpc.QueuedClient.flush
+#+begin_src text
+flush(): Promise<void>
+#+end_src
+
+**** capnp-rpc.RpcError
+#+begin_src text
+class RpcError
+#+end_src
+
+***** capnp-rpc.RpcError.new
+#+begin_src text
+new RpcError(message: string, type?: ExceptionType, remoteTrace?: string | undefined, wireType?: number | undefined): RpcError
+#+end_src
+
+***** capnp-rpc.RpcError.type
+#+begin_src text
+type: "failed" | "overloaded" | "disconnected" | "unimplemented"
+#+end_src
+
+***** capnp-rpc.RpcError.remoteTrace
+#+begin_src text
+remoteTrace: string | undefined
+#+end_src
+
+***** capnp-rpc.RpcError.wireType
+#+begin_src text
+wireType: number | undefined
+#+end_src
+
+**** capnp-rpc.RpcPromise
+#+begin_src text
+class RpcPromise
+#+end_src
+
+***** capnp-rpc.RpcPromise.new
+#+begin_src text
+new RpcPromise(call: CallState): RpcPromise
+#+end_src
+
+***** capnp-rpc.RpcPromise.call
+#+begin_src text
+call: CallState
+#+end_src
+
+***** capnp-rpc.RpcPromise.result
+#+begin_src text
+result: Settle<Payload>
+#+end_src
+
+***** capnp-rpc.RpcPromise.then
+#+begin_src text
+then: <R1 = Payload, R2 = never>(onFulfilled?: ((value: Payload) => R1 | PromiseLike<R1>) | null, onRejected?: ((reason: unknown) => R2 | PromiseLike<R2>) | null): Promise<R1 | R2>
+#+end_src
+
+***** capnp-rpc.RpcPromise.pipeline
+#+begin_src text
+pipeline(...ops: number[]): Client
+#+end_src
+
+***** capnp-rpc.RpcPromise.release
+#+begin_src text
+release(): void
+#+end_src
+
+***** capnp-rpc.RpcPromise.[Symbol.dispose]
+#+begin_src text
+[Symbol.dispose](): void
+#+end_src
+
+**** capnp-rpc.RpcServer
+#+begin_src text
+interface RpcServer
+#+end_src
+
+***** capnp-rpc.RpcServer.dispatch
+#+begin_src text
+dispatch(interfaceId: bigint, methodId: number, params: Ptr, results: StructBuilder, ctx: CallContext): void | Promise<void> | DispatchResult
+#+end_src
+
+***** capnp-rpc.RpcServer.isStreaming
+#+begin_src text
+isStreaming: ((interfaceId: bigint, methodId: number) => boolean) | undefined
+#+end_src
+
+***** capnp-rpc.RpcServer.dispose
+#+begin_src text
+dispose: (() => void) | undefined
+#+end_src
+
+***** capnp-rpc.RpcServer.getFd
+#+begin_src text
+getFd: (() => number | undefined) | undefined
+#+end_src
+
+**** capnp-rpc.Settle
+#+begin_src text
+class Settle
+#+end_src
+
+***** capnp-rpc.Settle.new
+#+begin_src text
+new Settle(): Settle<T>
+#+end_src
+
+***** capnp-rpc.Settle.state
+#+begin_src text
+state: "pending" | "ok" | "err"
+#+end_src
+
+***** capnp-rpc.Settle.value
+#+begin_src text
+value: T
+#+end_src
+
+***** capnp-rpc.Settle.error
+#+begin_src text
+error: RpcError
+#+end_src
+
+***** capnp-rpc.Settle.resolve
+#+begin_src text
+resolve(value: T): void
+#+end_src
+
+***** capnp-rpc.Settle.reject
+#+begin_src text
+reject(error: unknown): void
+#+end_src
+
+***** capnp-rpc.Settle.onSettled
+#+begin_src text
+onSettled(fn: (s: Settle<T>) => void): void
+#+end_src
+
+***** capnp-rpc.Settle.promise
+#+begin_src text
+promise: Promise<T>
+#+end_src
+
+** capnp-rpc vat.ts
+
+Connections and the level 3 vat. A connection constructed without a =Vat= is two-party. That connection answers =Provide= as unimplemented. It answers =Accept= as unimplemented. =Join= is unimplemented with or without a =Vat=. =bootstrap= returns the peer bootstrap immediately. The answer arrives after =pump=.
+
+**** capnp-rpc.Introduction
+#+begin_src text
+interface Introduction
+#+end_src
+
+***** capnp-rpc.Introduction.vineId
+#+begin_src text
+vineId: number
+#+end_src
+
+***** capnp-rpc.Introduction.host
+#+begin_src text
+host: string
+#+end_src
+
+***** capnp-rpc.Introduction.port
+#+begin_src text
+port: number
+#+end_src
+
+**** capnp-rpc.RpcConnection
+#+begin_src text
+class RpcConnection
+#+end_src
+
+***** capnp-rpc.RpcConnection.new
+#+begin_src text
+new RpcConnection(transport: Transport, bootstrap?: RpcServer | Client, vat?: Vat, options?: { streamWindow?: number | (() => number) | WindowGetter; flowLimit?: number; traceEncoder?: (error: RpcError) => string; restorer?: Restorer; }): RpcConnection
+#+end_src
+
+***** capnp-rpc.RpcConnection.streamWindow
+#+begin_src text
+streamWindow: number
+#+end_src
+
+***** capnp-rpc.RpcConnection.createFlowController
+#+begin_src text
+createFlowController(): WindowFlowController
+#+end_src
+
+***** capnp-rpc.RpcConnection.disconnected
+#+begin_src text
+disconnected: RpcError | undefined
+#+end_src
+
+***** capnp-rpc.RpcConnection.pumpOnce
+#+begin_src text
+pumpOnce(): boolean
+#+end_src
+
+***** capnp-rpc.RpcConnection.pump
+#+begin_src text
+pump(): number
+#+end_src
+
+***** capnp-rpc.RpcConnection.pumpTurns
+#+begin_src text
+pumpTurns(): void
+#+end_src
+
+***** capnp-rpc.RpcConnection.exportCap
+#+begin_src text
+exportCap(server: RpcServer): number
+#+end_src
+
+***** capnp-rpc.RpcConnection.liveExports
+#+begin_src text
+liveExports(): number[]
+#+end_src
+
+***** capnp-rpc.RpcConnection.liveImports
+#+begin_src text
+liveImports(): number[]
+#+end_src
+
+***** capnp-rpc.RpcConnection.importDropped
+#+begin_src text
+importDropped(importId: number, client: ClientHook): void
+#+end_src
+
+***** capnp-rpc.RpcConnection.promiseDropped
+#+begin_src text
+promiseDropped(importId: number, client: ClientHook): void
+#+end_src
+
+***** capnp-rpc.RpcConnection.closeFd
+#+begin_src text
+closeFd(fd: number): void
+#+end_src
+
+***** capnp-rpc.RpcConnection.sendBootstrap
+#+begin_src text
+sendBootstrap(): number
+#+end_src
+
+***** capnp-rpc.RpcConnection.bootstrap
+#+begin_src text
+bootstrap(): Client
+#+end_src
+
+***** capnp-rpc.RpcConnection.restore
+#+begin_src text
+restore(name?: string): Client
+#+end_src
+
+***** capnp-rpc.RpcConnection.sendCallTo
+#+begin_src text
+sendCallTo(write: TargetWriter, interfaceId: bigint, methodId: number, params: Payload, opts?: CallOptions): CallState
+#+end_src
+
+***** capnp-rpc.RpcConnection.sendCall
+#+begin_src text
+sendCall(importedCapId: number, interfaceId: bigint, methodId: number, fillParams?: (params: StructBuilder) => void, paramsDwords?: number, paramsPwords?: number): number
+#+end_src
+
+***** capnp-rpc.RpcConnection.isAnswered
+#+begin_src text
+isAnswered(questionId: number): boolean
+#+end_src
+
+***** capnp-rpc.RpcConnection.isFailed
+#+begin_src text
+isFailed(questionId: number): boolean
+#+end_src
+
+***** capnp-rpc.RpcConnection.answerError
+#+begin_src text
+answerError(questionId: number): RpcError | undefined
+#+end_src
+
+***** capnp-rpc.RpcConnection.answerContent
+#+begin_src text
+answerContent(questionId: number): Ptr | undefined
+#+end_src
+
+***** capnp-rpc.RpcConnection.answerCapId
+#+begin_src text
+answerCapId(questionId: number, pointerIndex?: number): number
+#+end_src
+
+***** capnp-rpc.RpcConnection.sendProvide
+#+begin_src text
+sendProvide(importedCapId: number, recipient: Introduction, nonce: bigint): number
+#+end_src
+
+***** capnp-rpc.RpcConnection.sendAccept
+#+begin_src text
+sendAccept(nonce: bigint, embargo?: boolean): number
+#+end_src
+
+***** capnp-rpc.RpcConnection.sendJoin
+#+begin_src text
+sendJoin(importedCapId: number, joinId: number, partCount: number, partNum: number): number
+#+end_src
+
+***** capnp-rpc.RpcConnection.sendDisembargoProvide
+#+begin_src text
+sendDisembargoProvide(provideQuestionId: number): void
+#+end_src
+
+***** capnp-rpc.RpcConnection.sendFinish
+#+begin_src text
+sendFinish(questionId: number): void
+#+end_src
+
+***** capnp-rpc.RpcConnection.sendRelease
+#+begin_src text
+sendRelease(importId: number, count?: number): void
+#+end_src
+
+***** capnp-rpc.RpcConnection.pendingIntroductions
+#+begin_src text
+pendingIntroductions(): Map<bigint, Introduction>
+#+end_src
+
+***** capnp-rpc.RpcConnection.introductionDone
+#+begin_src text
+introductionDone(nonce: bigint): boolean
+#+end_src
+
+***** capnp-rpc.RpcConnection.embargoedAccepts
+#+begin_src text
+embargoedAccepts(): number[]
+#+end_src
+
+***** capnp-rpc.RpcConnection.pendingProvisions
+#+begin_src text
+pendingProvisions(): bigint[]
+#+end_src
+
+***** capnp-rpc.RpcConnection.setTraceEncoder
+#+begin_src text
+setTraceEncoder(encode: ((error: RpcError) => string) | undefined): void
+#+end_src
+
+***** capnp-rpc.RpcConnection.setFlowLimit
+#+begin_src text
+setFlowLimit(words: number): void
+#+end_src
+
+***** capnp-rpc.RpcConnection.startEmbargo
+#+begin_src text
+startEmbargo(target: RpcClientHook): Settle<void>
+#+end_src
+
+***** capnp-rpc.RpcConnection.writeThirdPartyCapTable
+#+begin_src text
+writeThirdPartyCapTable(payload: StructBuilder, where: Introduction, nonce: bigint): void
+#+end_src
+
+***** capnp-rpc.RpcConnection.abort
+#+begin_src text
+abort(error: RpcError): void
+#+end_src
+
+***** capnp-rpc.RpcConnection.disconnect
+#+begin_src text
+disconnect(error: RpcError): void
+#+end_src
+
+**** capnp-rpc.Vat
+#+begin_src text
+class Vat
+#+end_src
+
+***** capnp-rpc.Vat.new
+#+begin_src text
+new Vat(): Vat
+#+end_src
+
+***** capnp-rpc.Vat.provisions
+#+begin_src text
+provisions: Map<bigint, Provision>
+#+end_src

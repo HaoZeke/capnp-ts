@@ -1,0 +1,93 @@
+#+title: Contributing
+#+options: toc:2 num:nil
+
+* Layout
+
+| Path | Role |
+| packages/runtime | Wire runtime and codecs for =@haozeke/capnp=. Also the CLI and the golden tests |
+| packages/codegen | =@haozeke/capnpc-ts= plugin |
+| packages/rpc | =@haozeke/capnp-rpc= vat |
+| schema | Sample schemas shared with the golden scripts |
+| examples/guide | Runnable samples for the guides |
+| examples/pi-admit-harness | AddressBook reader used as a small application |
+| interop | Cap'n Proto C++ 1.4.0 peer and the scripts that call it |
+| scripts | Fixture regen and release checks. Also the Cap'n Proto 1.4.0 installer |
+| docs/orgmode | Manual sources. The site exports them to =docs/source/*.rst= |
+| docs/newsfragments | Towncrier fragments |
+
+=packages/runtime/src/generated/addressbook.ts= is a hand-written layout shim.
+New code uses modules from =capnpc-ts=.
+The plugin output is produced when a test or a user runs =capnp compile=.
+It is not a file the repository commits as the library.
+
+* Tests
+
+#+begin_src console
+$ bun install
+$ bun run build
+$ bun run typecheck
+$ bun run test
+#+end_src
+
+=bun run test= is the local suite: build, then =bun test --timeout 10000= on the three packages.
+The CI workflow =.github/workflows/ci.yml= also runs =bun test --timeout 10000= with no path filter, so =packages/runtime/test/guide.test.ts= runs there.
+That workflow installs Cap'n Proto 1.4.0. The CI workflow builds a pycapnp 2.2.4 virtualenv. It sets =CAPNP_REQUIRE_PYCAPNP=1=.
+
+Golden bytes stay aligned with the compiler:
+
+#+begin_src console
+$ bash scripts/gen-sample-fixtures.sh --check
+$ bash scripts/gen-rpc-frames.sh --check
+#+end_src
+
+=--check= regenerates into a scratch directory and compares.
+=bash scripts/gen-sample-fixtures.sh= without =--check= rewrites =packages/runtime/test/golden/=.
+Both need =capnp= 1.4.0 on =PATH=.
+
+The C++ RPC peer is built and run with the Pixi tasks =build-peer= and =rpc-interop=, which call =interop/build-peer.sh= and =interop/run_rpc_interop.sh=.
+
+=prek run -a= is the lint job in =.github/workflows/ci_prek.yml=.
+It runs the hooks in =prek.toml=, including typecheck via =bun run build= when TypeScript or JSON changes.
+
+* Documentation site
+
+#+begin_src console
+$ pixi run -e docs docs
+#+end_src
+
+That exports org to RST with =docs/export.el= and runs =sphinx-build=.
+The docs task runs =bun scripts/api-reference.ts --check= before the HTML build.
+=pixi run -e docs docs-clean= removes =docs/build= and the exported RST.
+The HTML sources that are committed are =docs/source/conf.py= and the static files.
+RST next to them is generated.
+
+After a public export changes, regenerate the API page and run its check:
+
+#+begin_src console
+$ bun scripts/api-reference.ts --write
+$ bun scripts/api-reference.ts --check
+#+end_src
+
+* Release
+
+Versions are semantic.
+=towncrier.toml= and =cog.toml= define the changelog and the tag.
+Fragments live in =docs/newsfragments/= and use the types in =docs/newsfragments/README.md=.
+A docs-only change still gets a =dev= fragment.
+=towncrier build= folds fragments into =CHANGELOG.md= under the towncrier marker.
+
+=cog bump --auto= on =main= runs =scripts/bump-version.sh=. The version bump builds the changelog. It tags =v<version>=.
+=scripts/check-release-version.sh= checks that the version sites agree.
+A =v*= tag runs =.github/workflows/release.yml=.
+That workflow checks the commit is on =main=. The release workflow builds the tree and typechecks it. It runs the suite against Cap'n Proto C++ 1.4.0. It packs the npm tarballs. It publishes the GitHub release.
+npm publish runs when =NPM_TOKEN= is set.
+
+=CONVENTIONS.md= records this release process.
+Current package version is 0.1.1.
+
+* Changes
+
+Branch from current =main=.
+Wire changes keep the golden tests passing.
+Commit subjects use the prefixes in =CONTRIBUTING.md=.
+Security reports go to the address in =SECURITY.md=.

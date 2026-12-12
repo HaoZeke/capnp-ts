@@ -41,6 +41,11 @@ html_theme_options = {
     "globaltoc_expand_depth": 1,
     "nav_links": [
         {
+            "title": "Getting started",
+            "url": "getting-started",
+            "summary": "Install and a first message",
+        },
+        {
             "title": "Architecture",
             "url": "architecture",
             "summary": "Runtime and capnpc-ts",

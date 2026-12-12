@@ -16,9 +16,22 @@ produced by upstream =capnp= rather than by each other.
 .. toctree::
    :maxdepth: 2
 
+   getting-started
+   usage
+   reference
+   parity
+   contributing
    architecture
    rpc
 #+end_export
+
+The longer guides:
+
+- [[file:getting-started.org][Getting started]]
+- [[file:usage.org][Usage]]
+- [[file:reference.org][API reference]]
+- [[file:parity.org][Cap'n Proto 1.4.0 parity]]
+- [[file:contributing.org][Contributing]]
 
 * Install
 

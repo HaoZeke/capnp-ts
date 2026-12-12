@@ -8,5 +8,10 @@
 
 ## Key Pages
 
+- [Getting started](https://capnp-ts.rgoswami.me/getting-started.html): Install and schema compilation. Includes a message round trip
+- [Usage](https://capnp-ts.rgoswami.me/usage.html): Builders and lists. Also codecs and RPC
+- [API reference](https://capnp-ts.rgoswami.me/reference.html): Public exports
+- [Parity](https://capnp-ts.rgoswami.me/parity.html): Cap'n Proto 1.4.0 coverage
+- [Contributing](https://capnp-ts.rgoswami.me/contributing.html): Layout and tests. Also the release process
 - [Architecture](https://capnp-ts.rgoswami.me/architecture.html): Runtime design, wire codecs, and `capnpc-ts` code generator
 - [RPC](https://capnp-ts.rgoswami.me/rpc.html): Two-party and three-party RPC vat, membranes, and pipelining

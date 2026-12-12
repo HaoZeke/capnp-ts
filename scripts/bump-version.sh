@@ -67,6 +67,7 @@ version_files = [
     "packages/codegen/package.json",
     "packages/rpc/package.json",
     "examples/pi-admit-harness/package.json",
+    "examples/guide/package.json",
 ]
 dep_files = [
     "packages/codegen/package.json",
@@ -112,7 +113,7 @@ lock = read_text(lock_file)
 if lock.count(workspace_dep) < 1:
     fail(f"{lock_file} has no workspace:* dependency on @haozeke/capnp")
 lock = replace_exact(
-    lock, f'"version": "{old}"', f'"version": "{new}"', 4, f"{lock_file} version"
+    lock, f'"version": "{old}"', f'"version": "{new}"', 5, f"{lock_file} version"
 )
 lock = replace_exact(
     lock,
@@ -128,6 +129,9 @@ planned[lock_file] = lock
 example = "examples/pi-admit-harness/package.json"
 if planned[example].count(workspace_dep) < 1:
     fail(f"{example} lost workspace:*")
+guide_example = "examples/guide/package.json"
+if planned[guide_example].count(workspace_dep) < 1:
+    fail(f"{guide_example} lost workspace:*")
 
 def replace_line(text, pattern, repl, label):
     updated, count = pattern.subn(repl, text)

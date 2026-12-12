@@ -24,6 +24,7 @@
 (setq org-export-with-toc nil)
 (setq org-export-with-author nil)
 (setq org-export-with-timestamps nil)
+(setq org-export-with-sub-superscripts nil)
 (setq org-rst-headline-underline ?-)
 
 (setq org-publish-project-alist
@@ -33,7 +34,7 @@
          :publishing-directory "./docs/source/"
          :publishing-function org-rst-publish-to-rst
          :recursive t
-         :headline-levels 4
+         :headline-levels 6
          :with-toc nil
          :section-numbers nil
          :with-author nil)))

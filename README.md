@@ -8,7 +8,7 @@ Pure TypeScript [Cap'n Proto](https://capnproto.org) wire runtime and
 zero-copy segment views, defensive traversal limits, and CLI golden parity
 where claimed.
 
-**Status:** early (`0.1.0`). Runtime ships a message reader, stream
+**Status:** `0.1.1`. Runtime ships a message reader, stream
 framing, multi-segment builder, packed codec, canonical form, orphans,
 deep-copy, and list upgrade/downgrade views. Packed and canonical match
 Cap'n C++ 1.4.0 AddressBook goldens **byte-for-byte** (see
@@ -32,7 +32,12 @@ Not a soft fork of the unmaintained `jdiaz5513/capnp-ts`, not a libcapnp /
 node-capnp FFI wrapper, and not Cap'n Web.
 
 Architecture notes: [docs/orgmode/architecture.org](docs/orgmode/architecture.org).
-Contributing: [CONTRIBUTING.md](CONTRIBUTING.md). Security: [SECURITY.md](SECURITY.md).
+Guides: [Getting started](docs/orgmode/getting-started.org),
+[Usage](docs/orgmode/usage.org),
+[API reference](docs/orgmode/reference.org),
+[Cap'n Proto 1.4.0 parity](docs/orgmode/parity.org),
+[Contributing](docs/orgmode/contributing.org).
+Security: [SECURITY.md](SECURITY.md).
 
 ## Features (current)
 
@@ -77,8 +82,8 @@ Contributing: [CONTRIBUTING.md](CONTRIBUTING.md). Security: [SECURITY.md](SECURI
   `flat-packed`, `canonical`, `text`, and `json`, plus `eval` for schema
   constants and field defaults
 - Traversal word budget (8 Mi words) and nesting depth limit (64), matching
-  Cap'n C++ reader defaults (`DEFAULT_TRAVERSAL_WORDS` / `DEFAULT_DEPTH_LIMIT`;
-  far hops and `getP` / `listGetP` accumulate depth)
+  Cap'n C++ reader defaults (`DEFAULT_TRAVERSAL_WORDS` / `DEFAULT_DEPTH_LIMIT`).
+  A far hop stays at the current level. The struct reached after the far pointer costs one level.
 - CLI goldens under `packages/runtime/test/golden/`: AddressBook encode /
   packed / canonical plus calculator Expression samples
   (`calculator_add_2_3.bin`, `calculator_mul_add.bin`, `calculator_value_5.bin`)
@@ -87,7 +92,7 @@ Contributing: [CONTRIBUTING.md](CONTRIBUTING.md). Security: [SECURITY.md](SECURI
   `which`, Text/Data setters, shape-aware struct, group, and `List(Struct)`
   initializers, List(Text) via `listGetText`, u64probe-safe `getU64`/`bigint`)
 
-Current limits: generated primitive/pointer-list element builders.
+Generated modules cover structs and groups. They cover unions and enums. They cover constants and interfaces. They cover `List(Struct)` init and `List(Text)` readers. Primitive-list and pointer-list element builders stay on `StructBuilder`.
 
 `@haozeke/capnp-rpc` is the vat: levels 1 and 3, the level 2 `Persistent`
 interface as capnp-C++ has it, with promises, pipelining, Resolve and
@@ -108,7 +113,7 @@ present. Do not treat this table as a green checklist for unbuilt work.
 | Stream framing | yes | yes | yes | yes | **yes** (`fromFlat` / `viewFlat` / `serializeToFlat` / `frameSegments`) |
 | Packed codec | yes | yes | yes | yes | **yes** (C++ 1.4.0 `0xff` fewer-than-two-zeros heuristic; AddressBook golden) |
 | Zero-copy reads from caller buffer | yes | yes | yes | yes | **yes** (`Message.viewFlat`) |
-| Traversal and depth limits | no | yes | yes | yes | **yes** (8 Mi words + depth 64; far/`getP`/`listGetP` accumulate; see SECURITY.md) |
+| Traversal and depth limits | no | yes | yes | yes | **yes** (8 Mi words and depth 64. A far hop stays at the current level. The struct reached after the far pointer costs one level.) |
 | Schema-evolution reads (defaults past end, list up/downgrade) | partial | yes | yes | yes | **yes** (Void upgrade + Bool refuse per encoding.html; prim/pointer upgrade; composite downgrade; cross-width primitive demotion matrix) |
 | Builder / deep copy / orphans | limited | yes | yes | partial | **yes** (multi-seg arena + far/double-far; orphan disown/adopt/dispose; deepCopyPtr) |
 | Canonical form | no | yes | yes | yes | **yes** (AddressBook golden byte-identical to CLI) |
@@ -265,9 +270,10 @@ bytes as `x`. An all-zero buffer is a raw word buffer: segment 0 has no
 words, so the packed-frame error does not apply. That error stays when a
 frame's first segment has a word and a packed zero run runs past the end
 of the frame. A packed message with a partial trailing tag yields the first
-message. Pass `{ compactFramed: true }` to compact a stream-framed message
-into one segment first, which is what `capnp convert binary:packed` does.
-That option changes the unpacked bytes of a multi-segment frame.
+message. Pass `{ compactFramed: true }` to copy reachable objects into one segment
+and then pack that frame. A one-segment frame with a 16000-byte Data field
+stays 16024 bytes and 1 segment. Cap'n Proto 1.4.0 `capnp convert binary:packed`
+uses a 1024-word first segment, so that blob spills. The tool writes 16040 bytes and 2 segments.
 
 Dynamic reflection, text format, JSON codec, and `capnp-ts` CLI:
 

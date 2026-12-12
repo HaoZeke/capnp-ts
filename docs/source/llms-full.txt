@@ -4,10 +4,15 @@
 
 - Documentation: https://capnp-ts.rgoswami.me/
 - Source: https://github.com/HaoZeke/capnp-ts
-- Runtime: Bun / Node / browser-compatible TypeScript monorepo (`@haozeke/capnp`, `@haozeke/capnpc-ts`, `@haozeke/capnp-rpc`)
+- Runtime: Node >= 18 and Bun. Packages: `@haozeke/capnp` and `@haozeke/capnpc-ts`. Also `@haozeke/capnp-rpc`
 
 ## Documentation Pages
 
+- Getting started: https://capnp-ts.rgoswami.me/getting-started.html
+- Usage: https://capnp-ts.rgoswami.me/usage.html
+- API reference: https://capnp-ts.rgoswami.me/reference.html
+- Parity: https://capnp-ts.rgoswami.me/parity.html
+- Contributing: https://capnp-ts.rgoswami.me/contributing.html
 - Architecture: https://capnp-ts.rgoswami.me/architecture.html
 - RPC: https://capnp-ts.rgoswami.me/rpc.html
 

@@ -2,6 +2,10 @@
 
 Thanks for interest in **capnp-ts**. Short path for local development; product
 context lives in the root README and `docs/orgmode/architecture.org`.
+The manual pages are `docs/orgmode/getting-started.org` and
+`docs/orgmode/usage.org`. They also include `docs/orgmode/reference.org`
+and `docs/orgmode/parity.org`. `docs/orgmode/contributing.org` is the
+contributor page.
 
 ## Prerequisites
 
@@ -41,6 +45,33 @@ With pixi (CLI goldens):
 pixi install
 pixi run fixtures
 pixi run test
+```
+
+## Layout
+
+`packages/runtime` is `@haozeke/capnp`. `packages/codegen` is
+`@haozeke/capnpc-ts`. `packages/rpc` is `@haozeke/capnp-rpc`. Schemas live in
+`schema/`. Runnable guide samples live in `examples/guide/`. The C++ peer
+lives in `interop/`. Fixture and release scripts live in `scripts/`.
+
+`packages/runtime/src/generated/addressbook.ts` is a hand-written layout shim.
+Plugin output is generated when you run `capnp compile`. It is not committed
+as the library. Golden frames under `packages/runtime/test/golden/` are
+committed and checked with `scripts/gen-sample-fixtures.sh --check` and
+`scripts/gen-rpc-frames.sh --check`.
+
+## Documentation site
+
+```console
+pixi run -e docs docs
+```
+
+That exports `docs/orgmode/*.org` and builds the HTML. After a public export
+changes, regenerate `docs/orgmode/reference.org`:
+
+```console
+bun scripts/api-reference.ts --write
+bun scripts/api-reference.ts --check
 ```
 
 ## Wire changes need golden tests
