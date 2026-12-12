@@ -153,6 +153,56 @@ export function clearTrailingListBits(
   dest[start + Math.floor((count * stepBits) / 8)]! &= (1 << leftover) - 1;
 }
 
+/**
+ * True when a field of `size` units of `unitBits` at `offset` lies entirely
+ * in a data section of `dataBits` bits. `unitBits` is 1 for a bit offset and
+ * 8 for a byte offset. A field that starts in the section and continues past
+ * its end is outside the section.
+ */
+export function structDataFieldInRange(
+  dataBits: number,
+  offset: number,
+  size: number,
+  unitBits: number,
+): boolean {
+  if (!Number.isInteger(dataBits) || dataBits < 0) return false;
+  if (!Number.isInteger(offset) || !Number.isInteger(size) || !Number.isInteger(unitBits)) {
+    return false;
+  }
+  if (offset < 0 || size < 1 || unitBits < 1) return false;
+  const start = offset * unitBits;
+  const width = size * unitBits;
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(width)) return false;
+  if (width > dataBits) return false;
+  return start <= dataBits - width;
+}
+
+/**
+ * Absolute byte of a scalar that lies in the data section and in the live
+ * segment. `origin` is the absolute byte where the data section starts.
+ * `segEnd` is the exclusive end of the live segment. Returns -1 when the
+ * field is outside the data section. A store whose exclusive end is past the
+ * live segment throws BOUNDS.
+ *
+ * Bit offsets use Math.floor(offset / 8). A 32-bit shift of an offset at or
+ * above 2^32 wraps into a low byte of the segment.
+ */
+export function structDataPlace(
+  dataBits: number,
+  offset: number,
+  size: number,
+  unitBits: number,
+  origin: number,
+  segEnd: number,
+): number {
+  const abs =
+    unitBits === 1 ? origin + Math.floor(offset / 8) : origin + (offset * unitBits) / 8;
+  const absEnd = abs + (unitBits === 1 ? 1 : (size * unitBits) / 8);
+  if (!(absEnd <= segEnd)) throw new CapnpError("BOUNDS");
+  if (!structDataFieldInRange(dataBits, offset, size, unitBits)) return -1;
+  return abs;
+}
+
 /** Word count of `nbytes` payload bytes, without a uint32 shift wrap. */
 export function bytesToWords(nbytes: number): number {
   if (nbytes <= 0) return 0;
