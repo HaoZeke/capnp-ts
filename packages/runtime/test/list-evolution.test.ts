@@ -8,6 +8,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
+import * as api from "../src/index.ts";
 import {
   CapnpError,
   ElemSize,
@@ -333,4 +334,13 @@ describe("list downgrade views (composite -> prim/Text field @0)", () => {
     expect(listGetText(list, 0)).toBe("hello");
     expect(listGetText(list, 1)).toBe("hello");
   });
+});
+
+test("there is no listGetF32", () => {
+  expect("listGetF32" in api).toBe(false);
+  const words = [wpMakeStruct(0, 0, 1), wpMakeList(0, ElemSize.FourBytes, 1), 0n];
+  const list = msgFromWords(words).root().getP(0);
+  expect("listGetF64" in list).toBe(true);
+  expect("listGetU32" in list).toBe(true);
+  expect("listGetF32" in list).toBe(false);
 });

@@ -270,6 +270,42 @@ describe("packed codec", () => {
     expect([...unpack(pack(leading))]).toEqual([...leading]);
   });
 
+  test.skipIf(!capnp140 && !inCi)(
+    "a 0xff tag keeps words with fewer than two zero bytes in the verbatim run",
+    () => {
+      // One segment of four words. The first word has no zero bytes, so the
+      // tag is 0xff. The next word also has none, and the one after it has a
+      // single zero byte: both stay in that run. The last word has two zero
+      // bytes, so the run stops.
+      const body = new Uint8Array(32);
+      body.fill(0x11, 0, 8);
+      body.fill(0x22, 8, 16);
+      body.fill(0x33, 16, 23);
+      body[23] = 0;
+      body.fill(0x44, 24, 30);
+      body[30] = 0;
+      body[31] = 0;
+      const frame = new Uint8Array(8 + body.length);
+      storeU32(frame, 0, 0);
+      storeU32(frame, 4, 4);
+      frame.set(body, 8);
+
+      const packed = pack(frame);
+      expect([...packed]).toEqual([...writePackedMessage(frame)]);
+      const tagAt = packed.indexOf(0xff);
+      expect(tagAt).toBeGreaterThanOrEqual(0);
+      // Tag, the eight bytes of that word, then the extra-word count.
+      expect(packed[tagAt + 9]).toBe(2);
+      const follow = packed.subarray(tagAt + 10, tagAt + 26);
+      let zeros = 0;
+      for (const byte of follow.subarray(0, 8)) if (byte === 0) zeros++;
+      expect(zeros).toBe(0);
+      zeros = 0;
+      for (const byte of follow.subarray(8, 16)) if (byte === 0) zeros++;
+      expect(zeros).toBe(1);
+    },
+  );
+
   test("unpack rejects packed amplification bomb with PACKED", () => {
     // Each 0x00 0xff expands to 256 zero words (tag word + 255 more).
     // With a tight maxWords, a short packed stream must not allocate huge.

@@ -639,3 +639,155 @@ describe("List(Text) emit helper unit", () => {
     );
   });
 });
+
+describe("primitive and pointer list element builders", () => {
+  test("primitive and pointer lists do not emit element builders", async () => {
+    const { emitModuleSource } = await import("../src/emit.ts");
+    const synthetic = {
+      nodes: [
+        {
+          id: 2n,
+          displayName: "synth.capnp:Item",
+          displayNamePrefixLength: 0,
+          scopeId: 0n,
+          which: "struct" as const,
+          whichTag: 1,
+          nestedNodes: [],
+          struct: {
+            dataWordCount: 1,
+            pointerCount: 0,
+            isGroup: false,
+            discriminantCount: 0,
+            discriminantOffset: 0,
+            fields: [],
+          },
+        },
+        {
+          id: 3n,
+          displayName: "synth.capnp:Bar",
+          displayNamePrefixLength: 0,
+          scopeId: 0n,
+          which: "interface" as const,
+          whichTag: 3,
+          nestedNodes: [],
+          methods: [],
+        },
+        {
+          id: 1n,
+          displayName: "synth.capnp:Root",
+          displayNamePrefixLength: 0,
+          scopeId: 0n,
+          which: "struct" as const,
+          whichTag: 1,
+          nestedNodes: [],
+          struct: {
+            dataWordCount: 0,
+            pointerCount: 5,
+            isGroup: false,
+            discriminantCount: 0,
+            discriminantOffset: 0,
+            fields: [
+              {
+                name: "prim",
+                codeOrder: 0,
+                discriminant: 0xffff,
+                slot: {
+                  offset: 0,
+                  type: {
+                    which: "list" as const,
+                    elementType: { which: "uint32" as const },
+                  },
+                },
+              },
+              {
+                name: "ptrs",
+                codeOrder: 1,
+                discriminant: 0xffff,
+                slot: {
+                  offset: 1,
+                  type: {
+                    which: "list" as const,
+                    elementType: {
+                      which: "list" as const,
+                      elementType: { which: "uint16" as const },
+                    },
+                  },
+                },
+              },
+              {
+                name: "texts",
+                codeOrder: 2,
+                discriminant: 0xffff,
+                slot: {
+                  offset: 2,
+                  type: {
+                    which: "list" as const,
+                    elementType: { which: "text" as const },
+                  },
+                },
+              },
+              {
+                name: "items",
+                codeOrder: 3,
+                discriminant: 0xffff,
+                slot: {
+                  offset: 3,
+                  type: {
+                    which: "list" as const,
+                    elementType: { which: "struct" as const, typeId: 2n },
+                  },
+                },
+              },
+              {
+                name: "caps",
+                codeOrder: 4,
+                discriminant: 0xffff,
+                slot: {
+                  offset: 4,
+                  type: {
+                    which: "list" as const,
+                    elementType: { which: "interface" as const, typeId: 3n },
+                  },
+                },
+              },
+            ],
+          },
+        },
+      ],
+      requestedFiles: [{ id: 0n, filename: "synth.capnp" }],
+    };
+    const src = emitModuleSource(synthetic as never, "synth.capnp", 0n);
+    const fns = [...src.matchAll(/^export function (Root_\w+)/gm)]
+      .map((match) => match[1]!)
+      .sort();
+    expect(fns).toEqual([
+      "Root_getCaps",
+      "Root_getCapsAt",
+      "Root_getCapsLen",
+      "Root_getItems",
+      "Root_getItemsAt",
+      "Root_getItemsLen",
+      "Root_getPrim",
+      "Root_getPtrs",
+      "Root_getPtrsAt",
+      "Root_getPtrsLen",
+      "Root_getTexts",
+      "Root_getTextsAt",
+      "Root_getTextsLen",
+      "Root_initItems",
+      "Root_setCaps",
+      "Root_setItems",
+      "Root_setPrim",
+      "Root_setPtrs",
+      "Root_setTexts",
+    ]);
+    expect(src).toContain("Root_getPtrsAt");
+    expect(src).toContain("listGetPointerElement(index)");
+    expect(src).not.toContain("Root_initPrim");
+    expect(src).not.toContain("Root_setPrimAt");
+    expect(src).not.toContain("Root_initPtrs");
+    expect(src).not.toContain("Root_setPtrsAt");
+    expect(src).not.toContain("Root_initCaps");
+    expect(src).not.toContain("Root_setCapsAt");
+  });
+});

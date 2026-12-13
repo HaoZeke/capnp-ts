@@ -445,6 +445,72 @@ test("pack matches per-chunk PackedOutputStream writes", () => {
   expect(probe["verb-one"]!.length).toBe(23);
 });
 
+const PACKED_READER_PROBE = `
+#include <capnp/serialize-packed.h>
+#include <kj/exception.h>
+#include <kj/io.h>
+#include <unistd.h>
+#include <cstdint>
+#include <exception>
+#include <iostream>
+#include <vector>
+
+int main() {
+  std::vector<uint8_t> buf;
+  uint8_t tmp[4096];
+  for (;;) {
+    ssize_t n = ::read(0, tmp, sizeof(tmp));
+    if (n == 0) break;
+    if (n < 0) return 1;
+    buf.insert(buf.end(), tmp, tmp + n);
+  }
+  kj::ArrayInputStream input(kj::arrayPtr(buf.data(), buf.size()));
+  try {
+    {
+      capnp::PackedMessageReader reader(input);
+      (void)reader.getSegment(0);
+    }
+    std::cout << "ok\\n";
+  } catch (const kj::Exception& ex) {
+    std::cout << "throw " << ex.getDescription().cStr() << "\\n";
+  } catch (const std::exception& ex) {
+    std::cout << "throw " << ex.what() << "\\n";
+  }
+  return 0;
+}
+`;
+
+function packedReaderProbe(): (packed: Uint8Array) => string {
+  const { include, libDir } = capnp140Libs();
+  const dir = mkdtempSync(join(tmpdir(), "capnp-pread-"));
+  const src = join(dir, "probe.c++");
+  const bin = join(dir, "probe");
+  writeFileSync(src, PACKED_READER_PROBE);
+  const compiled = spawnSync(
+    "g++",
+    [
+      "-std=c++17",
+      "-O2",
+      "-o",
+      bin,
+      src,
+      `-I${include}`,
+      `-L${libDir}`,
+      `-Wl,-rpath,${libDir}`,
+      "-lcapnp",
+      "-lkj",
+      "-pthread",
+    ],
+    { encoding: "utf8" },
+  );
+  if (compiled.status !== 0) throw new Error(compiled.stderr);
+  return (packed) => {
+    const ran = spawnSync(bin, [], { input: packed, encoding: "utf8" });
+    if (ran.status !== 0) throw new Error(ran.stderr);
+    return ran.stdout.trim();
+  };
+}
+
 test("unpack of 512 segments follows the segment body", () => {
   const empty = unpack(pack(frameSegments(segments(512, 0))));
   expect(empty.length).toBe(2056);
@@ -458,4 +524,14 @@ test("unpack of 512 segments follows the segment body", () => {
     expect((err as CapnpError).code).toBe("FRAMING");
     expect((err as CapnpError).message).toContain("too many segments");
   }
+});
+
+test("C++ 1.4.0 PackedMessageReader throws on both 512-segment frames", () => {
+  const read = packedReaderProbe();
+  const zero = read(pack(frameSegments(segments(512, 0))));
+  const one = read(pack(frameSegments(segments(512, 1))));
+  expect(zero.startsWith("throw ")).toBe(true);
+  expect(one.startsWith("throw ")).toBe(true);
+  expect(zero).toContain("too many segments");
+  expect(one).toContain("too many segments");
 });

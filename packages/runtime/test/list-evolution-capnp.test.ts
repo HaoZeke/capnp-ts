@@ -10,7 +10,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CapnpError } from "../src/kinds.ts";
-import { Message } from "../src/message.ts";
+import { DynamicList, ListSchema, Message, Type } from "../src/index.ts";
 
 function hasCapnp(): boolean {
   return spawnSync("capnp", ["--version"], { encoding: "utf8" }).status === 0;
@@ -29,6 +29,11 @@ const FILE_IDS: Record<string, string> = {
   void: "0x81b2c3d4e5f60718",
   s8: "0x81b2c3d4e5f60719",
   sp: "0x81b2c3d4e5f6071a",
+  i8s: "0x81b2c3d4e5f6071b",
+  i16s: "0x81b2c3d4e5f6071c",
+  i32s: "0x81b2c3d4e5f6071d",
+  i64s: "0x81b2c3d4e5f6071e",
+  f32s: "0x81b2c3d4e5f6071f",
 };
 
 function schema(name: string, body: string): string {
@@ -48,6 +53,11 @@ const schemas: Record<string, string> = {
   void: schema("void", "struct Root { nums @0 :List(Void); }"),
   s8: schema("s8", "struct S { v @0 :UInt8; }\nstruct Root { nums @0 :List(S); }"),
   sp: schema("sp", "struct S { v @0 :Text; }\nstruct Root { nums @0 :List(S); }"),
+  i8s: schema("i8s", "struct Root { nums @0 :List(Int8); }"),
+  i16s: schema("i16s", "struct Root { nums @0 :List(Int16); }"),
+  i32s: schema("i32s", "struct Root { nums @0 :List(Int32); }"),
+  i64s: schema("i64s", "struct Root { nums @0 :List(Int64); }"),
+  f32s: schema("f32s", "struct Root { nums @0 :List(Float32); }"),
 };
 
 function encode(which: string, text: string): Uint8Array {
@@ -179,5 +189,64 @@ describe.skipIf(!hasCapnp())("list evolution against capnp 1.4.0", () => {
     const narrow = encode("u32", "(nums = [1, 2])");
     expect(decode("f64", narrow).ok).toBe(false);
     expectSchema(() => rootList(narrow).listGetF64(0));
+  });
+
+  test("signed list values are sign-extended by the dynamic API and unsigned getters return the wire bits", () => {
+    const i8 = encode("i8s", "(nums = [-5, 2])");
+    expect(decode("i8s", i8).text).toContain("-5");
+    const i8List = rootList(i8);
+    const i8Dyn = new DynamicList.Reader(ListSchema.of(Type.INT8), i8List);
+    expect(i8Dyn.get(0).asInt8()).toBe(-5);
+    expect(i8Dyn.get(1).asInt8()).toBe(2);
+    expect(i8List.listGetU8(0)).toBe((-5) & 0xff);
+    expect(i8List.listGetU8(1)).toBe(2);
+
+    const i16 = encode("i16s", "(nums = [-300, 4])");
+    expect(decode("i16s", i16).text).toContain("-300");
+    const i16List = rootList(i16);
+    const i16Dyn = new DynamicList.Reader(ListSchema.of(Type.INT16), i16List);
+    expect(i16Dyn.get(0).asInt16()).toBe(-300);
+    expect(i16Dyn.get(1).asInt16()).toBe(4);
+    expect(i16List.listGetU16(0)).toBe((-300) & 0xffff);
+    expect(i16List.listGetU16(1)).toBe(4);
+
+    const i32 = encode("i32s", "(nums = [-70000, 8])");
+    expect(decode("i32s", i32).text).toContain("-70000");
+    const i32List = rootList(i32);
+    const i32Dyn = new DynamicList.Reader(ListSchema.of(Type.INT32), i32List);
+    expect(i32Dyn.get(0).asInt32()).toBe(-70000);
+    expect(i32Dyn.get(1).asInt32()).toBe(8);
+    expect(i32List.listGetU32(0)).toBe((-70000) >>> 0);
+    expect(i32List.listGetU32(1)).toBe(8);
+
+    const i64 = encode("i64s", "(nums = [-9007199254740993, 9])");
+    expect(decode("i64s", i64).text).toContain("-9007199254740993");
+    const i64List = rootList(i64);
+    const i64Dyn = new DynamicList.Reader(ListSchema.of(Type.INT64), i64List);
+    expect(i64Dyn.get(0).asInt64()).toBe(-9007199254740993n);
+    expect(i64Dyn.get(1).asInt64()).toBe(9n);
+    expect(i64List.listGetU64(0)).toBe(BigInt.asUintN(64, -9007199254740993n));
+    expect(i64List.listGetU64(1)).toBe(9n);
+  });
+
+  test("a Float32 list is read through the dynamic API", () => {
+    const bytes = encode("f32s", "(nums = [1.5, -2])");
+    const text = decode("f32s", bytes);
+    expect(text.ok).toBe(true);
+    expect(text.text).toContain("1.5");
+    expect(text.text).toContain("-2");
+    const list = rootList(bytes);
+    expect("listGetF32" in list).toBe(false);
+    const view = new DataView(new ArrayBuffer(4));
+    view.setFloat32(0, 1.5, true);
+    const low = view.getUint32(0, true);
+    view.setFloat32(0, -2, true);
+    const high = view.getUint32(0, true);
+    expect(list.listGetU32(0)).toBe(low);
+    expect(list.listGetU32(1)).toBe(high);
+    const dyn = new DynamicList.Reader(ListSchema.of(Type.FLOAT32), list);
+    expect(dyn.get(0).asFloat32()).toBeCloseTo(1.5);
+    expect(dyn.get(1).asFloat32()).toBeCloseTo(-2);
+    expectSchema(() => list.listGetF64(0));
   });
 });
