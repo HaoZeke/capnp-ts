@@ -912,7 +912,7 @@ export class StructBuilder {
     const absEnd = origin + byteOffset + 4;
     const segEnd = seg.words * WORD_BYTES;
     if (byteOffset >= 0 && absEnd <= origin + this.dwords * WORD_BYTES && absEnd <= segEnd) {
-      storeU32(seg.data, origin + byteOffset, (value ^ dflt) >>> 0);
+      storeU32(seg.data, origin + byteOffset, value ^ dflt);
       return;
     }
     this.missU32(byteOffset, origin, segEnd);
@@ -936,7 +936,7 @@ export class StructBuilder {
     const absEnd = origin + byteOffset + 4;
     const segEnd = seg.words * WORD_BYTES;
     if (byteOffset >= 0 && absEnd <= origin + this.dwords * WORD_BYTES && absEnd <= segEnd) {
-      storeU32(seg.data, origin + byteOffset, (f32ToBits(value) ^ f32ToBits(dflt)) >>> 0);
+      storeU32(seg.data, origin + byteOffset, f32ToBits(value) ^ f32ToBits(dflt));
       return;
     }
     this.missU32(byteOffset, origin, segEnd);
