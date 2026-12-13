@@ -168,14 +168,27 @@ test("setBool takes a bit offset", () => {
   expect(reader.getU8(8)).toBe(0);
 });
 
-test("a data setter can overwrite the next object", () => {
+test("a data setter past the data section leaves the next object", () => {
   const built = new MessageBuilder();
   const root = built.initRoot(1, 1);
   const next = root.initStruct(0, 1, 0);
   next.setU32(0, 0xaabbccdd);
   root.setU32(16, 0x01020304);
   const child = Message.fromFlat(built.toFlat()).root().getP(0);
-  expect(child.getU32(0)).toBe(0x01020304);
+  expect(child.getU32(0)).toBe(0xaabbccdd);
+});
+
+test("a data setter past the live segment throws BOUNDS", () => {
+  const built = new MessageBuilder();
+  const root = built.initRoot(1, 0);
+  let thrown: unknown;
+  try {
+    root.setU32(8, 1);
+  } catch (err) {
+    thrown = err;
+  }
+  expect(thrown).toBeInstanceOf(CapnpError);
+  expect((thrown as CapnpError).code).toBe("BOUNDS");
 });
 
 test("a format mismatch returns status 1 and convertStream throws", async () => {

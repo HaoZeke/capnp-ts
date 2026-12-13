@@ -92,8 +92,8 @@ test("guide pages keep the nesting and which claims", () => {
   expect(parity).toContain("too many segments");
   expect(parity).toContain("A packed frame of 512 zero-length segments differs.");
   expect(parity).toContain("| Struct layout and scalar fields | partial |");
-  expect(reference).toContain("A write past the struct data size can overwrite a neighbor.");
-  expect(parity).toContain("A write past the struct data size can overwrite a neighbor.");
+  expect(reference).toContain("Data setters write only inside the struct data section.");
+  expect(parity).toContain("Data setters write only inside the struct data section.");
   const enums = parity.split("\n").find((line) => line.startsWith("| Enums |"));
   expect(enums).toContain("packages/runtime/test/dynamic.test.ts");
   expect(enums).toContain("emit-addressbook.test.ts");

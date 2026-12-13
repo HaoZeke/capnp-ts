@@ -141,7 +141,7 @@ const fileBlurbs: Record<string, string> = {
   "canonical.ts":
     "Canonical form is one raw segment that starts at the root pointer, with no segment table. =canonicalize= requires a struct root and throws =KIND= for a list or capability root. =isCanonical= reports whether a message already has that shape. It returns false for an empty message.",
   "builder.ts":
-    "Builders and orphans. =initRoot= reserves the root pointer and allocates the struct body, writing a far pointer when the body is larger than the root segment. =initList= allocates a composite list and returns the first element. =nextElement= steps by =dwords + pwords=. =toFlat= throws =ARG= for an unreserved root pointer. Data setters check the segment end. A write past the struct data size can overwrite a neighbor.",
+    "Builders and orphans. =initRoot= reserves the root pointer and allocates the struct body, writing a far pointer when the body is larger than the root segment. =initList= allocates a composite list and returns the first element. =nextElement= steps by =dwords + pwords=. =toFlat= throws =ARG= for an unreserved root pointer. Data setters write only inside the struct data section. A store past the data section is dropped while it stays inside the live segment, and one past the live segment throws =BOUNDS=.",
   "copy.ts":
     "Deep copy into a destination arena. A capability is copied when the source cap table contains it. The destination table assigns the index stored on the wire. A missing cap table entry throws =CapnpError=.",
   "schema.ts":

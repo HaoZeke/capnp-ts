@@ -145,6 +145,16 @@ primitiveBodySize(count: number, stepBits: number): { nbytes: number; nwords: nu
 clearTrailingListBits(dest: Uint8Array, start: number, count: number, stepBits: number): void
 #+end_src
 
+**** capnp.structDataFieldInRange
+#+begin_src text
+structDataFieldInRange(dataBits: number, offset: number, size: number, unitBits: number): boolean
+#+end_src
+
+**** capnp.structDataPlace
+#+begin_src text
+structDataPlace(dataBits: number, offset: number, size: number, unitBits: number, origin: number, segEnd: number): number
+#+end_src
+
 **** capnp.bytesToWords
 #+begin_src text
 bytesToWords(nbytes: number): number
@@ -1170,7 +1180,7 @@ isCanonical(message: Message): boolean
 
 ** capnp builder.ts
 
-Builders and orphans. =initRoot= reserves the root pointer and allocates the struct body, writing a far pointer when the body is larger than the root segment. =initList= allocates a composite list and returns the first element. =nextElement= steps by =dwords + pwords=. =toFlat= throws =ARG= for an unreserved root pointer. Data setters check the segment end. A write past the struct data size can overwrite a neighbor.
+Builders and orphans. =initRoot= reserves the root pointer and allocates the struct body, writing a far pointer when the body is larger than the root segment. =initList= allocates a composite list and returns the first element. =nextElement= steps by =dwords + pwords=. =toFlat= throws =ARG= for an unreserved root pointer. Data setters write only inside the struct data section. A store past the data section is dropped while it stays inside the live segment, and one past the live segment throws =BOUNDS=.
 
 **** capnp.DEFAULT_FIRST_WORDS
 #+begin_src text
