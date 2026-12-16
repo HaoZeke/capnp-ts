@@ -12,7 +12,7 @@ A release heading is `## [<version>] - <date>`, the same shape as `## [0.1.0]`. 
 
 Run `cog bump --auto` on `main`. The pre-bump hooks run `scripts/bump-version.sh`, set the version in `towncrier.toml`, run `towncrier build`, and check the new section with `scripts/release_notes.py` and `scripts/extract-changelog.sh`. Cocogitto commits and tags `v<version>`. A tag that contains a hyphen is a prerelease.
 
-`scripts/bump-version.sh` writes the same version into every file `scripts/check-release-version.sh` reads. It does not call npm. `workspace:*` dependencies stay as they are. If a write does not match, the script puts the files back. Current release: v0.1.1, package version 0.1.1.
+`scripts/bump-version.sh` writes the same version into every file `scripts/check-release-version.sh` reads. It does not call npm. `workspace:*` dependencies stay as they are. If a write does not match, the script puts the files back. Current release: v0.1.2, package version 0.1.2.
 
 Versions are semver, with the pre-1.0 caveat in the changelog header. A new feature bumps the minor. A fix-only release bumps the patch. A wire or API break is a `breaking` fragment.
 
