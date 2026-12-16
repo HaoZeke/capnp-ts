@@ -10,9 +10,31 @@
  * frame on a socketpair, and these are the bytes read back.
  */
 import { describe, expect, test } from "bun:test";
-import { MessageBuilder, type Ptr, type StructBuilder } from "../../runtime/src/index.ts";
+import {
+  Message as WireMessage,
+  MessageBuilder,
+  type Ptr,
+  type StructBuilder,
+} from "../../runtime/src/index.ts";
 
-import { MESSAGE_DWORDS, MESSAGE_PWORDS, Message } from "../src/rpc.capnp.ts";
+import {
+  Join_getKeyPart,
+  Join_getQuestionId,
+  Join_getTarget,
+  MESSAGE_DWORDS,
+  MESSAGE_PWORDS,
+  Message,
+  Message_getJoin,
+  Message_which,
+  MessageTarget,
+  MessageTarget_getImportedCap,
+  MessageTarget_which,
+} from "../src/rpc.capnp.ts";
+import {
+  JoinKeyPart_getJoinId,
+  JoinKeyPart_getPartCount,
+  JoinKeyPart_getPartNum,
+} from "../src/rpc-twoparty.capnp.ts";
 import { MemoryTransportPair } from "../src/transport.ts";
 import { RpcConnection, type RpcServer, Vat } from "../src/vat.ts";
 
@@ -52,6 +74,28 @@ describe("RPC level 4: Join", () => {
   test("a Join with question id 1 is the C++ unimplemented echo, with and without a Vat", () => {
     expect(replyHex()).toBe(CPP_JOIN_ECHO);
     expect(replyHex(new Vat())).toBe(CPP_JOIN_ECHO);
+  });
+
+  test("sendJoin still sends Join", () => {
+    const pair = new MemoryTransportPair();
+    const conn = new RpcConnection(pair.a);
+    const qid = conn.sendJoin(7, 9, 4, 2);
+    const frames: Uint8Array[] = [];
+    for (let frame = pair.b.receive(); frame !== null; frame = pair.b.receive()) {
+      frames.push(frame);
+    }
+    expect(frames).toHaveLength(1);
+    const root = WireMessage.fromFlat(frames[0]!).root();
+    expect(Message_which(root)).toBe(Message.join);
+    const join = Message_getJoin(root);
+    expect(Join_getQuestionId(join)).toBe(qid);
+    const target = Join_getTarget(join);
+    expect(MessageTarget_which(target)).toBe(MessageTarget.importedCap);
+    expect(MessageTarget_getImportedCap(target)).toBe(7);
+    const key = Join_getKeyPart(join);
+    expect(JoinKeyPart_getJoinId(key)).toBe(9);
+    expect(JoinKeyPart_getPartCount(key)).toBe(4);
+    expect(JoinKeyPart_getPartNum(key)).toBe(2);
   });
 });
 

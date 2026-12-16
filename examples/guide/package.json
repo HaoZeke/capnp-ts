@@ -1,0 +1,11 @@
+{
+  "name": "@haozeke/capnp-guide",
+  "version": "0.1.2",
+  "private": true,
+  "type": "module",
+  "description": "Runnable documentation samples for the capnp-ts guides",
+  "dependencies": {
+    "@haozeke/capnp": "workspace:*",
+    "@haozeke/capnp-rpc": "workspace:*"
+  }
+}

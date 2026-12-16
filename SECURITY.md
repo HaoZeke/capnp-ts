@@ -42,8 +42,9 @@ graphs, or RPC method invocations exposed by the application.
 Defensive defaults match Cap'n C++ readers, not a trust-the-peer model:
 
 - Traversal limit: 8 Mi words (`DEFAULT_TRAVERSAL_WORDS`)
-- Nesting depth limit: 64 (`DEFAULT_DEPTH_LIMIT`); root is depth 0, each
-  far hop and `getP` / `listGetP` walk uses `depth + 1` against the limit
+- Nesting depth limit: 64 (`DEFAULT_DEPTH_LIMIT`). The root is depth 0.
+  A far hop stays at the current level. The struct reached after the far pointer costs one level.
+  A struct child and a list child use the next level.
 - Segment count cap (`MAX_SEGMENTS`)
 - Bounds, kind, depth, framing, and pack failures surface as `CapnpError`
 

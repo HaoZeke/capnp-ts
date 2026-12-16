@@ -8,6 +8,19 @@ Pre-1.0 minor releases may include breaking API changes.
 
 <!-- towncrier release notes start -->
 
+## [0.1.2] - 2026-12-16
+
+### Developer
+
+- Document install and the wire API in the manual. The same pages cover codecs and RPC. They also cover Cap'n Proto 1.4.0.
+- The parity table now states that the unsigned list getters return wire bits and that the remaining parity claims have tests.
+- codespell ignores afterAll, caf and thi, which are identifiers and hex, not misspellings.
+
+### Fixed
+
+- Struct data setters store a field when its bytes lie inside the data section and inside the live segment. A store past the data section leaves the segment unchanged when those bytes still sit in the segment. That includes a value that straddles the end of the section, and a bit index at or above 2^32 whose byte is still inside the segment. A store throws BOUNDS only when its bytes fall past the live segment. A read past the data section returns the default. A bool read at a bit index at or above 2^31 takes the full byte quotient. Cap'n Proto 1.4.0 setDataField<uint32_t> writes element 2 over the pointer word and element 4 over the next object.
+
+
 ## [0.1.1] - 2026-12-08
 
 ### Breaking

@@ -39,8 +39,18 @@ with hand schema readers over this runtime (no generated TS bootstrap).
 
 * Packed 0xff
 
-Pack output targets byte-identity with Cap'n C++ 1.4.0
-=PackedOutputStream= / =capnp convert binary:packed=. After tag =0xff=,
+=pack= packs a stream frame in chunks. The segment table is one chunk. Each segment is its own chunk.
+A zero run stops at the end of its chunk. A verbatim run stops at the end of its chunk.
+That matches Cap'n Proto 1.4.0 =writePackedMessage=, which calls =PackedOutputStream= once per chunk.
+One =PackedOutputStream= write of the whole frame differs when a run reaches the next segment.
+An 88-byte frame with segment word counts 4 then 4 then 1 packs to 20 bytes in chunks.
+One write of that frame is 18 bytes.
+A 32-byte frame of two nonzero words packs to 25 bytes in chunks.
+One write of that frame is 23 bytes.
+=capnp convert binary:packed= copies into a builder whose first segment is 1024 words.
+A one-segment frame with a 16000-byte Data field stays 16024 bytes and 1 segment after =compactFramed=.
+The C++ tool writes 16040 bytes and 2 segments.
+After tag =0xff=,
 following words with fewer than two zero bytes stay in the verbatim run
 (zero or one zero). Zero-free-only heuristics unpack correctly but diverge
 on AddressBook (="ple.com\\0"= after ="bob@exam"=).

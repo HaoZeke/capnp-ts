@@ -1,6 +1,6 @@
 [workspace]
 name = "capnp-ts"
-version = "0.1.1"
+version = "0.1.2"
 description = "Pure TypeScript Cap'n Proto (HaoZeke family)"
 channels = ["conda-forge"]
 platforms = ["linux-64"]
@@ -20,8 +20,9 @@ sphinx-copybutton = ">=0.5.2, <1"
 sphinx-design = ">=0.6, <1"
 sphinxcontrib-mermaid = ">=1.0, <2"
 [feature.docs.tasks]
+api-reference = { cmd = "bun scripts/api-reference.ts --check", description = "Check that docs/orgmode/reference.org matches the public exports" }
 orgbld = { cmd = "emacs --batch -l docs/export.el", description = "Export docs/orgmode/*.org to docs/source/*.rst" }
-docs = { cmd = "sphinx-build docs/source docs/build -b html", depends-on = ["orgbld"], description = "Build the Sphinx HTML docs" }
+docs = { cmd = "sphinx-build docs/source docs/build -b html", depends-on = ["api-reference", "orgbld"], description = "Build the Sphinx HTML docs" }
 docs-clean = { cmd = "rm -rf docs/build docs/source/*.rst", description = "Remove built docs and ox-rst output" }
 
 [environments]

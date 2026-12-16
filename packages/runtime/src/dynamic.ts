@@ -40,6 +40,7 @@ import {
   compositeContentWords,
   listStepBits,
   primitiveBodySize,
+  structDataFieldInRange,
 } from "./kinds.ts";
 import { Message, Ptr } from "./message.ts";
 import { wpCompositeElementCount, wpMakeFar, wpMakeList, wpMakeStruct } from "./pointer.ts";
@@ -1707,12 +1708,15 @@ export class DynamicStructBuilder {
     const dval = field.defaultValue;
     const val = coerceToDynamicReader(rawInput, t);
 
-    const checkDataBytes = (byteOffset: number, size: number) => {
+    const checkField = (offset: number, size: number, unitBits: number) => {
       assertCapnp(
-        byteOffset + size <= this.sb.dwords * WORD_BYTES,
+        structDataFieldInRange(this.sb.dwords * 64, offset, size, unitBits),
         "BOUNDS",
         `struct data section (${this.sb.dwords} words) too small for field '${field.name}'`,
       );
+    };
+    const checkDataBytes = (byteOffset: number, size: number) => {
+      checkField(byteOffset, size, 8);
     };
 
     switch (t.whichCode) {
@@ -1720,7 +1724,7 @@ export class DynamicStructBuilder {
         val.asVoid();
         return;
       case TypeKind.Bool:
-        checkDataBytes(field.offset >>> 3, 1);
+        checkField(field.offset, 1, 1);
         this.sb.setBool(
           field.offset,
           val.asBool(),

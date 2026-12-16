@@ -42,7 +42,9 @@ hooks = [
     "-L",
     # Verbatim Cap'n Proto schema vocabulary: capTable is a field name
     # and Embargos/thirdParty are upstream's spellings in rpc.capnp.
-    "crate,nd,te,inout,clen,ser,dout,capTable,embargos,Embargos,thirdParty",
+    # afterAll is the bun:test hook. caf is the café byte prefix in the
+    # json base64/hex corpus. thi is the high half of a wire pointer tag.
+    "crate,nd,te,inout,clen,ser,dout,capTable,embargos,Embargos,thirdParty,afterAll,caf,thi",
   ] },
 ]
 

@@ -1,0 +1,368 @@
+#+title: Usage
+#+options: toc:2 num:nil
+
+These samples live in =examples/guide/= and run under =bun= from the repository root.
+=packages/runtime/test/guide.test.ts= runs each one.
+Field offsets below match the schema comments in the samples.
+The [[file:reference.org][API reference]] lists every public export.
+
+* Builders and readers
+
+A =MessageBuilder= owns an arena of segments.
+=initRoot= writes the root struct.
+=toFlat= returns a stream-framed copy.
+=Message.fromFlat= parses a frame into a reader.
+=Message.viewFlat= borrows the bytes you pass, so those bytes stay unmodified and alive while you hold the =Message= or any =Ptr= from it.
+
+The getting started page writes one struct.
+Integer and float setters take a byte offset.
+=setBool= takes a bit offset.
+Each setter takes an optional schema default.
+The stored word is =value XOR dflt=.
+
+* Lists
+
+=initList= allocates a composite =List(Struct)= and returns the first element.
+=nextElement= advances one element.
+=initPrimList= allocates a primitive list.
+=initPointerList= allocates pointer-sized slots.
+A pointer-list element is a one-pointer struct view, which is how =setText= fills =List(Text)=.
+Readers use =listLen= and =listGetP=. They also use =listGetU32= and =listGetText=.
+
+#+begin_src console
+$ bun examples/guide/list.ts
+#+end_src
+
+#+begin_src typescript
+import { ElemSize, Message, MessageBuilder, StructBuilder, storeU32 } from "@haozeke/capnp";
+
+const builder = new MessageBuilder();
+const book = builder.initRoot(0, 2);
+const first = book.initList(0, 2, 1, 1);
+first.setU32(0, 1);
+first.setText(0, "one");
+const second = first.nextElement();
+second.setU32(0, 2);
+second.setText(0, "two");
+
+const nums = book.initPrimList(1, ElemSize.FourBytes, 3, 4);
+const raw = builder.segmentData(nums.seg);
+storeU32(raw, nums.word * 8, 10);
+storeU32(raw, nums.word * 8 + 4, 20);
+storeU32(raw, nums.word * 8 + 8, 30);
+
+const labels = new MessageBuilder();
+const holder = labels.initRoot(0, 1);
+const slots = holder.initPointerList(0, 2);
+new StructBuilder(labels, slots.seg, slots.word, 0, 1).setText(0, "alpha");
+new StructBuilder(labels, slots.seg, slots.word + 1, 0, 1).setText(0, "beta");
+
+const people = Message.fromFlat(builder.toFlat()).root().getP(0);
+const prim = Message.fromFlat(builder.toFlat()).root().getP(1);
+const texts = Message.fromFlat(labels.toFlat()).root().getP(0);
+if (people.listLen() !== 2 || people.listGetP(1).getU32(0) !== 2) {
+  throw new Error("composite list");
+}
+if (people.listGetP(0).getText(0) !== "one") throw new Error("composite text");
+if (prim.listGetU32(0) !== 10 || prim.listGetU32(2) !== 30) throw new Error("primitive list");
+if (texts.listGetText(0) !== "alpha" || texts.listGetText(1) !== "beta") {
+  throw new Error("pointer list");
+}
+console.log(`${people.listLen()} ${prim.listGetU32(1)} ${texts.listGetText(0)}`);
+#+end_src
+
+The process prints =2 20 alpha=.
+
+Generated code emits =init= and element readers for =List(Struct)= and element readers for =List(Text)=.
+Primitive-list and pointer-list element builders stay on =StructBuilder=.
+
+* Text and Data
+
+=setText= writes UTF-8 plus a trailing NUL.
+=getText= checks the NUL and returns a string.
+=setData= writes the bytes you pass.
+=getData= returns a view of the segment, so a write through that view changes the message.
+
+#+begin_src console
+$ bun examples/guide/text-data.ts
+#+end_src
+
+#+begin_src typescript
+import { Message, MessageBuilder } from "@haozeke/capnp";
+
+const builder = new MessageBuilder();
+const root = builder.initRoot(0, 2);
+root.setText(0, "plain");
+root.setData(1, Uint8Array.of(0xca, 0xfe));
+
+const again = Message.fromFlat(builder.toFlat()).root();
+const text = again.getText(0);
+const data = again.getData(1);
+if (text !== "plain" || data[0] !== 0xca || data[1] !== 0xfe) {
+  throw new Error("blob round trip failed");
+}
+console.log(`${text} ${data.length}`);
+#+end_src
+
+The process prints =plain 2=.
+
+* Unions
+
+A union stores its arm in a =UInt16= discriminant.
+In =schema/addressbook.capnp= the =Person.employment= discriminant is data byte 4.
+Arm =school= is 2. The arm text is pointer 3.
+The checked-in golden =packages/runtime/test/golden/addressbook.bin= is the frame =capnp encode= produced for Alice and Bob.
+
+#+begin_src console
+$ bun examples/guide/union.ts
+#+end_src
+
+#+begin_src typescript
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { Message } from "@haozeke/capnp";
+
+const binPath = fileURLToPath(
+  new URL("../../packages/runtime/test/golden/addressbook.bin", import.meta.url),
+);
+const message = Message.fromFlat(new Uint8Array(readFileSync(binPath)));
+const alice = message.root().getP(0).listGetP(0);
+if (alice.getU16(4) !== 2) throw new Error("employment discriminant");
+if (alice.getText(3) !== "MIT") throw new Error("school");
+console.log(`${alice.getU16(4)} ${alice.getText(3)}`);
+#+end_src
+
+The process prints =2 MIT=.
+Generated setters for a union arm write the discriminant and the value.
+=DynamicStruct.which= returns the selected field. A default arm such as unemployed is that field. An unknown discriminant returns null.
+Reading an arm that is not selected throws =CapnpError=.
+
+* Groups
+
+A group is fields of the parent struct, addressed by name through the dynamic API.
+=KitchenSink.meta= in =schema/dynamic-kitchen.capnp= is a group.
+=get("meta")= returns a struct reader for those fields.
+The sample under Dynamic reflection reads the group default =author = "anon"=.
+
+Generated group helpers return the parent pointer.
+=init= on a union group arm sets the discriminant and clears the group's fields.
+
+* Defaults
+
+Pass the schema default as the third argument of a scalar setter and the second argument of the matching getter.
+A field that lies past the struct's data section returns the default you pass.
+The dynamic API applies defaults declared in the schema when you read an unset field.
+
+#+begin_src console
+$ bun examples/guide/defaults.ts
+#+end_src
+
+#+begin_src typescript
+import { Message, MessageBuilder } from "@haozeke/capnp";
+
+const builder = new MessageBuilder();
+const root = builder.initRoot(1, 0);
+root.setU32(0, 7, 3);
+const read = Message.fromFlat(builder.toFlat()).root();
+if (read.getU32(0, 3) !== 7) throw new Error("schema default xor");
+
+const empty = new MessageBuilder();
+empty.initRoot(0, 0);
+const past = Message.fromFlat(empty.toFlat()).root();
+if (past.getU32(0, 9) !== 9) throw new Error("past-end default");
+console.log(`${read.getU32(0, 3)} ${past.getU32(0, 9)}`);
+#+end_src
+
+The process prints =7 9=.
+
+* Far pointers and multi-segment messages
+
+=MessageBuilder= writes a far pointer when the object does not fit in the slot's segment.
+A double-far pointer is the two-word landing pad used when the far pad itself is in another segment.
+Readers resolve both before they return a =Ptr=.
+A far hop stays at the current level. The struct reached after the far pointer costs one level.
+=firstWords: 1= forces that path for a root plus a text body.
+
+#+begin_src console
+$ bun examples/guide/segments.ts
+#+end_src
+
+#+begin_src typescript
+import { Message, MessageBuilder } from "@haozeke/capnp";
+
+const builder = new MessageBuilder({ firstWords: 1 });
+const root = builder.initRoot(0, 1);
+root.setText(0, "across");
+if (builder.segmentCount < 2) throw new Error("builder stayed in one segment");
+
+const message = Message.fromFlat(builder.toFlat());
+if (message.segmentCount < 2) throw new Error("frame stayed in one segment");
+if (message.root().getText(0) !== "across") throw new Error("far read failed");
+console.log(`${message.segmentCount} ${message.root().getText(0)}`);
+#+end_src
+
+The process prints =3 across=.
+=segmentCount= counts the arena segments.
+=Message.fromFlat= keeps every segment in the frame.
+
+* Packed and canonical encoding
+
+=pack= and =unpack= implement the packed codec.
+=unpack(pack(frame))= returns the same bytes when you omit =compactFramed=.
+=canonicalizeFlat= returns one raw segment, with the root pointer at word 0 and no segment table.
+=isCanonical= checks that shape.
+=messageFromRawSegment= wraps the raw segment in a =Message=.
+
+#+begin_src console
+$ bun examples/guide/packed.ts
+#+end_src
+
+#+begin_src typescript
+import {
+  MessageBuilder,
+  canonicalizeFlat,
+  isCanonical,
+  messageFromRawSegment,
+  pack,
+  unpack,
+} from "@haozeke/capnp";
+
+const builder = new MessageBuilder();
+builder.initRoot(1, 0).setU32(0, 42);
+const flat = builder.toFlat();
+const packed = pack(flat);
+const back = unpack(packed);
+if (back.length !== flat.length) throw new Error("unpacked length");
+for (let i = 0; i < flat.length; i++) {
+  if (back[i] !== flat[i]) throw new Error("unpacked bytes");
+}
+const canonical = canonicalizeFlat(flat);
+const canon = messageFromRawSegment(canonical);
+if (!isCanonical(canon)) throw new Error("canonical check");
+if (canon.root().getU32(0) !== 42) throw new Error("canonical value");
+console.log(`${flat.length} ${packed.length} ${canonical.length}`);
+#+end_src
+
+The process prints =24 6 16=.
+AddressBook goldens in =packages/runtime/test/golden/= give the same bytes as Cap'n Proto C++ 1.4.0 for packed frames. They do the same for canonical frames.
+A builder's own segment layout is a semantic match until you canonicalize it.
+
+* Dynamic reflection
+
+=SchemaLoader.fromCgr= loads a =CodeGeneratorRequest=.
+=resolveStruct= looks up a display name.
+=DynamicStruct.initRoot= allocates a builder.
+=get= and =set= take a field name.
+=HasMode.NON_DEFAULT= is false for a field still equal to its schema default.
+=which= reports the union arm. A default arm such as unemployed is that field. An unknown discriminant returns null.
+
+#+begin_src console
+$ bun examples/guide/dynamic.ts
+#+end_src
+
+#+begin_src typescript
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import {
+  DynamicStruct,
+  HasMode,
+  MessageBuilder,
+  SchemaLoader,
+  decodeText,
+  encodeJson,
+  encodeText,
+} from "@haozeke/capnp";
+
+const cgrPath = fileURLToPath(
+  new URL("../../packages/runtime/test/golden/dynamic-kitchen.cgr.bin", import.meta.url),
+);
+const loader = SchemaLoader.fromCgr(new Uint8Array(readFileSync(cgrPath)));
+const schema = loader.resolveStruct("KitchenSink");
+const builder = new MessageBuilder();
+const sink = DynamicStruct.initRoot(builder, schema);
+
+if (sink.asReader().get("title").asText() !== "untitled") throw new Error("default");
+if (sink.asReader().has("flagDefaultTrue", HasMode.NON_DEFAULT)) {
+  throw new Error("explicit default still counts as default");
+}
+if (sink.get("meta").asStruct().get("author").asText() !== "anon") throw new Error("group");
+
+sink.set("title", "Note");
+sink.set("note", "hello");
+if (sink.which()?.name !== "note") throw new Error("union arm");
+
+const text = encodeText(sink, { pretty: false });
+const again = DynamicStruct.fromMessage(decodeText(text, schema), schema);
+if (again.get("title").asText() !== "Note") throw new Error("text codec");
+if (again.get("note").asText() !== "hello") throw new Error("text union");
+const json = encodeJson(sink);
+if (!json.includes("Note")) throw new Error("json codec");
+console.log(`${again.get("title").asText()} ${again.which()?.name}`);
+#+end_src
+
+The process prints =Note note=.
+The sample reads =meta.author=. It sets the =note= union arm. It checks =HasMode.NON_DEFAULT= on =flagDefaultTrue=.
+
+* Text and JSON codecs
+
+=encodeText= and =decodeText= use Cap'n Proto text format.
+=encodeJson= uses the compat JSON codec and applies =$Json= annotations.
+The dynamic sample above calls both on the same =KitchenSink= builder.
+=encodeTextBytes= and =encodeJsonBytes= keep Text bytes that are not UTF-8.
+=splitTextMessages= and =splitJsonMessages= split a multi-message stream the way the =capnp= tool does.
+
+* RPC
+
+=@haozeke/capnp-rpc= speaks the Cap'n Proto RPC protocol over a =Transport=.
+=MemoryTransportPair= is an in-process pair.
+=RpcConnection.bootstrap= returns the peer's bootstrap capability.
+=pump= delivers queued frames.
+=Client.call= sends one method call.
+The server implements =RpcServer.dispatch= and writes the result struct.
+Drop the =Client= with =release= when the caller is done.
+=payload.release= drops capability references held in the result.
+
+#+begin_src console
+$ bun examples/guide/rpc.ts
+#+end_src
+
+#+begin_src typescript
+import type { Ptr, StructBuilder } from "@haozeke/capnp";
+import { MemoryTransportPair, RpcConnection, type RpcServer } from "@haozeke/capnp-rpc";
+
+class Doubler implements RpcServer {
+  dispatch(
+    _interfaceId: bigint,
+    _methodId: number,
+    params: Ptr,
+    results: StructBuilder,
+  ): void {
+    results.setU32(0, params.getU32(0) * 2);
+  }
+}
+
+const pair = new MemoryTransportPair();
+const caller = new RpcConnection(pair.a);
+const callee = new RpcConnection(pair.b, new Doubler());
+const cap = caller.bootstrap();
+callee.pump();
+caller.pump();
+
+const pending = cap.call(0x1234n, 0, (params) => {
+  params.setU32(0, 21);
+});
+callee.pump();
+caller.pump();
+const payload = await pending;
+const value = payload.content.getU32(0);
+payload.release();
+cap.release();
+if (value !== 42) throw new Error(`rpc result ${value}`);
+console.log(value);
+#+end_src
+
+The process prints =42=.
+A two-party connection is the default.
+Pass a =Vat= when the connection should participate in three-party handoff.
+The [[file:rpc.org][RPC]] page describes pipelining and cancellation. It also describes streaming and membranes. Levels 2 through 4 are on that page.
+Live calls against a Cap'n Proto C++ 1.4.0 peer run from =interop/run_rpc_interop.sh= after =pixi run build-peer=.

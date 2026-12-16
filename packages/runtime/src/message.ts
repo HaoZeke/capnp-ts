@@ -1122,7 +1122,11 @@ export class Ptr {
   getBool(bitOffset: number, dflt = false): boolean {
     if (!this.isStructData()) return dflt;
     if (bitOffset >= this.dataBitCount()) return dflt;
-    const byteOffset = (bitOffset / 8) | 0;
+    // Offsets below 2^31 keep the int32 truncation, including negatives.
+    // Larger offsets take the full quotient so a 32-bit wrap cannot land
+    // on a live byte.
+    const byteOffset =
+      !(bitOffset >= 0x80000000) ? (bitOffset / 8) | 0 : Math.floor(bitOffset / 8);
     const bit = 1 << (bitOffset % 8);
     const wire = (this.dataBytes()[byteOffset]! & bit) !== 0;
     return wire !== dflt;
@@ -1613,7 +1617,9 @@ export class Ptr {
     // C++ ListReader::getDataElement<bool> ignores step. The result is the
     // first `count` packed bits of the data area.
     const base = this.msg.segs[this.seg]!.data;
-    const off = this.word * WORD_BYTES + ((index / 8) | 0);
+    const off =
+      this.word * WORD_BYTES +
+      (!(index >= 0x80000000) ? (index / 8) | 0 : Math.floor(index / 8));
     const bit = 1 << (index % 8);
     return (base[off]! & bit) !== 0;
   }

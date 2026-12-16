@@ -1,0 +1,172 @@
+#+title: Getting started
+#+options: toc:2 num:nil
+
+This page installs the library and compiles a schema. It then reads back a message it wrote.
+The commands are the ones the repository scripts and CI jobs run.
+
+* Install
+
+Three packages are published from this repository.
+
+| Package | Role |
+| @haozeke/capnp | Wire runtime, reflection, text and JSON codecs, capnp-ts CLI |
+| @haozeke/capnpc-ts | capnp compile plugin |
+| @haozeke/capnp-rpc | RPC vat |
+
+Each package declares =engines.node= of =18= or newer.
+The packages are ESM.
+CI builds them with Bun 1.4.5. It then smoke-tests the packed tarballs on Node 18.12.1 and on Node 18.18.2. It also smoke-tests the Node 18 release line. It also smoke-tests Node 20 and Node 22. Each of those runs uses both Node and Bun.
+
+** Checkout
+
+From a checkout, the root =package.json= scripts build and test the workspace:
+
+#+begin_src console
+$ bun install
+$ bun run build
+$ bun run typecheck
+$ bun run test
+#+end_src
+
+=bun run build= runs the =build= script of =@haozeke/capnp=, then =@haozeke/capnpc-ts=, then =@haozeke/capnp-rpc=.
+Each of those scripts is =tsup= and writes =dist/=.
+=bun run test= builds first. It then runs =bun test --timeout 10000= on =packages/runtime= and =packages/codegen=. It also runs that command on =packages/rpc=.
+The CI test job runs =bun test --timeout 10000= with no path filter after the same build, so example tests run there too.
+
+A checkout can also build one package:
+
+#+begin_src console
+$ bun run --filter @haozeke/capnp build
+$ bun run --filter @haozeke/capnpc-ts build
+$ bun run --filter @haozeke/capnp-rpc build
+#+end_src
+
+** Pixi
+
+=pixi.toml= pins Cap'n Proto 1.4 and Node. It defines =build= and =test=.
+=pixi run test= depends on =build=.
+
+#+begin_src console
+$ pixi install
+$ pixi run build
+$ pixi run test
+#+end_src
+
+The docs environment is separate. =pixi run -e docs docs= exports =docs/orgmode/*.org= to RST and builds the HTML site.
+
+** Cap'n Proto compiler
+
+Schema compilation and golden checks need the Cap'n Proto 1.4.0 =capnp= binary.
+Pixi installs the =1.4.*= package.
+CI builds that release with =scripts/install-capnproto.sh= and puts its =bin= directory on =PATH=.
+The same script is the route on a machine that does not use Pixi.
+
+** Packed tarballs
+
+CI packs each package with =npm pack= after =bun run build= and installs the tarballs into a fresh project.
+That is the install path for a consumer that is not inside this workspace.
+The published names are the package names above.
+Inside this workspace, import =@haozeke/capnp= and =@haozeke/capnp-rpc=.
+Bun resolves them through the workspace.
+
+* A minimal schema
+
+=examples/guide/note.capnp= is a struct with one integer and two text fields.
+
+#+begin_src capnp
+@0xa1b2c3d4e5f60718;
+
+struct Note {
+  id @0 :UInt32;
+  title @1 :Text;
+  body @2 :Text;
+}
+#+end_src
+
+* Generate code and round-trip
+
+=examples/guide/roundtrip.ts= compiles that schema with =capnpc-ts= and reads the message back.
+Run it from the repository root after =bun run build=, with =capnp= 1.4.0 on =PATH=.
+The plugin binary is =packages/codegen/bin/capnpc-ts.mjs=.
+It writes =note.ts= in its working directory.
+The script then fills a =MessageBuilder= with the generated setters and reads the flat bytes with the generated getters.
+
+#+begin_src console
+$ bun examples/guide/roundtrip.ts
+#+end_src
+
+#+begin_src typescript
+import { spawnSync } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { Message, MessageBuilder } from "@haozeke/capnp";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const repo = join(here, "..", "..");
+const plugin = join(repo, "packages/codegen/bin/capnpc-ts.mjs");
+const out = mkdtempSync(join(tmpdir(), "capnp-note-"));
+const compiled = spawnSync(
+  "capnp",
+  ["compile", `--src-prefix=${here}`, `-o${plugin}`, join(here, "note.capnp")],
+  { cwd: out, encoding: "utf8" },
+);
+if (compiled.status !== 0) {
+  process.stderr.write(compiled.stderr || compiled.stdout || "capnp compile failed\n");
+  process.exit(compiled.status ?? 1);
+}
+
+const mod = await import(pathToFileURL(join(out, "note.ts")).href);
+const builder = new MessageBuilder();
+const note = builder.initRoot(mod.NOTE_DWORDS, mod.NOTE_PWORDS);
+mod.Note_setId(note, 7);
+mod.Note_setTitle(note, "Hello");
+mod.Note_setBody(note, "A short note.");
+const again = Message.fromFlat(builder.toFlat()).root();
+const id = mod.Note_getId(again);
+const title = mod.Note_getTitle(again);
+const body = mod.Note_getBody(again);
+if (id !== 7 || title !== "Hello" || body !== "A short note.") {
+  throw new Error(`round trip ${id} ${title} ${body}`);
+}
+console.log(`${id} ${title} ${body}`);
+#+end_src
+
+The process prints =7 Hello A short note.=
+=packages/runtime/test/guide.test.ts= runs this script when =capnp= is on =PATH=.
+The CI test job installs Cap'n Proto before =bun test=, so the script runs there.
+
+* Write a struct with field offsets
+
+The same round trip works with data and pointer offsets when you have no generated module.
+=initRoot= takes the struct's data-word count and pointer-word count.
+=UInt32= occupies the first data word.
+Text fields are pointer slots.
+
+#+begin_src console
+$ bun examples/guide/struct.ts
+#+end_src
+
+#+begin_src typescript
+import { Message, MessageBuilder } from "@haozeke/capnp";
+
+const builder = new MessageBuilder();
+const person = builder.initRoot(1, 2);
+person.setU32(0, 123);
+person.setText(0, "Alice");
+person.setText(1, "alice@example.com");
+
+const root = Message.fromFlat(builder.toFlat()).root();
+const id = root.getU32(0);
+const name = root.getText(0);
+const email = root.getText(1);
+if (id !== 123 || name !== "Alice" || email !== "alice@example.com") {
+  throw new Error("struct round trip failed");
+}
+console.log(`${id} ${name} ${email}`);
+#+end_src
+
+The process prints =123 Alice alice@example.com=.
+=Message.fromFlat= copies the frame.
+The builder buffer can be reused after =toFlat= returns.

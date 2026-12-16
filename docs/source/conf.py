@@ -1,7 +1,7 @@
 project = "capnp-ts"
 copyright = "2026, Rohit Goswami"
 author = "Rohit Goswami"
-release = "0.1.1"
+release = "0.1.2"
 
 extensions = [
     "sphinx_copybutton",
@@ -40,6 +40,11 @@ html_theme_options = {
     "dark_code": True,
     "globaltoc_expand_depth": 1,
     "nav_links": [
+        {
+            "title": "Getting started",
+            "url": "getting-started",
+            "summary": "Install and a first message",
+        },
         {
             "title": "Architecture",
             "url": "architecture",

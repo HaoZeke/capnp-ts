@@ -32,7 +32,11 @@ import {
   bytesToWords,
   compositeContentWords,
   exactProduct,
+  structDataPlace,
 } from "./kinds.ts";
+
+// Indirect call so each setter stays small enough to inline into a hot loop.
+const structPlace = structDataPlace;
 import { serializeToFlat } from "./serialize.ts";
 import { Message, type Ptr } from "./message.ts";
 import {
@@ -840,65 +844,130 @@ export class StructBuilder {
     return new BuilderPointer(this.builder, this.seg, this.word);
   }
 
-  private bodyOk(absEnd: number): void {
-    assertCapnp(
-      absEnd <= this.builder.segmentWords(this.seg) * WORD_BYTES,
-      "BOUNDS",
-    );
-  }
-
-  private data(): Uint8Array {
-    return this.builder.segBytes(this.seg);
-  }
-
   /**
    * Scalar data-section writes. Wire stores `value XOR dflt` (schema default),
    * matching getU* / getBool / getF32 / getF64 on the reader.
+   * An in-range offset is `offset >= 0` with the field inside the data section
+   * and inside the live segment. Anything else goes to a side function. An
+   * offset whose bytes still sit inside the live segment is dropped, including
+   * a bit index at or above 2^32. structDataPlace throws BOUNDS when the bytes
+   * fall past the live segment.
    */
+  private place(offset: number, size: number, unitBits: number, origin: number, segEnd: number): number {
+    return structPlace(this.dwords * 64, offset, size, unitBits, origin, segEnd);
+  }
+
+  private missU8(byteOffset: number, origin: number, segEnd: number): void {
+    if ((byteOffset | 0) === byteOffset && origin + byteOffset + 1 <= segEnd) return;
+    this.place(byteOffset, 1, 8, origin, segEnd);
+  }
+
+  private missU16(byteOffset: number, origin: number, segEnd: number): void {
+    if ((byteOffset | 0) === byteOffset && origin + byteOffset + 2 <= segEnd) return;
+    this.place(byteOffset, 2, 8, origin, segEnd);
+  }
+
+  private missU32(byteOffset: number, origin: number, segEnd: number): void {
+    if ((byteOffset | 0) === byteOffset && origin + byteOffset + 4 <= segEnd) return;
+    this.place(byteOffset, 4, 8, origin, segEnd);
+  }
+
+  private missU64(byteOffset: number, origin: number, segEnd: number): void {
+    if ((byteOffset | 0) === byteOffset && origin + byteOffset + 8 <= segEnd) return;
+    this.place(byteOffset, 8, 8, origin, segEnd);
+  }
+
+  private missBool(bitOffset: number, origin: number, segEnd: number): void {
+    if ((bitOffset | 0) === bitOffset && origin + Math.floor(bitOffset / 8) + 1 <= segEnd) return;
+    this.place(bitOffset, 1, 1, origin, segEnd);
+  }
+
   setU8(byteOffset: number, value: number, dflt = 0): void {
-    const abs = this.word * WORD_BYTES + byteOffset;
-    this.bodyOk(abs + 1);
-    this.data()[abs] = (value ^ dflt) & 0xff;
+    const seg = this.builder.segs[this.seg]!;
+    const origin = this.word * WORD_BYTES;
+    const absEnd = origin + byteOffset + 1;
+    const segEnd = seg.words * WORD_BYTES;
+    if (byteOffset >= 0 && absEnd <= origin + this.dwords * WORD_BYTES && absEnd <= segEnd) {
+      seg.data[origin + byteOffset] = (value ^ dflt) & 0xff;
+      return;
+    }
+    this.missU8(byteOffset, origin, segEnd);
   }
 
   setU16(byteOffset: number, value: number, dflt = 0): void {
-    const abs = this.word * WORD_BYTES + byteOffset;
-    this.bodyOk(abs + 2);
-    storeU16(this.data(), abs, (value ^ dflt) & 0xffff);
+    const seg = this.builder.segs[this.seg]!;
+    const origin = this.word * WORD_BYTES;
+    const absEnd = origin + byteOffset + 2;
+    const segEnd = seg.words * WORD_BYTES;
+    if (byteOffset >= 0 && absEnd <= origin + this.dwords * WORD_BYTES && absEnd <= segEnd) {
+      storeU16(seg.data, origin + byteOffset, (value ^ dflt) & 0xffff);
+      return;
+    }
+    this.missU16(byteOffset, origin, segEnd);
   }
 
   setU32(byteOffset: number, value: number, dflt = 0): void {
-    const abs = this.word * WORD_BYTES + byteOffset;
-    this.bodyOk(abs + 4);
-    storeU32(this.data(), abs, (value ^ dflt) >>> 0);
+    const seg = this.builder.segs[this.seg]!;
+    const origin = this.word * WORD_BYTES;
+    const absEnd = origin + byteOffset + 4;
+    const segEnd = seg.words * WORD_BYTES;
+    if (byteOffset >= 0 && absEnd <= origin + this.dwords * WORD_BYTES && absEnd <= segEnd) {
+      storeU32(seg.data, origin + byteOffset, value ^ dflt);
+      return;
+    }
+    this.missU32(byteOffset, origin, segEnd);
   }
 
   setU64(byteOffset: number, value: bigint, dflt = 0n): void {
-    const abs = this.word * WORD_BYTES + byteOffset;
-    this.bodyOk(abs + 8);
-    storeU64(this.data(), abs, value ^ dflt);
+    const seg = this.builder.segs[this.seg]!;
+    const origin = this.word * WORD_BYTES;
+    const absEnd = origin + byteOffset + 8;
+    const segEnd = seg.words * WORD_BYTES;
+    if (byteOffset >= 0 && absEnd <= origin + this.dwords * WORD_BYTES && absEnd <= segEnd) {
+      storeU64(seg.data, origin + byteOffset, value ^ dflt);
+      return;
+    }
+    this.missU64(byteOffset, origin, segEnd);
   }
 
   setF32(byteOffset: number, value: number, dflt = 0): void {
-    const abs = this.word * WORD_BYTES + byteOffset;
-    this.bodyOk(abs + 4);
-    storeU32(this.data(), abs, (f32ToBits(value) ^ f32ToBits(dflt)) >>> 0);
+    const seg = this.builder.segs[this.seg]!;
+    const origin = this.word * WORD_BYTES;
+    const absEnd = origin + byteOffset + 4;
+    const segEnd = seg.words * WORD_BYTES;
+    if (byteOffset >= 0 && absEnd <= origin + this.dwords * WORD_BYTES && absEnd <= segEnd) {
+      storeU32(seg.data, origin + byteOffset, f32ToBits(value) ^ f32ToBits(dflt));
+      return;
+    }
+    this.missU32(byteOffset, origin, segEnd);
   }
 
   setF64(byteOffset: number, value: number, dflt = 0): void {
-    const abs = this.word * WORD_BYTES + byteOffset;
-    this.bodyOk(abs + 8);
-    storeU64(this.data(), abs, f64ToBits(value) ^ f64ToBits(dflt));
+    const seg = this.builder.segs[this.seg]!;
+    const origin = this.word * WORD_BYTES;
+    const absEnd = origin + byteOffset + 8;
+    const segEnd = seg.words * WORD_BYTES;
+    if (byteOffset >= 0 && absEnd <= origin + this.dwords * WORD_BYTES && absEnd <= segEnd) {
+      storeU64(seg.data, origin + byteOffset, f64ToBits(value) ^ f64ToBits(dflt));
+      return;
+    }
+    this.missU64(byteOffset, origin, segEnd);
   }
 
   setBool(bitOffset: number, value: boolean, dflt = false): void {
-    const abs = this.word * WORD_BYTES + ((bitOffset / 8) | 0);
-    this.bodyOk(abs + 1);
-    const bit = 1 << (bitOffset % 8);
-    const d = this.data();
-    const wire = value !== dflt;
-    if (wire) d[abs] = d[abs]! | bit;
-    else d[abs] = d[abs]! & ~bit;
+    const seg = this.builder.segs[this.seg]!;
+    const origin = this.word * WORD_BYTES;
+    const segEnd = seg.words * WORD_BYTES;
+    const byteEnd = origin + Math.floor(bitOffset / 8) + 1;
+    if (bitOffset >= 0 && bitOffset < this.dwords * 64 && byteEnd <= segEnd) {
+      const bit = 1 << (bitOffset & 7);
+      const data = seg.data;
+      const byte = byteEnd - 1;
+      if (value !== dflt) data[byte] = data[byte]! | bit;
+      else data[byte] = data[byte]! & ~bit;
+      return;
+    }
+    this.missBool(bitOffset, origin, segEnd);
   }
 
   /** Pointer slot at index. */
