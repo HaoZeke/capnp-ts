@@ -135,9 +135,12 @@ by `scripts/gen-sample-fixtures.sh` / `bun run fixtures` and checked in under
 `packages/runtime/test/golden/`. The RPC package additionally runs against a
 live capnp-C++ peer over TCP.
 
-Builder output is **not** claimed byte-identical without a documented alloc
-order; semantic build → serialize → decode is the bar and is green for
-AddressBook.
+In one segment `MessageBuilder` writes the same bytes as c-capnproto for the
+same calls, which `interop/run_c_twin.sh` checks with the library itself. The
+allocation order is in
+[docs/orgmode/architecture.org](docs/orgmode/architecture.org). Across segments
+the landing pads of far pointers are in other places; the content and the
+canonical form are the same.
 
 ## Install
 
@@ -338,7 +341,7 @@ packages/codegen/   @haozeke/capnpc-ts plugin (typed readers and builders)
 packages/rpc/       @haozeke/capnp-rpc vat (levels 1-3, streaming, membranes)
 schema/             addressbook, calculator Expression, u64probe, rpc
 scripts/            fixture regen and release checks against capnp CLI
-interop/            live capnp-C++ 1.4.0 RPC peer + offline c-capnproto sketch
+interop/            live capnp-C++ 1.4.0 RPC peer + live c-capnproto builder
 docs/orgmode/       architecture and RPC notes
 examples/           pi-admit-harness (Message.fromFlat Alice/Bob dogfood)
 ```
@@ -350,7 +353,7 @@ examples/           pi-admit-harness (Message.fromFlat Alice/Bob dogfood)
 | RPC inside `@haozeke/capnp` | Stays a separate package, `@haozeke/capnp-rpc`; the runtime does not depend on it |
 | Wrapping node-capnp / libcapnp | Pure TS only (Bun strip loaders and extension packs) |
 | Cap'n Web | Separate ecosystem |
-| Byte-identical *builder* output without documented alloc order | Semantic round-trip is the parity bar |
+| Byte-identical *builder* output across segments | The content and the canonical form are the parity bar there |
 
 ## Family
 
@@ -359,7 +362,7 @@ examples/           pi-admit-harness (Message.fromFlat Alice/Bob dogfood)
 | TypeScript | this repo | Wire runtime + `capnpc-ts` typed code generation |
 | Fortran | [capnp-fortran](https://github.com/HaoZeke/capnp-fortran) | Serialization + RPC parity bar |
 | Janet | [capnp-janet](https://github.com/HaoZeke/capnp-janet) | Ship lessons (`List(Text)` C=6, pack 0xff) |
-| C | [c-capnproto](https://github.com/HaoZeke/c-capnproto) | Offline twin sketch (`interop/emit_c_twin.c`); shares `schema/rpc-threeparty.capnp` |
+| C | [c-capnproto](https://github.com/HaoZeke/c-capnproto) | Same builder bytes in one segment (`interop/run_c_twin.sh`); shares `schema/rpc-threeparty.capnp` |
 | Spec CLI | Cap'n C++ 1.4.0 `capnp` | encode / packed / canonical oracle |
 
 Shared AddressBook schema id: `@0x9eb32e19f86ee174`.

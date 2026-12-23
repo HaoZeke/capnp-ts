@@ -10,17 +10,29 @@ Cap'n Proto C++ 1.4.0).
 `@haozeke/capnp-rpc` against a real `capnp::EzRpcServer` / `EzRpcClient` in
 both directions over TCP (`pixi run rpc-interop`).
 
-## Offline c-capnproto twin sketch
+## Live c-capnproto builder
 
-`emit_c_twin.c` builds a tiny framed message with the same alloc order used
-by capnp-fortran `interop/golden_master.c` (root struct, text, composite
-list). Needs HaoZeke/c-capnproto headers (`capnp_c.h`) on the include path:
+`run_c_twin.sh` compares `MessageBuilder` with the builder of
+[c-capnproto](https://github.com/HaoZeke/c-capnproto). It needs a C compiler
+and a checkout of that library:
 
 ```console
-$ cc -I/path/to/c-capnproto -o /tmp/emit_c_twin emit_c_twin.c \
-    /path/to/c-capnproto/libcapnp_c.a
-$ /tmp/emit_c_twin > golden/c_twin_demo.bin
+$ bash interop/run_c_twin.sh ../c-capnproto
 ```
 
-`golden/c_twin_demo.bin` is a checked-in sample frame for offline decode
-experiments; it is not a Tier A identity claim against the TS builder.
+- `c_twin_cases.ts` builds each message with `MessageBuilder` and writes down
+  the same calls for C.
+- `c_twin.c` makes these calls with c-capnproto, and prints what it reads from
+  the bytes it is given.
+- `c_twin.ts` compares the two, for the named messages and for random ones
+  (`--random N`, `--seed S`).
+
+In one segment the framed, the packed and the canonical bytes are equal. In
+small segments the landing pads of far pointers are in different places, so
+there the canonical bytes are compared, and each side reads the bytes of the
+other. The allocation order is in
+[docs/orgmode/architecture.org](../docs/orgmode/architecture.org).
+
+`golden/c_twin.txt` holds what C writes for the named messages.
+`packages/runtime/test/c-twin.test.ts` reads it, so that test needs no C
+compiler. `--write` renews the file.

@@ -10,7 +10,7 @@
 | schema | Sample schemas shared with the golden scripts |
 | examples/guide | Runnable samples for the guides |
 | examples/pi-admit-harness | AddressBook reader used as a small application |
-| interop | Cap'n Proto C++ 1.4.0 peer and the scripts that call it |
+| interop | Cap'n Proto C++ 1.4.0 peer and the scripts that call it. Also the comparison with =c-capnproto= |
 | scripts | Fixture regen and release checks. Also the Cap'n Proto 1.4.0 installer |
 | docs/orgmode | Manual sources. The site exports them to =docs/source/*.rst= |
 | docs/newsfragments | Towncrier fragments |
@@ -57,6 +57,15 @@ The sources and the generated modules hold only syntax that can be removed: no p
 The compiler options =erasableSyntaxOnly= and =verbatimModuleSyntax= report the rest, and =packages/codegen/test/node-source.test.ts= starts Node on the sources.
 
 The C++ RPC peer is built and run with the Pixi tasks =build-peer= and =rpc-interop=, which call =interop/build-peer.sh= and =interop/run_rpc_interop.sh=.
+
+The comparison with the builder of =c-capnproto= needs a C compiler and a checkout of that library:
+
+#+begin_src console
+$ bash interop/run_c_twin.sh ../c-capnproto
+#+end_src
+
+=--random N= and =--seed S= choose the random messages.
+=--write= renews =interop/golden/c_twin.txt=, which =packages/runtime/test/c-twin.test.ts= reads.
 
 =prek run -a= is the lint job in =.github/workflows/ci_prek.yml=.
 It runs the hooks in =prek.toml=, including typecheck via =bun run build= when TypeScript or JSON changes.
