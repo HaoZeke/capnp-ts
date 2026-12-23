@@ -1,7 +1,7 @@
 project = "capnp-ts"
 copyright = "2026, Rohit Goswami"
 author = "Rohit Goswami"
-release = "0.2.2"
+release = "0.2.3"
 
 extensions = [
     "sphinx_copybutton",

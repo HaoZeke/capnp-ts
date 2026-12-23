@@ -8,6 +8,13 @@ Pre-1.0 minor releases may include breaking API changes.
 
 <!-- towncrier release notes start -->
 
+## [0.2.3] - 2026-12-23
+
+### Developer
+
+- The README says how Yarn and pnpm install the packages from the tarballs of a release.
+
+
 ## [0.2.2] - 2026-12-23
 
 ### Fixed

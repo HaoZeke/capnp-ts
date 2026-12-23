@@ -8,7 +8,7 @@ Pure TypeScript [Cap'n Proto](https://capnproto.org) wire runtime and
 zero-copy segment views, defensive traversal limits, and CLI golden parity
 where claimed.
 
-**Status:** `0.2.2`. Runtime ships a message reader, stream
+**Status:** `0.2.3`. Runtime ships a message reader, stream
 framing, multi-segment builder, packed codec, canonical form, orphans,
 deep-copy, and list upgrade/downgrade views. Packed and canonical match
 Cap'n C++ 1.4.0 AddressBook goldens **byte-for-byte** (see
@@ -153,9 +153,9 @@ The packages are not on the npm registry. Every
 with their SHA-256 sums, and npm installs a tarball from its address:
 
 ```console
-$ npm install https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.2/haozeke-capnp-0.2.2.tgz
-$ npm install https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.2/haozeke-capnp-rpc-0.2.2.tgz
-$ npm install --save-dev https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.2/haozeke-capnpc-ts-0.2.2.tgz
+$ npm install https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.3/haozeke-capnp-0.2.3.tgz
+$ npm install https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.3/haozeke-capnp-rpc-0.2.3.tgz
+$ npm install --save-dev https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.3/haozeke-capnpc-ts-0.2.3.tgz
 ```
 
 The runtime comes first. The other two depend on it, and npm takes the one that
@@ -165,15 +165,15 @@ its address before you add those two. Bun reads it in `package.json`:
 ```json
 {
   "overrides": {
-    "@haozeke/capnp": "https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.2/haozeke-capnp-0.2.2.tgz"
+    "@haozeke/capnp": "https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.3/haozeke-capnp-0.2.3.tgz"
   }
 }
 ```
 
 ```console
-$ bun add https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.2/haozeke-capnp-0.2.2.tgz
-$ bun add https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.2/haozeke-capnp-rpc-0.2.2.tgz
-$ bun add --dev https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.2/haozeke-capnpc-ts-0.2.2.tgz
+$ bun add https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.3/haozeke-capnp-0.2.3.tgz
+$ bun add https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.3/haozeke-capnp-rpc-0.2.3.tgz
+$ bun add --dev https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.3/haozeke-capnpc-ts-0.2.3.tgz
 ```
 
 Yarn reads the same entry under the name `resolutions`. pnpm reads it in
@@ -182,7 +182,7 @@ which lets the dependencies of every package come from an address:
 
 ```yaml
 overrides:
-  "@haozeke/capnp": https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.2/haozeke-capnp-0.2.2.tgz
+  "@haozeke/capnp": https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.3/haozeke-capnp-0.2.3.tgz
 blockExoticSubdeps: false
 ```
 
