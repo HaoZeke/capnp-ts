@@ -6,7 +6,7 @@ The commands are the ones the repository scripts and CI jobs run.
 
 * Install
 
-Three packages are published from this repository.
+This repository holds three packages.
 
 | Package | Role |
 | @haozeke/capnp | Wire runtime, reflection, text and JSON codecs, capnp-ts CLI |
@@ -64,9 +64,11 @@ The same script is the route on a machine that does not use Pixi.
 
 ** Packed tarballs
 
-CI packs each package with =npm pack= after =bun run build= and installs the tarballs into a fresh project.
+The packages are not on the npm registry.
+Every release has them as tarballs, which npm and Bun install from their addresses.
+[[https://github.com/HaoZeke/capnp-ts#in-a-project][The README]] has the commands, and the release workflow runs them in empty projects.
+CI also packs each package with =npm pack= after =bun run build= and installs the tarballs into a fresh project.
 That is the install path for a consumer that is not inside this workspace.
-The published names are the package names above.
 Inside this workspace, import =@haozeke/capnp= and =@haozeke/capnp-rpc=.
 Bun resolves them through the workspace.
 

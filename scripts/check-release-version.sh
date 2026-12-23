@@ -169,6 +169,18 @@ else
   done <<< "${readme_tarballs}"
 fi
 
+# The install commands name the release that holds the tarballs.
+readme_downloads="$(grep -oE 'releases/download/[^/[:space:]]+/' "${root}/README.md" || true)"
+if [[ -z "${readme_downloads}" ]]; then
+  fail "README.md: missing releases/download/v<version>/ address"
+else
+  while IFS= read -r download; do
+    if [[ "${download}" != "releases/download/v${expected}/" ]]; then
+      fail "README.md: address '${download}' disagrees with '${expected}'"
+    fi
+  done <<< "${readme_downloads}"
+fi
+
 tag=""
 if [[ $# -ge 1 ]]; then
   tag="${1#refs/tags/}"

@@ -162,14 +162,17 @@ planned[cli] = replace_exact(read_text(cli), cli_old, cli_new, 1, cli)
 
 readme = "README.md"
 readme_text = read_text(readme)
+# The address of a tarball names the version twice: as the tag of the release
+# and in the file name.
 tarball = re.compile(
+    r"(?:releases/download/v" + re.escape(old) + r"/)?"
     r"haozeke-(?:capnpc-ts|capnp-rpc|capnp)-" + re.escape(old) + r"\.tgz"
 )
 if not tarball.search(readme_text):
     fail(f"{readme}: no haozeke tarball name at {old}")
 
 def tarball_repl(match):
-    return match.group(0).replace(old, new, 1)
+    return match.group(0).replace(old, new)
 
 planned[readme] = replace_exact(
     tarball.sub(tarball_repl, readme_text),

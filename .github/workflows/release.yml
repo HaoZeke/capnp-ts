@@ -1,12 +1,14 @@
 # Tag-triggered release: verify main ancestry and versions, run the full CI
 # suite (including pycapnp, CLI goldens, and live C++ 1.4.0 RPC interop),
 # pack dist-only npm tarballs with SHA-256 checksums, create the GitHub
-# release (or refresh its notes when that release already exists), and
-# optionally publish to npm when NPM_TOKEN is set.
+# release (or refresh its notes when that release already exists), install it
+# with the commands of the README, and optionally publish to npm when NPM_TOKEN
+# is set.
 #
 # A run started by hand rehearses the release of the version in the tree: it
 # builds, tests, packs and smokes the same way, skips the two checks that need
-# a tag, and publishes nothing.
+# a tag, and publishes nothing. The commands of the README then install the
+# release that the tree names, which is the last one.
 name: release
 
 on:
@@ -345,6 +347,30 @@ jobs:
               exit 1
             fi
           fi
+
+  install:
+    name: Install as the README says
+    if: >-
+      !cancelled()
+      && needs.build.result == 'success'
+      && (needs.github-release.result == 'success' || github.ref_type != 'tag')
+    needs: [build, github-release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.5"
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+
+      - name: Run the commands in empty projects
+        run: bun scripts/try-install.ts
 
   npm-publish:
     name: Publish to npm

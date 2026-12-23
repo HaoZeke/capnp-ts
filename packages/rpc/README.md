@@ -9,9 +9,9 @@ notes and [README.md](../../README.md) for the family parity table.
 
 ## Install
 
-```console
-$ npm install @haozeke/capnp @haozeke/capnp-rpc
-```
+The package is not on the npm registry. Every release has it as a tarball that
+npm and Bun install from its address, after the one of `@haozeke/capnp`: see
+[In a project](../../README.md#in-a-project) for the commands.
 
 Node >= 18 or Bun. Pure ESM; no native addon.
 
