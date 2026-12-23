@@ -89,7 +89,11 @@ function sendStreaming(
 /** One pending question; `Finish` goes out when the last reference is dropped. */
 export class QuestionRef {
   private refs = 1;
-  constructor(private readonly onZero: () => void) {}
+  private readonly onZero: () => void;
+
+  constructor(onZero: () => void) {
+    this.onZero = onZero;
+  }
 
   addRef(): this {
     this.refs++;
@@ -140,14 +144,13 @@ export class ImportClient extends RefHook implements RpcClientHook {
   /** FD received with this import. Closed on drop only when this process owns it. */
   private attachedFd: number | undefined;
   private ownsFd = false;
+  private readonly host: RemoteHost;
+  readonly importId: number;
 
-  constructor(
-    private readonly host: RemoteHost,
-    readonly importId: number,
-    fd?: number,
-    ownsFd = false,
-  ) {
+  constructor(host: RemoteHost, importId: number, fd?: number, ownsFd = false) {
     super();
+    this.host = host;
+    this.importId = importId;
     this.flow = host.createFlowController();
     this.attachedFd = fd;
     this.ownsFd = ownsFd && fd !== undefined;
@@ -250,14 +253,22 @@ export class ImportClient extends RefHook implements RpcClientHook {
 export class PipelineClient extends RefHook implements RpcClientHook {
   flow: WindowFlowController;
   readonly adoptedFlows: WindowFlowController[] = [];
+  private readonly host: RemoteHost;
+  private readonly question: QuestionRef;
+  private readonly questionId: number;
+  private readonly ops: readonly number[];
 
   constructor(
-    private readonly host: RemoteHost,
-    private readonly question: QuestionRef,
-    private readonly questionId: number,
-    private readonly ops: readonly number[],
+    host: RemoteHost,
+    question: QuestionRef,
+    questionId: number,
+    ops: readonly number[],
   ) {
     super();
+    this.host = host;
+    this.question = question;
+    this.questionId = questionId;
+    this.ops = ops;
     this.flow = host.createFlowController();
   }
 
@@ -347,15 +358,19 @@ export class PromiseClient extends RefHook implements RpcClientHook {
   private disposed = false;
   private readonly more = new Settle<ClientHook>();
   private readonly adoptedFlows: WindowFlowController[] = [];
+  private readonly host: RemoteHost;
+  /** The import this promise rides on, if it is one. */
+  readonly importId: number | undefined;
 
   constructor(
-    private readonly host: RemoteHost,
+    host: RemoteHost,
     initial: RpcClientHook,
     eventual: Settle<ClientHook>,
-    /** The import this promise rides on, if it is one. */
-    readonly importId: number | undefined,
+    importId: number | undefined,
   ) {
     super();
+    this.host = host;
+    this.importId = importId;
     this.cap = initial;
     eventual.onSettled((s) => {
       if (s.state === "ok") this.resolve(s.value, false);

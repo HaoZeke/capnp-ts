@@ -3,7 +3,8 @@ name: prek
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, develop]
+  workflow_dispatch:
 
 concurrency:
   group: prek-${{ github.workflow }}-${{ github.ref }}

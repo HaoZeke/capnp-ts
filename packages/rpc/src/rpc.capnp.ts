@@ -64,7 +64,7 @@ export const Message = {
 export type Message = (typeof Message)[keyof typeof Message];
 
 export function Message_getUnimplemented(ptr: Ptr): Message_Ptr {
-  return ptr.getP(0, "struct") as Message_Ptr;
+  return ptr.readStructPointer(0) as Message_Ptr;
 }
 
 export function Message_setUnimplemented(ptr: StructBuilder, value: Message_Ptr): void {
@@ -78,7 +78,7 @@ export function Message_initUnimplemented(ptr: StructBuilder): StructBuilder {
 }
 
 export function Message_getAbort(ptr: Ptr): Exception_Ptr {
-  return ptr.getP(0, "struct") as Exception_Ptr;
+  return ptr.readStructPointer(0) as Exception_Ptr;
 }
 
 export function Message_setAbort(ptr: StructBuilder, value: Exception_Ptr): void {
@@ -92,7 +92,7 @@ export function Message_initAbort(ptr: StructBuilder): StructBuilder {
 }
 
 export function Message_getCall(ptr: Ptr): Call_Ptr {
-  return ptr.getP(0, "struct") as Call_Ptr;
+  return ptr.readStructPointer(0) as Call_Ptr;
 }
 
 export function Message_setCall(ptr: StructBuilder, value: Call_Ptr): void {
@@ -106,7 +106,7 @@ export function Message_initCall(ptr: StructBuilder): StructBuilder {
 }
 
 export function Message_getReturn(ptr: Ptr): Return_Ptr {
-  return ptr.getP(0, "struct") as Return_Ptr;
+  return ptr.readStructPointer(0) as Return_Ptr;
 }
 
 export function Message_setReturn(ptr: StructBuilder, value: Return_Ptr): void {
@@ -120,7 +120,7 @@ export function Message_initReturn(ptr: StructBuilder): StructBuilder {
 }
 
 export function Message_getFinish(ptr: Ptr): Finish_Ptr {
-  return ptr.getP(0, "struct") as Finish_Ptr;
+  return ptr.readStructPointer(0) as Finish_Ptr;
 }
 
 export function Message_setFinish(ptr: StructBuilder, value: Finish_Ptr): void {
@@ -134,7 +134,7 @@ export function Message_initFinish(ptr: StructBuilder): StructBuilder {
 }
 
 export function Message_getResolve(ptr: Ptr): Resolve_Ptr {
-  return ptr.getP(0, "struct") as Resolve_Ptr;
+  return ptr.readStructPointer(0) as Resolve_Ptr;
 }
 
 export function Message_setResolve(ptr: StructBuilder, value: Resolve_Ptr): void {
@@ -148,7 +148,7 @@ export function Message_initResolve(ptr: StructBuilder): StructBuilder {
 }
 
 export function Message_getRelease(ptr: Ptr): Release_Ptr {
-  return ptr.getP(0, "struct") as Release_Ptr;
+  return ptr.readStructPointer(0) as Release_Ptr;
 }
 
 export function Message_setRelease(ptr: StructBuilder, value: Release_Ptr): void {
@@ -162,7 +162,7 @@ export function Message_initRelease(ptr: StructBuilder): StructBuilder {
 }
 
 export function Message_getObsoleteSave(ptr: Ptr): CapnpAnyPointer {
-  return ptr.getP(0) as CapnpAnyPointer;
+  return ptr.getAnyPointer(0) as CapnpAnyPointer;
 }
 
 export function Message_setObsoleteSave(ptr: StructBuilder, value: CapnpAnyPointer): void {
@@ -171,7 +171,7 @@ export function Message_setObsoleteSave(ptr: StructBuilder, value: CapnpAnyPoint
 }
 
 export function Message_getBootstrap(ptr: Ptr): Bootstrap_Ptr {
-  return ptr.getP(0, "struct") as Bootstrap_Ptr;
+  return ptr.readStructPointer(0) as Bootstrap_Ptr;
 }
 
 export function Message_setBootstrap(ptr: StructBuilder, value: Bootstrap_Ptr): void {
@@ -185,7 +185,7 @@ export function Message_initBootstrap(ptr: StructBuilder): StructBuilder {
 }
 
 export function Message_getObsoleteDelete(ptr: Ptr): CapnpAnyPointer {
-  return ptr.getP(0) as CapnpAnyPointer;
+  return ptr.getAnyPointer(0) as CapnpAnyPointer;
 }
 
 export function Message_setObsoleteDelete(ptr: StructBuilder, value: CapnpAnyPointer): void {
@@ -194,7 +194,7 @@ export function Message_setObsoleteDelete(ptr: StructBuilder, value: CapnpAnyPoi
 }
 
 export function Message_getProvide(ptr: Ptr): Provide_Ptr {
-  return ptr.getP(0, "struct") as Provide_Ptr;
+  return ptr.readStructPointer(0) as Provide_Ptr;
 }
 
 export function Message_setProvide(ptr: StructBuilder, value: Provide_Ptr): void {
@@ -208,7 +208,7 @@ export function Message_initProvide(ptr: StructBuilder): StructBuilder {
 }
 
 export function Message_getAccept(ptr: Ptr): Accept_Ptr {
-  return ptr.getP(0, "struct") as Accept_Ptr;
+  return ptr.readStructPointer(0) as Accept_Ptr;
 }
 
 export function Message_setAccept(ptr: StructBuilder, value: Accept_Ptr): void {
@@ -222,7 +222,7 @@ export function Message_initAccept(ptr: StructBuilder): StructBuilder {
 }
 
 export function Message_getJoin(ptr: Ptr): Join_Ptr {
-  return ptr.getP(0, "struct") as Join_Ptr;
+  return ptr.readStructPointer(0) as Join_Ptr;
 }
 
 export function Message_setJoin(ptr: StructBuilder, value: Join_Ptr): void {
@@ -236,7 +236,7 @@ export function Message_initJoin(ptr: StructBuilder): StructBuilder {
 }
 
 export function Message_getDisembargo(ptr: Ptr): Disembargo_Ptr {
-  return ptr.getP(0, "struct") as Disembargo_Ptr;
+  return ptr.readStructPointer(0) as Disembargo_Ptr;
 }
 
 export function Message_setDisembargo(ptr: StructBuilder, value: Disembargo_Ptr): void {
@@ -312,7 +312,7 @@ export function Call_setQuestionId(ptr: StructBuilder, value: number, dflt = 0):
 }
 
 export function Call_getTarget(ptr: Ptr): MessageTarget_Ptr {
-  return ptr.getP(0, "struct") as MessageTarget_Ptr;
+  return ptr.readStructPointer(0) as MessageTarget_Ptr;
 }
 
 export function Call_setTarget(ptr: StructBuilder, value: MessageTarget_Ptr): void {
@@ -340,7 +340,7 @@ export function Call_setMethodId(ptr: StructBuilder, value: number, dflt = 0): v
 }
 
 export function Call_getParams(ptr: Ptr): Payload_Ptr {
-  return ptr.getP(1, "struct") as Payload_Ptr;
+  return ptr.readStructPointer(1) as Payload_Ptr;
 }
 
 export function Call_setParams(ptr: StructBuilder, value: Payload_Ptr): void {
@@ -424,7 +424,7 @@ export function Return_setReleaseParamCaps(ptr: StructBuilder, value: boolean, d
 }
 
 export function Return_getResults(ptr: Ptr): Payload_Ptr {
-  return ptr.getP(0, "struct") as Payload_Ptr;
+  return ptr.readStructPointer(0) as Payload_Ptr;
 }
 
 export function Return_setResults(ptr: StructBuilder, value: Payload_Ptr): void {
@@ -438,7 +438,7 @@ export function Return_initResults(ptr: StructBuilder): StructBuilder {
 }
 
 export function Return_getException(ptr: Ptr): Exception_Ptr {
-  return ptr.getP(0, "struct") as Exception_Ptr;
+  return ptr.readStructPointer(0) as Exception_Ptr;
 }
 
 export function Return_setException(ptr: StructBuilder, value: Exception_Ptr): void {
@@ -469,7 +469,7 @@ export function Return_setTakeFromOtherQuestion(ptr: StructBuilder, value: numbe
 }
 
 export function Return_getAcceptFromThirdParty(ptr: Ptr): CapnpAnyPointer {
-  return ptr.getP(0) as CapnpAnyPointer;
+  return ptr.getAnyPointer(0) as CapnpAnyPointer;
 }
 
 export function Return_setAcceptFromThirdParty(ptr: StructBuilder, value: CapnpAnyPointer): void {
@@ -542,7 +542,7 @@ export function Resolve_setPromiseId(ptr: StructBuilder, value: number, dflt = 0
 }
 
 export function Resolve_getCap(ptr: Ptr): CapDescriptor_Ptr {
-  return ptr.getP(0, "struct") as CapDescriptor_Ptr;
+  return ptr.readStructPointer(0) as CapDescriptor_Ptr;
 }
 
 export function Resolve_setCap(ptr: StructBuilder, value: CapDescriptor_Ptr): void {
@@ -556,7 +556,7 @@ export function Resolve_initCap(ptr: StructBuilder): StructBuilder {
 }
 
 export function Resolve_getException(ptr: Ptr): Exception_Ptr {
-  return ptr.getP(0, "struct") as Exception_Ptr;
+  return ptr.readStructPointer(0) as Exception_Ptr;
 }
 
 export function Resolve_setException(ptr: StructBuilder, value: Exception_Ptr): void {
@@ -608,7 +608,7 @@ export function Bootstrap_setQuestionId(ptr: StructBuilder, value: number, dflt 
 }
 
 export function Bootstrap_getDeprecatedObjectId(ptr: Ptr): CapnpAnyPointer {
-  return ptr.getP(0) as CapnpAnyPointer;
+  return ptr.getAnyPointer(0) as CapnpAnyPointer;
 }
 
 export function Bootstrap_setDeprecatedObjectId(ptr: StructBuilder, value: CapnpAnyPointer): void {
@@ -631,7 +631,7 @@ export function Provide_setQuestionId(ptr: StructBuilder, value: number, dflt = 
 }
 
 export function Provide_getTarget(ptr: Ptr): MessageTarget_Ptr {
-  return ptr.getP(0, "struct") as MessageTarget_Ptr;
+  return ptr.readStructPointer(0) as MessageTarget_Ptr;
 }
 
 export function Provide_setTarget(ptr: StructBuilder, value: MessageTarget_Ptr): void {
@@ -643,7 +643,7 @@ export function Provide_initTarget(ptr: StructBuilder): StructBuilder {
 }
 
 export function Provide_getRecipient(ptr: Ptr): CapnpAnyPointer {
-  return ptr.getP(1) as CapnpAnyPointer;
+  return ptr.getAnyPointer(1) as CapnpAnyPointer;
 }
 
 export function Provide_setRecipient(ptr: StructBuilder, value: CapnpAnyPointer): void {
@@ -666,7 +666,7 @@ export function Accept_setQuestionId(ptr: StructBuilder, value: number, dflt = 0
 }
 
 export function Accept_getProvision(ptr: Ptr): CapnpAnyPointer {
-  return ptr.getP(0) as CapnpAnyPointer;
+  return ptr.getAnyPointer(0) as CapnpAnyPointer;
 }
 
 export function Accept_setProvision(ptr: StructBuilder, value: CapnpAnyPointer): void {
@@ -697,7 +697,7 @@ export function Join_setQuestionId(ptr: StructBuilder, value: number, dflt = 0):
 }
 
 export function Join_getTarget(ptr: Ptr): MessageTarget_Ptr {
-  return ptr.getP(0, "struct") as MessageTarget_Ptr;
+  return ptr.readStructPointer(0) as MessageTarget_Ptr;
 }
 
 export function Join_setTarget(ptr: StructBuilder, value: MessageTarget_Ptr): void {
@@ -709,7 +709,7 @@ export function Join_initTarget(ptr: StructBuilder): StructBuilder {
 }
 
 export function Join_getKeyPart(ptr: Ptr): CapnpAnyPointer {
-  return ptr.getP(1) as CapnpAnyPointer;
+  return ptr.getAnyPointer(1) as CapnpAnyPointer;
 }
 
 export function Join_setKeyPart(ptr: StructBuilder, value: CapnpAnyPointer): void {
@@ -724,7 +724,7 @@ export const Disembargo_pointerCount = 1;
 export type Disembargo_Ptr = Ptr;
 
 export function Disembargo_getTarget(ptr: Ptr): MessageTarget_Ptr {
-  return ptr.getP(0, "struct") as MessageTarget_Ptr;
+  return ptr.readStructPointer(0) as MessageTarget_Ptr;
 }
 
 export function Disembargo_setTarget(ptr: StructBuilder, value: MessageTarget_Ptr): void {
@@ -775,7 +775,7 @@ export function Call_sendResultsTo_setYourself(ptr: StructBuilder): void {
 }
 
 export function Call_sendResultsTo_getThirdParty(ptr: Ptr): CapnpAnyPointer {
-  return ptr.getP(2) as CapnpAnyPointer;
+  return ptr.getAnyPointer(2) as CapnpAnyPointer;
 }
 
 export function Call_sendResultsTo_setThirdParty(ptr: StructBuilder, value: CapnpAnyPointer): void {
@@ -810,7 +810,7 @@ export function MessageTarget_setImportedCap(ptr: StructBuilder, value: number, 
 }
 
 export function MessageTarget_getPromisedAnswer(ptr: Ptr): PromisedAnswer_Ptr {
-  return ptr.getP(0, "struct") as PromisedAnswer_Ptr;
+  return ptr.readStructPointer(0) as PromisedAnswer_Ptr;
 }
 
 export function MessageTarget_setPromisedAnswer(ptr: StructBuilder, value: PromisedAnswer_Ptr): void {
@@ -831,7 +831,7 @@ export const Payload_pointerCount = 2;
 export type Payload_Ptr = Ptr;
 
 export function Payload_getContent(ptr: Ptr): CapnpAnyPointer {
-  return ptr.getP(0) as CapnpAnyPointer;
+  return ptr.getAnyPointer(0) as CapnpAnyPointer;
 }
 
 export function Payload_setContent(ptr: StructBuilder, value: CapnpAnyPointer): void {
@@ -839,7 +839,7 @@ export function Payload_setContent(ptr: StructBuilder, value: CapnpAnyPointer): 
 }
 
 export function Payload_getCapTable(ptr: Ptr): Ptr {
-  return ptr.getP(1) as Ptr;
+  return ptr.readListPointer(1) as Ptr;
 }
 
 export function Payload_getCapTableLen(ptr: Ptr): number {
@@ -874,7 +874,7 @@ export function PromisedAnswer_setQuestionId(ptr: StructBuilder, value: number, 
 }
 
 export function PromisedAnswer_getTransform(ptr: Ptr): Ptr {
-  return ptr.getP(0) as Ptr;
+  return ptr.readListPointer(0) as Ptr;
 }
 
 export function PromisedAnswer_getTransformLen(ptr: Ptr): number {
@@ -976,7 +976,7 @@ export function CapDescriptor_setReceiverHosted(ptr: StructBuilder, value: numbe
 }
 
 export function CapDescriptor_getReceiverAnswer(ptr: Ptr): PromisedAnswer_Ptr {
-  return ptr.getP(0, "struct") as PromisedAnswer_Ptr;
+  return ptr.readStructPointer(0) as PromisedAnswer_Ptr;
 }
 
 export function CapDescriptor_setReceiverAnswer(ptr: StructBuilder, value: PromisedAnswer_Ptr): void {
@@ -990,7 +990,7 @@ export function CapDescriptor_initReceiverAnswer(ptr: StructBuilder): StructBuil
 }
 
 export function CapDescriptor_getThirdPartyHosted(ptr: Ptr): ThirdPartyCapDescriptor_Ptr {
-  return ptr.getP(0, "struct") as ThirdPartyCapDescriptor_Ptr;
+  return ptr.readStructPointer(0) as ThirdPartyCapDescriptor_Ptr;
 }
 
 export function CapDescriptor_setThirdPartyHosted(ptr: StructBuilder, value: ThirdPartyCapDescriptor_Ptr): void {
@@ -1019,7 +1019,7 @@ export const ThirdPartyCapDescriptor_pointerCount = 1;
 export type ThirdPartyCapDescriptor_Ptr = Ptr;
 
 export function ThirdPartyCapDescriptor_getId(ptr: Ptr): CapnpAnyPointer {
-  return ptr.getP(0) as CapnpAnyPointer;
+  return ptr.getAnyPointer(0) as CapnpAnyPointer;
 }
 
 export function ThirdPartyCapDescriptor_setId(ptr: StructBuilder, value: CapnpAnyPointer): void {

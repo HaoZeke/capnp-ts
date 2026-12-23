@@ -5479,7 +5479,7 @@ class StreamTransport
 
 ***** capnp-rpc.StreamTransport.new
 #+begin_src text
-new StreamTransport(write: (bytes: Uint8Array) => void, sendBufferSize?: (() => number | undefined) | undefined): StreamTransport
+new StreamTransport(write: (bytes: Uint8Array) => void, sendBufferSize?: () => number | undefined): StreamTransport
 #+end_src
 
 ***** capnp-rpc.StreamTransport.getSendBufferSize
@@ -6393,7 +6393,7 @@ class QueuedClient
 
 ***** capnp-rpc.QueuedClient.new
 #+begin_src text
-new QueuedClient(eventual: Settle<ClientHook>, onPendingDispose?: (() => void) | undefined): QueuedClient
+new QueuedClient(eventual: Settle<ClientHook>, onPendingDispose?: () => void): QueuedClient
 #+end_src
 
 ***** capnp-rpc.QueuedClient.addRef
@@ -6448,7 +6448,7 @@ class RpcError
 
 ***** capnp-rpc.RpcError.new
 #+begin_src text
-new RpcError(message: string, type?: ExceptionType, remoteTrace?: string | undefined, wireType?: number | undefined): RpcError
+new RpcError(message: string, type?: ExceptionType, remoteTrace?: string, wireType?: number): RpcError
 #+end_src
 
 ***** capnp-rpc.RpcError.type

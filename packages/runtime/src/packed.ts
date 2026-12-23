@@ -206,8 +206,11 @@ function startsWithFrame(flat: Uint8Array): boolean {
 
 class PackedReader {
   pos = 0;
+  private readonly input: Uint8Array;
 
-  constructor(private readonly input: Uint8Array) {}
+  constructor(input: Uint8Array) {
+    this.input = input;
+  }
 
   /** Read exactly `nbytes` (a multiple of 8) using one packed read. */
   readExact(nbytes: number): number[] {

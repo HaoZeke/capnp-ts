@@ -3,8 +3,9 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -22,6 +23,11 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: "1.4.5"
+
+      # packages/codegen/test/node-source.test.ts starts this Node.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -75,6 +81,9 @@ jobs:
 
       - name: Level 3 frames still match the capnp CLI
         run: bash scripts/gen-rpc-frames.sh --check
+
+      - name: Generated modules still match capnpc-ts
+        run: bash scripts/gen-bindings.sh --check
 
       - name: Codegen smoke
         run: |
@@ -189,6 +198,41 @@ jobs:
           PATH="$bun_path" bunx --no-install capnpc-ts --version
           PATH="$bun_path" bun run codegen
           test -s addressbook.ts
+
+  # Node runs a .ts file by removing its types, so the sources and the modules
+  # that capnpc-ts writes need no build step there. 22.18.0 is the first
+  # release that does so without a flag.
+  node-source:
+    name: Node ${{ matrix.node-version }} runs the sources
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ["22.18.0", "24"]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: The runtime starts in a bare checkout
+        run: node packages/runtime/src/index.ts
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.5"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      # The plugin and the vat import the runtime by its package name, which
+      # leads to its dist.
+      - name: Build packages
+        run: bun run build
+
+      - name: Sources and generated modules run in Node
+        run: bun test --timeout 10000 packages/codegen/test/node-source.test.ts
 
   rpc-interop:
     name: live capnp-C++ RPC peer

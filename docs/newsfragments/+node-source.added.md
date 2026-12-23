@@ -1,0 +1,1 @@
+Node 22.18 and newer runs the modules that `capnpc-ts` writes as they are, without a build step. The generated client classes declare and assign their fields; before, they used parameter properties, which Node refuses. The sources of the three packages follow the same rule.

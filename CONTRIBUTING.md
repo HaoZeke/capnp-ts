@@ -58,7 +58,10 @@ lives in `interop/`. Fixture and release scripts live in `scripts/`.
 Plugin output is generated when you run `capnp compile`. It is not committed
 as the library. Golden frames under `packages/runtime/test/golden/` are
 committed and checked with `scripts/gen-sample-fixtures.sh --check` and
-`scripts/gen-rpc-frames.sh --check`.
+`scripts/gen-rpc-frames.sh --check`. The generated modules that the RPC
+package, the peer scripts and the example use are checked with
+`scripts/gen-bindings.sh --check`; run it without `--check` after a change to
+what the plugin writes.
 
 ## Documentation site
 
@@ -97,6 +100,9 @@ wrong, fix the regen script and document why in the commit message.
 
 - TypeScript strict ESM; match existing module layering
   (`kinds` → `endian` → `pointer` → `message` → codecs)
+- Only syntax that can be removed: no parameter properties, no `enum`, no
+  `namespace` with values, `import type` for types. Node 22.18 and newer then
+  runs the sources as they are; the typecheck reports the rest
 - Present-tense comments only (what/why); no temporal "after the fix" notes
 - Conventional Commits for subjects: `feat:`, `fix:`, `docs:`, `test:`,
   `refactor:`, `chore:`, …

@@ -191,6 +191,8 @@ for `Symbol.dispose`, and `AbortSignal` from `DOM`, `@types/node`, or
 
 Generated modules import `import type { Ptr } from "@haozeke/capnp"`. In this
 workspace, Bun resolves that to the runtime package via the workspace link.
+They hold only syntax that can be removed, so Bun and Node ≥ 22.18 run them
+without a build step.
 
 ## Quick start: AddressBook
 

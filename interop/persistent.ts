@@ -45,7 +45,7 @@ export const Persistent_SaveParams_typeParameters = ["SturdyRef", "Owner"] as co
 export const PERSISTENT_SAVE_PARAMS_SEAL_FOR_TYPE = "AnyPointer(parameter scope=0xc8cb212fcd9f5691 index=1)" as const;
 
 export function Persistent_SaveParams_getSealFor<SturdyRef extends CapnpAnyPointer = CapnpAnyPointer, Owner extends CapnpAnyPointer = CapnpAnyPointer>(ptr: Persistent_SaveParams_Ptr<SturdyRef, Owner>): Owner {
-  return ptr.getP(0) as Owner;
+  return ptr.getAnyPointer(0) as Owner;
 }
 
 export function Persistent_SaveParams_setSealFor<SturdyRef extends CapnpAnyPointer = CapnpAnyPointer, Owner extends CapnpAnyPointer = CapnpAnyPointer>(ptr: StructBuilder, value: Owner): void {
@@ -63,7 +63,7 @@ export const Persistent_SaveResults_typeParameters = ["SturdyRef", "Owner"] as c
 export const PERSISTENT_SAVE_RESULTS_STURDY_REF_TYPE = "AnyPointer(parameter scope=0xc8cb212fcd9f5691 index=0)" as const;
 
 export function Persistent_SaveResults_getSturdyRef<SturdyRef extends CapnpAnyPointer = CapnpAnyPointer, Owner extends CapnpAnyPointer = CapnpAnyPointer>(ptr: Persistent_SaveResults_Ptr<SturdyRef, Owner>): SturdyRef {
-  return ptr.getP(0) as SturdyRef;
+  return ptr.getAnyPointer(0) as SturdyRef;
 }
 
 export function Persistent_SaveResults_setSturdyRef<SturdyRef extends CapnpAnyPointer = CapnpAnyPointer, Owner extends CapnpAnyPointer = CapnpAnyPointer>(ptr: StructBuilder, value: SturdyRef): void {
@@ -82,8 +82,20 @@ export const Persistent_methods = {
 
 /** Calls Persistent methods on an imported capability. */
 export class PersistentClient {
+  private readonly conn: {
+    sendCall(
+      importedCapId: number,
+      interfaceId: bigint,
+      methodId: number,
+      fillParams?: (params: StructBuilder) => void,
+      paramsDwords?: number,
+      paramsPwords?: number,
+    ): number;
+  };
+  private readonly importedCapId: number;
+
   constructor(
-    private readonly conn: {
+    conn: {
       sendCall(
         importedCapId: number,
         interfaceId: bigint,
@@ -93,8 +105,11 @@ export class PersistentClient {
         paramsPwords?: number,
       ): number;
     },
-    private readonly importedCapId: number,
-  ) {}
+    importedCapId: number,
+  ) {
+    this.conn = conn;
+    this.importedCapId = importedCapId;
+  }
 
   /** Send Persistent.save; returns the questionId. */
   save(fillParams?: (params: StructBuilder) => void): number {

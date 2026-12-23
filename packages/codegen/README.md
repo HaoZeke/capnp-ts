@@ -25,6 +25,10 @@ $ pixi install          # from monorepo root
 $ pixi run -- capnp --version
 ```
 
+The modules it writes run as they are in Bun and in Node.js ≥ 22.18, which
+remove the types when they load a `.ts` file. Compile them for an older Node.js
+or for a browser.
+
 ## Compile examples
 
 In a consumer project with `@haozeke/capnpc-ts` installed (`node` and

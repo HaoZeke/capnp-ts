@@ -131,7 +131,7 @@ export function JoinResult_setSucceeded(ptr: StructBuilder, value: boolean, dflt
 }
 
 export function JoinResult_getCap(ptr: Ptr): CapnpCapability {
-  return ptr.getP(0) as CapnpCapability;
+  return ptr.getAnyPointer(0) as CapnpCapability;
 }
 
 export function JoinResult_setCap(ptr: StructBuilder, value: CapnpCapability): void {

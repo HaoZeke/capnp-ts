@@ -562,8 +562,20 @@ export const Counter_methods = {
 
 /** Calls Counter methods on an imported capability. */
 export class CounterClient {
+  private readonly conn: {
+    sendCall(
+      importedCapId: number,
+      interfaceId: bigint,
+      methodId: number,
+      fillParams?: (params: StructBuilder) => void,
+      paramsDwords?: number,
+      paramsPwords?: number,
+    ): number;
+  };
+  private readonly importedCapId: number;
+
   constructor(
-    private readonly conn: {
+    conn: {
       sendCall(
         importedCapId: number,
         interfaceId: bigint,
@@ -573,8 +585,11 @@ export class CounterClient {
         paramsPwords?: number,
       ): number;
     },
-    private readonly importedCapId: number,
-  ) {}
+    importedCapId: number,
+  ) {
+    this.conn = conn;
+    this.importedCapId = importedCapId;
+  }
 
   /** Send Counter.inc; returns the questionId. */
   inc(fillParams?: (params: StructBuilder) => void): number {
@@ -626,8 +641,20 @@ export const Sink_methods = {
 
 /** Calls Sink methods on an imported capability. */
 export class SinkClient {
+  private readonly conn: {
+    sendCall(
+      importedCapId: number,
+      interfaceId: bigint,
+      methodId: number,
+      fillParams?: (params: StructBuilder) => void,
+      paramsDwords?: number,
+      paramsPwords?: number,
+    ): number;
+  };
+  private readonly importedCapId: number;
+
   constructor(
-    private readonly conn: {
+    conn: {
       sendCall(
         importedCapId: number,
         interfaceId: bigint,
@@ -637,8 +664,11 @@ export class SinkClient {
         paramsPwords?: number,
       ): number;
     },
-    private readonly importedCapId: number,
-  ) {}
+    importedCapId: number,
+  ) {
+    this.conn = conn;
+    this.importedCapId = importedCapId;
+  }
 
   /** Send Sink.write; returns the questionId. */
   write(fillParams?: (params: StructBuilder) => void): number {
@@ -706,8 +736,20 @@ export const Keep_methods = {
 
 /** Calls Keep methods on an imported capability. */
 export class KeepClient {
+  private readonly conn: {
+    sendCall(
+      importedCapId: number,
+      interfaceId: bigint,
+      methodId: number,
+      fillParams?: (params: StructBuilder) => void,
+      paramsDwords?: number,
+      paramsPwords?: number,
+    ): number;
+  };
+  private readonly importedCapId: number;
+
   constructor(
-    private readonly conn: {
+    conn: {
       sendCall(
         importedCapId: number,
         interfaceId: bigint,
@@ -717,8 +759,11 @@ export class KeepClient {
         paramsPwords?: number,
       ): number;
     },
-    private readonly importedCapId: number,
-  ) {}
+    importedCapId: number,
+  ) {
+    this.conn = conn;
+    this.importedCapId = importedCapId;
+  }
 
   /** Send Keep.value; returns the questionId. */
   value(fillParams?: (params: StructBuilder) => void): number {
@@ -806,8 +851,20 @@ export const ECHO_SLOW_APPLIED_ANNOTATIONS = [{ id: 0xac7096ff8cfc9dcen }] as co
 
 /** Calls Echo methods on an imported capability. */
 export class EchoClient {
+  private readonly conn: {
+    sendCall(
+      importedCapId: number,
+      interfaceId: bigint,
+      methodId: number,
+      fillParams?: (params: StructBuilder) => void,
+      paramsDwords?: number,
+      paramsPwords?: number,
+    ): number;
+  };
+  private readonly importedCapId: number;
+
   constructor(
-    private readonly conn: {
+    conn: {
       sendCall(
         importedCapId: number,
         interfaceId: bigint,
@@ -817,8 +874,11 @@ export class EchoClient {
         paramsPwords?: number,
       ): number;
     },
-    private readonly importedCapId: number,
-  ) {}
+    importedCapId: number,
+  ) {
+    this.conn = conn;
+    this.importedCapId = importedCapId;
+  }
 
   /** Send Echo.ping; returns the questionId. */
   ping(fillParams?: (params: StructBuilder) => void): number {

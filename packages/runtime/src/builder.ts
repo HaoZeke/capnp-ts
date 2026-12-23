@@ -92,11 +92,15 @@ export interface BuilderOptions {
 
 /** Pointer slot or object body location inside a MessageBuilder. */
 export class BuilderPointer {
-  constructor(
-    readonly builder: MessageBuilder,
-    readonly seg: number,
-    readonly word: number,
-  ) {}
+  readonly builder: MessageBuilder;
+  readonly seg: number;
+  readonly word: number;
+
+  constructor(builder: MessageBuilder, seg: number, word: number) {
+    this.builder = builder;
+    this.seg = seg;
+    this.word = word;
+  }
 
   add(wordDelta: number): BuilderPointer {
     return new BuilderPointer(this.builder, this.seg, this.word + wordDelta);
@@ -130,25 +134,44 @@ export class Orphan {
   private _alive = 1;
   /** Far pointer word. Adopt copies this word and does not allocate a pad. */
   private _farWord: bigint | null = null;
+  /** Owning builder. Null for a null orphan, which keeps only an arena token. */
+  private _builder: MessageBuilder | null;
+  /** Arena identity. Null only for Orphan.null() with no message. */
+  private _arena: object | null;
+  private _kind: number;
+  /** Object body start (struct) or list content/tag start (list). */
+  private _seg: number;
+  private _word: number;
+  private _dwords: number;
+  private _pwords: number;
+  private _esize: number;
+  /**
+   * List pointer element count (for composite: word-count of elements, as
+   * on the wire). Cap table index when kind is Cap.
+   */
+  private _count: number;
 
   private constructor(
-    /** Owning builder. Null for a null orphan, which keeps only an arena token. */
-    private _builder: MessageBuilder | null,
-    /** Arena identity. Null only for Orphan.null() with no message. */
-    private _arena: object | null,
-    private _kind: number,
-    /** Object body start (struct) or list content/tag start (list). */
-    private _seg: number,
-    private _word: number,
-    private _dwords: number,
-    private _pwords: number,
-    private _esize: number,
-    /**
-     * List pointer element count (for composite: word-count of elements, as
-     * on the wire). Cap table index when kind is Cap.
-     */
-    private _count: number,
-  ) {}
+    builder: MessageBuilder | null,
+    arena: object | null,
+    kind: number,
+    seg: number,
+    word: number,
+    dwords: number,
+    pwords: number,
+    esize: number,
+    count: number,
+  ) {
+    this._builder = builder;
+    this._arena = arena;
+    this._kind = kind;
+    this._seg = seg;
+    this._word = word;
+    this._dwords = dwords;
+    this._pwords = pwords;
+    this._esize = esize;
+    this._count = count;
+  }
 
   private live<T>(value: T): T {
     if (this._alive < 0) throw new CapnpError("ARG", "orphan was disposed");
@@ -831,14 +854,20 @@ export class MessageBuilder {
 }
 
 export class StructBuilder {
-  constructor(
-    readonly builder: MessageBuilder,
-    readonly seg: number,
-    /** Word offset of the struct body (data section start). */
-    readonly word: number,
-    readonly dwords: number,
-    readonly pwords: number,
-  ) {}
+  readonly builder: MessageBuilder;
+  readonly seg: number;
+  /** Word offset of the struct body (data section start). */
+  readonly word: number;
+  readonly dwords: number;
+  readonly pwords: number;
+
+  constructor(builder: MessageBuilder, seg: number, word: number, dwords: number, pwords: number) {
+    this.builder = builder;
+    this.seg = seg;
+    this.word = word;
+    this.dwords = dwords;
+    this.pwords = pwords;
+  }
 
   asPointer(): BuilderPointer {
     return new BuilderPointer(this.builder, this.seg, this.word);

@@ -171,7 +171,13 @@ if not tarball.search(readme_text):
 def tarball_repl(match):
     return match.group(0).replace(old, new, 1)
 
-planned[readme] = tarball.sub(tarball_repl, readme_text)
+planned[readme] = replace_exact(
+    tarball.sub(tarball_repl, readme_text),
+    f"**Status:** `{old}`",
+    f"**Status:** `{new}`",
+    1,
+    f"{readme} status",
+)
 
 def check_package(rel, text):
     data = json.loads(text)

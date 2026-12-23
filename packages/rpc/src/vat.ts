@@ -462,8 +462,11 @@ function innermost(hook: ClientHook): ClientHook {
  */
 class TribbleRaceBlocker extends RefHook implements ClientHook {
   readonly brand = TribbleRaceBlocker;
-  constructor(private readonly inner: ClientHook) {
+  private readonly inner: ClientHook;
+
+  constructor(inner: ClientHook) {
     super();
+    this.inner = inner;
   }
   get brokenError(): RpcError | undefined {
     return this.inner.brokenError;
@@ -665,9 +668,10 @@ export class RpcConnection implements RemoteHost {
   private flowBlocked = false;
   /** Returns waiting for queued work, oldest first. */
   private readonly waitingReturns: Array<() => void> = [];
+  private readonly transport: Transport;
 
   constructor(
-    private readonly transport: Transport,
+    transport: Transport,
     bootstrap?: RpcServer | Client,
     vat?: Vat,
     options: {
@@ -680,6 +684,7 @@ export class RpcConnection implements RemoteHost {
       restorer?: Restorer;
     } = {},
   ) {
+    this.transport = transport;
     this.flowLimit = options.flowLimit ?? Infinity;
     this.traceEncoder = options.traceEncoder;
     this.restorer = options.restorer;

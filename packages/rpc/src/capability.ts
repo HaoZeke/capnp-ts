@@ -28,15 +28,22 @@ export type ExceptionType = "failed" | "overloaded" | "disconnected" | "unimplem
 
 /** An RPC exception, carrying the `Exception.Type` the wire distinguishes. */
 export class RpcError extends Error {
+  readonly type: ExceptionType;
+  /** `Exception.trace` from the peer, as capnp-C++ `setRemoteTrace` keeps it. */
+  readonly remoteTrace?: string;
+  /** Wire `Exception.type` when the peer sent a value outside the four names. */
+  readonly wireType?: number;
+
   constructor(
     message: string,
-    readonly type: ExceptionType = "failed",
-    /** `Exception.trace` from the peer, as capnp-C++ `setRemoteTrace` keeps it. */
-    readonly remoteTrace?: string,
-    /** Wire `Exception.type` when the peer sent a value outside the four names. */
-    readonly wireType?: number,
+    type: ExceptionType = "failed",
+    remoteTrace?: string,
+    wireType?: number,
   ) {
     super(message);
+    this.type = type;
+    this.remoteTrace = remoteTrace;
+    this.wireType = wireType;
     this.name = "RpcError";
   }
 }
@@ -136,11 +143,10 @@ function rawNullPointer(): Ptr {
 export class Payload {
   /** A null content reads as a struct of defaults, as capnp-C++ getters read one. */
   readonly content: Ptr;
+  readonly caps: ClientHook[];
 
-  constructor(
-    content: Ptr,
-    readonly caps: ClientHook[] = [],
-  ) {
+  constructor(content: Ptr, caps: ClientHook[] = []) {
+    this.caps = caps;
     this.content = content.kind === PtrKind.Null ? defaultContent() : content;
     // Imbue the content's reader cap table. A `none` descriptor is an empty
     // slot. The shared null-content message is left alone.
@@ -471,12 +477,14 @@ export function failedCall(error: RpcError): CallState {
 /** A capability that fails every call with one error. */
 export class BrokenClient extends RefHook implements ClientHook {
   readonly brand = BrokenClient;
-  constructor(
-    readonly error: RpcError,
-    /** True for the capability a null pointer names, which membranes leave alone. */
-    readonly isNull = false,
-  ) {
+  readonly error: RpcError;
+  /** True for the capability a null pointer names, which membranes leave alone. */
+  readonly isNull: boolean;
+
+  constructor(error: RpcError, isNull = false) {
     super();
+    this.error = error;
+    this.isNull = isNull;
   }
 
   get brokenError(): RpcError {
@@ -594,16 +602,26 @@ class LocalCallContext implements CallContext {
   tailState: CallState | undefined;
   /** Abort a cancel that arrived before `allowCancellation()`. */
   applyPendingCancel: (() => void) | undefined;
+  readonly params: Payload;
+  private readonly onTailCall: (
+    target: ClientHook,
+    interfaceId: bigint,
+    methodId: number,
+    params: Payload,
+  ) => CallState;
 
   constructor(
-    readonly params: Payload,
-    private readonly onTailCall: (
+    params: Payload,
+    onTailCall: (
       target: ClientHook,
       interfaceId: bigint,
       methodId: number,
       params: Payload,
     ) => CallState,
-  ) {}
+  ) {
+    this.params = params;
+    this.onTailCall = onTailCall;
+  }
 
   get signal(): AbortSignal {
     return this.controller.signal;
@@ -665,12 +683,15 @@ class LocalPipeline implements PipelineHook {
     eventual: Settle<ClientHook>;
     drop: () => void;
   }> = [];
+  private readonly result: Settle<Payload>;
+  private readonly retain: () => void;
+  private readonly releaseRef: () => void;
 
-  constructor(
-    private readonly result: Settle<Payload>,
-    private readonly retain: () => void,
-    private readonly releaseRef: () => void,
-  ) {}
+  constructor(result: Settle<Payload>, retain: () => void, releaseRef: () => void) {
+    this.result = result;
+    this.retain = retain;
+    this.releaseRef = releaseRef;
+  }
 
   setDelegate(pipeline: PipelineHook): void {
     if (this.delegate !== undefined) return;
@@ -713,9 +734,11 @@ export class LocalClient extends RefHook implements ClientHook {
   readonly brand = LocalClient;
   private blocked: Promise<void> | undefined;
   private broken: RpcError | undefined;
+  readonly server: RpcServer;
 
-  constructor(readonly server: RpcServer) {
+  constructor(server: RpcServer) {
     super();
+    this.server = server;
   }
 
   get brokenError(): RpcError | undefined {
@@ -940,12 +963,13 @@ export class LocalClient extends RefHook implements ClientHook {
 export class QueuedClient extends RefHook implements ClientHook {
   readonly brand = QueuedClient;
   private redirect: ClientHook | undefined;
+  private readonly eventual: Settle<ClientHook>;
+  private readonly onPendingDispose?: () => void;
 
-  constructor(
-    private readonly eventual: Settle<ClientHook>,
-    private readonly onPendingDispose?: () => void,
-  ) {
+  constructor(eventual: Settle<ClientHook>, onPendingDispose?: () => void) {
     super();
+    this.eventual = eventual;
+    this.onPendingDispose = onPendingDispose;
     eventual.onSettled((s) => {
       this.redirect = s.state === "ok" ? s.value : new BrokenClient(s.error);
     });
@@ -1109,7 +1133,11 @@ export class QueuedClient extends RefHook implements ClientHook {
 
 /** Handle on a capability; the type applications hold. */
 export class Client {
-  constructor(readonly hook: ClientHook) {}
+  readonly hook: ClientHook;
+
+  constructor(hook: ClientHook) {
+    this.hook = hook;
+  }
 
   call(
     interfaceId: bigint,
@@ -1209,7 +1237,11 @@ export class Client {
 
 /** A call that has been made and may not have returned. */
 export class RpcPromise implements PromiseLike<Payload> {
-  constructor(readonly call: CallState) {}
+  readonly call: CallState;
+
+  constructor(call: CallState) {
+    this.call = call;
+  }
 
   get result(): Settle<Payload> {
     return this.call.result;
