@@ -1,1 +1,0 @@
-The install commands of the documents work: they named packages that are not on the npm registry, and now name the tarballs of the release, for npm and for Bun. The release workflow runs them in empty projects.

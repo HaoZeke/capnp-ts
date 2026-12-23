@@ -8,6 +8,13 @@ Pre-1.0 minor releases may include breaking API changes.
 
 <!-- towncrier release notes start -->
 
+## [0.2.2] - 2026-12-23
+
+### Fixed
+
+- The install commands of the documents work: they named packages that are not on the npm registry, and now name the tarballs of the release, for npm and for Bun. The release workflow runs them in empty projects.
+
+
 ## [0.2.1] - 2026-12-23
 
 ### Developer

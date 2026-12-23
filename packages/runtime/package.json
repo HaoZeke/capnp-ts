@@ -1,6 +1,6 @@
 {
   "name": "@haozeke/capnp",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Pure TypeScript Cap'n Proto wire runtime (HaoZeke family)",
   "type": "module",
   "engines": {
