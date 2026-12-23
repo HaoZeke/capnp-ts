@@ -68,7 +68,7 @@ builder.initRoot(0, 1).setText(0, "It works");
 console.log(Message.fromFlat(builder.toFlat()).root().getText(0), typeof Vat, typeof emitFromAst);
 `;
 
-function tryIn(manifest: string, install: string[][], runtime: string, runner: string): void {
+function tryProject(manifest: string, install: string[][], runtime: string, runner: string): void {
   const project = mkdtempSync(join(tmpdir(), `capnp-ts-install-${runtime}-`));
   try {
     writeFileSync(join(project, "package.json"), manifest);
@@ -90,8 +90,8 @@ function tryIn(manifest: string, install: string[][], runtime: string, runner: s
 
 for (const address of new Set(section.match(/https:\/\/\S+\.tgz/g))) await waitFor(address);
 
-tryIn("{}\n", commands("npm"), "node", "npx");
+tryProject("{}\n", commands("npm"), "node", "npx");
 
 const overrides = blocks.find(({ language }) => language === "json");
 if (overrides === undefined) throw new Error("README.md has no package.json for Bun in 'In a project'");
-tryIn(overrides.text, commands("bun"), "bun", "bunx");
+tryProject(overrides.text, commands("bun"), "bun", "bunx");
