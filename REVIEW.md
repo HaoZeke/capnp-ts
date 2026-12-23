@@ -89,7 +89,6 @@ packed + canonical CLI identity, list evolution / deep-copy / orphans,
 | M5 `capnpc-ts` v1 | **yes** | Typed emit structs/enums/unions + schema defaults; AddressBook Alice/Bob |
 | u64probe smoke | **yes** | Offline CGR fixture + generated `getU64`; no soft-skip silent pass |
 | M7 Pi/OMP harness example | **yes** | `examples/pi-admit-harness` Message API dogfood |
-| Family parity audit note | **yes** (vault) | `Software/capnp-ts/serialization-parity-audit-2026-08-06.org` |
 
 **Verdict: Tier A serialization core and RPC interop green.** Remaining limits:
 generated primitive/pointer-list element builders and cross-width demotion edges
@@ -102,8 +101,9 @@ beyond the covered suite.
    lists use the runtime `Ptr` helpers.
 2. **List-evolution demotion matrix** — suite covers key shapes; not every
    cross-width refusal C++ accepts.
-3. **Builder byte identity** — not claimed (non-goal without documented alloc
-   order); semantic round-trip is the bar and is green for AddressBook.
+3. **Builder bytes across segments** — in one segment the bytes are those of
+   c-capnproto for the same calls. Across segments the landing pads are in
+   other places; the content and the canonical form are the same.
 
 ## Non-goals (out of `@haozeke/capnp` wire runtime)
 

@@ -261,3 +261,23 @@ jobs:
         run: pixi run -- bash interop/run_raw_frames.sh build-interop/rpc_peer
       - name: Raw server matches the capnp-C++ peer
         run: pixi run -- bash interop/run_raw_server.sh build-interop/rpc_peer
+
+  c-twin:
+    name: live c-capnproto builder
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: HaoZeke/c-capnproto
+          ref: f169f2cf05354c91386c7217a25e11da8caaccfe # v0.4.4
+          path: build-interop/c-capnproto
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.5"
+      # The same calls on both sides, for messages with known and with random
+      # content. The sanitizers watch the C side while it reads our bytes.
+      - name: MessageBuilder and c-capnproto write the same messages
+        env:
+          CFLAGS: -fsanitize=address,undefined -fno-sanitize-recover=all
+        run: bash interop/run_c_twin.sh build-interop/c-capnproto --random 500

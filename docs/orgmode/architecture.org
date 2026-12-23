@@ -55,6 +55,36 @@ following words with fewer than two zero bytes stay in the verbatim run
 (zero or one zero). Zero-free-only heuristics unpack correctly but diverge
 on AddressBook (="ple.com\\0"= after ="bob@exam"=).
 
+* Allocation order
+
+=MessageBuilder= writes the same bytes as =c-capnproto= for the same calls, as long as the message stays in one segment and every slot is set once.
+The first word is the root pointer.
+After it the order of the calls decides where an object goes, not the order of the fields in the schema: every call that creates an object puts it behind all objects that exist.
+
+| Object | Words |
+| struct | the data section, then the pointer section |
+| list of structs | one tag word, then the elements |
+| list of pointers | one word for each element |
+| text | the bytes and a NUL, rounded up to whole words |
+| data, list of numbers or =Bool= | the bytes, rounded up to whole words |
+
+A struct without fields takes no word, and its pointer has the offset -1.
+Empty data and empty lists take no word either, and their pointer leads to the current end of the segment of the slot.
+An empty text still has its NUL, and an empty list of structs still has its tag, so each of them takes one word.
+
+An object that does not fit into the last segment goes into a new one, and a pointer into another segment needs a landing pad.
+=MessageBuilder= puts the pad behind the object, or into a segment of its own when there is no room.
+=c-capnproto= puts it in front of the object, so messages with several segments have different bytes.
+Their content and their canonical form are the same.
+
+=capn_new_list= of =c-capnproto= picks the encoding by the size of an element.
+It writes structs of one word without pointers as a list of 8-byte integers, and structs without fields as a list of =Void=.
+=initList= and =capn_new_struct_list= always write a tag.
+Both are valid encodings of a list of structs, and both sides read either of them.
+
+=interop/run_c_twin.sh= checks this with the library itself, for named messages and for random ones.
+=packages/runtime/test/c-twin.test.ts= checks the named messages against the stored answers in =interop/golden/c_twin.txt=.
+
 * Security
 
 Defensive defaults: 8 Mi word traversal limit, depth 64, segment caps,
@@ -66,7 +96,8 @@ Defensive defaults: 8 Mi word traversal limit, depth 64, segment caps,
   =@haozeke/capnp-rpc=; see the RPC page for what it covers)
 - libcapnp / node-capnp FFI
 - Cap'n Web
-- Undocumented builder alloc order as a byte-identity claim
+- The same builder bytes as another implementation for a message with several
+  segments
 
 * Family
 
