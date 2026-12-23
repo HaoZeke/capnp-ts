@@ -69,7 +69,7 @@ export const RecipientId_pointerCount = 1;
 export type RecipientId_Ptr = Ptr;
 
 export function RecipientId_getVat(ptr: Ptr): VatId_Ptr {
-  return ptr.getP(0, "struct") as VatId_Ptr;
+  return ptr.readStructPointer(0) as VatId_Ptr;
 }
 
 export function RecipientId_setVat(ptr: StructBuilder, value: VatId_Ptr): void {
@@ -96,7 +96,7 @@ export const ThirdPartyCapId_pointerCount = 1;
 export type ThirdPartyCapId_Ptr = Ptr;
 
 export function ThirdPartyCapId_getVat(ptr: Ptr): VatId_Ptr {
-  return ptr.getP(0, "struct") as VatId_Ptr;
+  return ptr.readStructPointer(0) as VatId_Ptr;
 }
 
 export function ThirdPartyCapId_setVat(ptr: StructBuilder, value: VatId_Ptr): void {
@@ -170,7 +170,7 @@ export function JoinResult_setSucceeded(ptr: StructBuilder, value: boolean, dflt
 }
 
 export function JoinResult_getCap(ptr: Ptr): CapnpCapability {
-  return ptr.getP(0) as CapnpCapability;
+  return ptr.getAnyPointer(0) as CapnpCapability;
 }
 
 export function JoinResult_setCap(ptr: StructBuilder, value: CapnpCapability): void {
