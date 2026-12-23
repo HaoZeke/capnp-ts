@@ -101,7 +101,10 @@ A docs-only change still gets a =dev= fragment.
 =scripts/check-release-version.sh= checks that the version sites agree.
 A =v*= tag runs =.github/workflows/release.yml=.
 That workflow checks the commit is on =main=. The release workflow builds the tree and typechecks it. It runs the suite against Cap'n Proto C++ 1.4.0. It packs the npm tarballs. It publishes the GitHub release.
+=scripts/try-install.ts= then runs the install commands of =README.md= in empty projects and loads the packages.
 npm publish runs when =NPM_TOKEN= is set.
+Without it the packages are not on the npm registry, and =README.md= names the tarballs of the release.
+=scripts/bump-version.sh= writes the version into those addresses.
 
 A run of that workflow started by hand rehearses the release of the version in the tree and publishes nothing.
 

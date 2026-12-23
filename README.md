@@ -20,7 +20,7 @@ emits typed ESM readers and builders (structs, const-map enums, unions/`which`,
 schema defaults, UInt64 via `getU64`/`bigint`). RPC ships as a separate package,
 not as part of the wire runtime.
 
-npm packages:
+Packages:
 
 | Package | Role |
 |---------|------|
@@ -144,7 +144,47 @@ canonical form are the same.
 
 ## Install
 
-Runtime is pure TypeScript ESM (Node ≥ 18 or Bun). Workspace root:
+Runtime is pure TypeScript ESM (Node ≥ 18 or Bun).
+
+### In a project
+
+The packages are not on the npm registry. Every
+[release](https://github.com/HaoZeke/capnp-ts/releases) has them as tarballs,
+with their SHA-256 sums, and npm installs a tarball from its address:
+
+```console
+$ npm install https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.1/haozeke-capnp-0.2.1.tgz
+$ npm install https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.1/haozeke-capnp-rpc-0.2.1.tgz
+$ npm install --save-dev https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.1/haozeke-capnpc-ts-0.2.1.tgz
+```
+
+The runtime comes first. The other two depend on it, and npm takes the one that
+is there. Bun asks the registry for it instead, so name its address in
+`package.json` before you add them:
+
+```json
+{
+  "overrides": {
+    "@haozeke/capnp": "https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.1/haozeke-capnp-0.2.1.tgz"
+  }
+}
+```
+
+```console
+$ bun add https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.1/haozeke-capnp-0.2.1.tgz
+$ bun add https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.1/haozeke-capnp-rpc-0.2.1.tgz
+$ bun add --dev https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.1/haozeke-capnpc-ts-0.2.1.tgz
+```
+
+The tarballs hold compiled ESM and `.d.ts` declarations in `dist/` (built via
+`bun run build` / `tsup`) and target Node >= 18 and Bun.
+
+TypeScript consumers importing `@haozeke/capnp-rpc` with `skipLibCheck: false`
+need `esnext.disposable` (or `es2025`+) in `tsconfig.json` `compilerOptions.lib`
+for `Symbol.dispose`, and `AbortSignal` from `DOM`, `@types/node`, or
+`@types/bun`.
+
+### From a checkout
 
 ```console
 $ bun install
@@ -173,24 +213,6 @@ $ pixi install
 $ pixi run fixtures   # or: bun run fixtures
 $ pixi run test
 ```
-
-Install published packages from npm or GitHub Release tarballs (or pack a local
-workspace tarball):
-
-```console
-$ npm install @haozeke/capnp @haozeke/capnp-rpc
-$ npm install --save-dev @haozeke/capnpc-ts
-# or from a release / local tarball:
-$ bun add ./haozeke-capnp-0.2.1.tgz
-```
-
-Published packages export compiled ESM and `.d.ts` declarations from `dist/`
-(built via `bun run build` / `tsup`) and target Node >= 18 and Bun.
-
-TypeScript consumers importing `@haozeke/capnp-rpc` with `skipLibCheck: false`
-need `esnext.disposable` (or `es2025`+) in `tsconfig.json` `compilerOptions.lib`
-for `Symbol.dispose`, and `AbortSignal` from `DOM`, `@types/node`, or
-`@types/bun`.
 
 Generated modules import `import type { Ptr } from "@haozeke/capnp"`. In this
 workspace, Bun resolves that to the runtime package via the workspace link.

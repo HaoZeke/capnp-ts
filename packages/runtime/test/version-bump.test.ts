@@ -67,4 +67,12 @@ test("the version bump writes every place that the version check reads", () => {
   const stale = script("check-release-version.sh");
   expect(stale.status).not.toBe(0);
   expect(stale.stderr).toContain("README.md: status '1.2.3' disagrees with '98.7.6'");
+
+  // The address of a tarball names the version twice.
+  const address = "releases/download/v98.7.6/haozeke-capnp-98.7.6.tgz";
+  expect(text).toContain(address);
+  writeFileSync(readme, text.replace(address, "releases/download/v1.2.3/haozeke-capnp-98.7.6.tgz"));
+  const moved = script("check-release-version.sh");
+  expect(moved.status).not.toBe(0);
+  expect(moved.stderr).toContain("README.md: address 'releases/download/v1.2.3/' disagrees with '98.7.6'");
 });

@@ -1,6 +1,6 @@
 # Conventions for capnp-ts
 
-Towncrier keeps the changelog. Cocogitto bumps the version and makes the tag. A `v*` tag push runs `.github/workflows/release.yml`, which checks that the commit is on `main`, checks that the version sites agree, builds, typechecks, runs the suite against Cap'n Proto C++ 1.4.0, packs the npm tarballs, and publishes the GitHub release. npm publish runs only when `NPM_TOKEN` is set.
+Towncrier keeps the changelog. Cocogitto bumps the version and makes the tag. A `v*` tag push runs `.github/workflows/release.yml`, which checks that the commit is on `main`, checks that the version sites agree, builds, typechecks, runs the suite against Cap'n Proto C++ 1.4.0, packs the npm tarballs, publishes the GitHub release, and installs it with the commands of the README. npm publish runs only when `NPM_TOKEN` is set. Without it the packages are not on the npm registry, so the README names the tarballs of the release.
 
 ## Changelog
 
@@ -14,7 +14,7 @@ Run `cog bump --auto` on `main`. The pre-bump hooks run `scripts/bump-version.sh
 
 `scripts/bump-version.sh` writes the same version into every file `scripts/check-release-version.sh` reads. It does not call npm. `workspace:*` dependencies stay as they are. If a write does not match, the script puts the files back.
 
-The release workflow can be started by hand (`gh workflow run release.yml`). It then builds, tests, packs and smokes the version in the tree and publishes nothing, so a fault shows before there is a tag.
+The release workflow can be started by hand (`gh workflow run release.yml`). It then builds, tests, packs and smokes the version in the tree and publishes nothing, so a fault shows before there is a tag. `scripts/try-install.ts` runs the install commands of the README in empty projects, there against the last release.
 
 Versions are semver, with the pre-1.0 caveat in the changelog header. A new feature bumps the minor. A fix-only release bumps the patch. A wire or API break is a `breaking` fragment.
 

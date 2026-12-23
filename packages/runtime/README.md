@@ -9,9 +9,9 @@ start, install, and non-goals.
 
 ## Install
 
-```console
-$ bun add @haozeke/capnp
-```
+The package is not on the npm registry. Every release has it as a tarball that
+npm and Bun install from its address: see
+[In a project](../../README.md#in-a-project) for the commands.
 
 Node ≥ 18 or Bun. Pure ESM; no native addon.
 
