@@ -159,8 +159,8 @@ $ npm install --save-dev https://github.com/HaoZeke/capnp-ts/releases/download/v
 ```
 
 The runtime comes first. The other two depend on it, and npm takes the one that
-is there. Bun asks the registry for it instead, so name its address in
-`package.json` before you add them:
+is there. Other package managers ask the registry for it instead, so give them
+its address before you add those two. Bun reads it in `package.json`:
 
 ```json
 {
@@ -174,6 +174,16 @@ is there. Bun asks the registry for it instead, so name its address in
 $ bun add https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.2/haozeke-capnp-0.2.2.tgz
 $ bun add https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.2/haozeke-capnp-rpc-0.2.2.tgz
 $ bun add --dev https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.2/haozeke-capnpc-ts-0.2.2.tgz
+```
+
+Yarn reads the same entry under the name `resolutions`. pnpm reads it in
+`pnpm-workspace.yaml`, and from version 11 on it needs the last line as well,
+which lets the dependencies of every package come from an address:
+
+```yaml
+overrides:
+  "@haozeke/capnp": https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.2/haozeke-capnp-0.2.2.tgz
+blockExoticSubdeps: false
 ```
 
 The tarballs hold compiled ESM and `.d.ts` declarations in `dist/` (built via
