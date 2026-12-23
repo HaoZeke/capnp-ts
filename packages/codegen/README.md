@@ -10,14 +10,13 @@ const-map enums, and union `which()` helpers. UInt64/Int64 always use `getU64`
 
 ## Install
 
-```console
-$ npm install @haozeke/capnp
-$ npm install -D @haozeke/capnpc-ts
-```
+The package is not on the npm registry. Every release has it as a tarball that
+npm and Bun install from its address, after the one of `@haozeke/capnp`: see
+[In a project](../../README.md#in-a-project) for the commands.
 
 ## Requirements
 
-- Node.js ≥ 18 on `PATH` for direct `capnp compile -ots` or `./packages/codegen/bin/capnpc-ts.mjs` execution (plugin shebang: `#!/usr/bin/env node`), or [Bun](https://bun.sh) via `bun run` / `bunx @haozeke/capnpc-ts`
+- Node.js ≥ 18 on `PATH` for direct `capnp compile -ots` or `./packages/codegen/bin/capnpc-ts.mjs` execution (plugin shebang: `#!/usr/bin/env node`), or [Bun](https://bun.sh) via `bun run` / `bunx --no-install capnpc-ts`
 - Cap'n Proto CLI **1.4.x** (`capnp compile`). Workspace pin: root `pixi.toml`
 
 ```console
@@ -41,19 +40,19 @@ $ capnp compile -ots schema.capnp
 In a Bun-only consumer project (with `@haozeke/capnpc-ts` installed locally and
 no `node` on `PATH`), run `capnp compile -ots` through a `package.json` script
 with `bun run` (which prepends a `node` shim onto `PATH`), or invoke
-`bunx @haozeke/capnpc-ts` (or `bun ./node_modules/@haozeke/capnpc-ts/bin/capnpc-ts.mjs`)
-on a dumped CGR:
+`bunx --no-install capnpc-ts` (or
+`bun ./node_modules/@haozeke/capnpc-ts/bin/capnpc-ts.mjs`) on a dumped CGR:
 
 ```console
 $ bun run codegen                 # e.g. "codegen": "capnp compile -ots schema.capnp"
-$ bunx @haozeke/capnpc-ts schema.cgr.bin
+$ bunx --no-install capnpc-ts schema.cgr.bin
 ```
 
 Note on binary naming: `capnp compile -ots` looks up an executable named
 `capnpc-ts`, which collides with an unrelated unscoped `capnpc-ts` package on
-npm. Always install `@haozeke/capnpc-ts` locally first or pass the scoped
-`bunx @haozeke/capnpc-ts` package name; bare `bunx capnpc-ts` without a local
-install downloads that unrelated unscoped package.
+npm. Always install `@haozeke/capnpc-ts` in the project first; bare
+`bunx capnpc-ts` without a local install downloads that unrelated unscoped
+package.
 
 From the monorepo root, plugin binary `packages/codegen/bin/capnpc-ts.mjs`
 writes output files into the **process working directory** (named
