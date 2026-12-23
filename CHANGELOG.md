@@ -8,6 +8,18 @@ Pre-1.0 minor releases may include breaking API changes.
 
 <!-- towncrier release notes start -->
 
+## [0.2.0] - 2026-12-23
+
+### Added
+
+- Node 22.18 and newer runs the modules that `capnpc-ts` writes as they are, without a build step. The generated client classes declare and assign their fields; before, they used parameter properties, which Node refuses. The sources of the three packages follow the same rule.
+
+### Developer
+
+- The release workflow can be started by hand to rehearse a release without publishing it. It finds the Cap'n Proto libraries when the tests start the C++ peer, and the version bump also writes the status line of the README.
+- `scripts/gen-bindings.sh` rewrites the generated modules that are kept in the repository, and CI fails when one of them differs from what `capnpc-ts` writes.
+
+
 ## [0.1.2] - 2026-12-16
 
 ### Developer

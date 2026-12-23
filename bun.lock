@@ -11,7 +11,7 @@
     },
     "examples/guide": {
       "name": "@haozeke/capnp-guide",
-      "version": "0.1.2",
+      "version": "0.2.0",
       "dependencies": {
         "@haozeke/capnp": "workspace:*",
         "@haozeke/capnp-rpc": "workspace:*",
@@ -19,19 +19,19 @@
     },
     "examples/pi-admit-harness": {
       "name": "@haozeke/capnp-pi-admit-harness",
-      "version": "0.1.2",
+      "version": "0.2.0",
       "dependencies": {
         "@haozeke/capnp": "workspace:*",
       },
     },
     "packages/codegen": {
       "name": "@haozeke/capnpc-ts",
-      "version": "0.1.2",
+      "version": "0.2.0",
       "bin": {
         "capnpc-ts": "./bin/capnpc-ts.mjs",
       },
       "dependencies": {
-        "@haozeke/capnp": "^0.1.2",
+        "@haozeke/capnp": "^0.2.0",
       },
       "devDependencies": {
         "tsup": "^8.5.0",
@@ -39,9 +39,9 @@
     },
     "packages/rpc": {
       "name": "@haozeke/capnp-rpc",
-      "version": "0.1.2",
+      "version": "0.2.0",
       "dependencies": {
-        "@haozeke/capnp": "^0.1.2",
+        "@haozeke/capnp": "^0.2.0",
       },
       "devDependencies": {
         "tsup": "^8.5.0",
@@ -49,7 +49,7 @@
     },
     "packages/runtime": {
       "name": "@haozeke/capnp",
-      "version": "0.1.2",
+      "version": "0.2.0",
       "bin": {
         "capnp-ts": "./bin/capnp-ts.mjs",
       },
