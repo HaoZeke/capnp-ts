@@ -1366,23 +1366,37 @@ function emitInterface(
   }
   emitApplied(upper, node.appliedAnnotations, lines);
 
-  // Client: one method per schema method, sending on a connection.
+  // Client: one method per schema method, sending on a connection. The
+  // fields are declared and assigned, not written as parameter properties,
+  // so that Node can run the module by removing its types.
+  const sendCall = (indent: string): string[] =>
+    [
+      `sendCall(`,
+      `  importedCapId: number,`,
+      `  interfaceId: bigint,`,
+      `  methodId: number,`,
+      `  fillParams?: (params: StructBuilder) => void,`,
+      `  paramsDwords?: number,`,
+      `  paramsPwords?: number,`,
+      `): number;`,
+    ].map((line) => indent + line);
   lines.push(
     `/** Calls ${typeName} methods on an imported capability. */`,
     `export class ${typeName}Client {`,
+    `  private readonly conn: {`,
+    ...sendCall("    "),
+    `  };`,
+    `  private readonly importedCapId: number;`,
+    ``,
     `  constructor(`,
-    `    private readonly conn: {`,
-    `      sendCall(`,
-    `        importedCapId: number,`,
-    `        interfaceId: bigint,`,
-    `        methodId: number,`,
-    `        fillParams?: (params: StructBuilder) => void,`,
-    `        paramsDwords?: number,`,
-    `        paramsPwords?: number,`,
-    `      ): number;`,
+    `    conn: {`,
+    ...sendCall("      "),
     `    },`,
-    `    private readonly importedCapId: number,`,
-    `  ) {}`,
+    `    importedCapId: number,`,
+    `  ) {`,
+    `    this.conn = conn;`,
+    `    this.importedCapId = importedCapId;`,
+    `  }`,
     ``,
   );
   const ancestors = ancestorInterfaces(node, ctx);

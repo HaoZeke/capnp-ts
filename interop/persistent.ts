@@ -82,8 +82,20 @@ export const Persistent_methods = {
 
 /** Calls Persistent methods on an imported capability. */
 export class PersistentClient {
+  private readonly conn: {
+    sendCall(
+      importedCapId: number,
+      interfaceId: bigint,
+      methodId: number,
+      fillParams?: (params: StructBuilder) => void,
+      paramsDwords?: number,
+      paramsPwords?: number,
+    ): number;
+  };
+  private readonly importedCapId: number;
+
   constructor(
-    private readonly conn: {
+    conn: {
       sendCall(
         importedCapId: number,
         interfaceId: bigint,
@@ -93,8 +105,11 @@ export class PersistentClient {
         paramsPwords?: number,
       ): number;
     },
-    private readonly importedCapId: number,
-  ) {}
+    importedCapId: number,
+  ) {
+    this.conn = conn;
+    this.importedCapId = importedCapId;
+  }
 
   /** Send Persistent.save; returns the questionId. */
   save(fillParams?: (params: StructBuilder) => void): number {

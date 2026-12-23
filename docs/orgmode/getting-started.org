@@ -16,6 +16,7 @@ Three packages are published from this repository.
 Each package declares =engines.node= of =18= or newer.
 The packages are ESM.
 CI builds them with Bun 1.4.5. It then smoke-tests the packed tarballs on Node 18.12.1 and on Node 18.18.2. It also smoke-tests the Node 18 release line. It also smoke-tests Node 20 and Node 22. Each of those runs uses both Node and Bun.
+Node 22.18 and newer also runs the sources and the modules that =capnpc-ts= writes as they are, without a build step. CI checks that on Node 22.18.0 and on Node 24.
 
 ** Checkout
 
