@@ -1,0 +1,1 @@
+The release workflow can be started by hand to rehearse a release without publishing it. It finds the Cap'n Proto libraries when the tests start the C++ peer, and the version bump also writes the status line of the README.
