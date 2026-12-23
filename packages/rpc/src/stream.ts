@@ -11,7 +11,11 @@ import type { StructBuilder } from "@haozeke/capnp";
 import type { CallBuilder, Client } from "./capability.ts";
 
 export class RpcStream {
-  constructor(private readonly client: Client) {}
+  private readonly client: Client;
+
+  constructor(client: Client) {
+    this.client = client;
+  }
 
   /**
    * Send one call. Resolves when another may be sent without running too

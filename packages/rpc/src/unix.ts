@@ -65,16 +65,16 @@ export class UnixFdTransport extends StreamTransport {
   private carriedFds: number[] = [];
   private lastFds: readonly number[] = [];
   private readonly socketFd: number;
+  private readonly lib: FdLib;
+  /** FDs accepted for one message. `0` accepts none, as `maxFdsPerMessage`. */
+  private readonly maxFdsPerMessage: number;
 
-  constructor(
-    fd: number,
-    private readonly lib: FdLib,
-    /** FDs accepted for one message. `0` accepts none, as `maxFdsPerMessage`. */
-    private readonly maxFdsPerMessage = 0,
-  ) {
+  constructor(fd: number, lib: FdLib, maxFdsPerMessage = 0) {
     super((bytes) => {
       UnixFdTransport.sendRaw(lib, fd, bytes, []);
     });
+    this.lib = lib;
+    this.maxFdsPerMessage = maxFdsPerMessage;
     this.socketFd = fd;
   }
 

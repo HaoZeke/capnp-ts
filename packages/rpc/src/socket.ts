@@ -53,11 +53,13 @@ export class StreamTransport implements Transport {
   private shut = false;
   /** Set while the vat is over its flow limit and must not read. */
   protected paused = false;
+  private readonly write: (bytes: Uint8Array) => void;
+  private readonly sendBufferSize?: () => number | undefined;
 
-  constructor(
-    private readonly write: (bytes: Uint8Array) => void,
-    private readonly sendBufferSize?: () => number | undefined,
-  ) {}
+  constructor(write: (bytes: Uint8Array) => void, sendBufferSize?: () => number | undefined) {
+    this.write = write;
+    this.sendBufferSize = sendBufferSize;
+  }
 
   getSendBufferSize(): number | undefined {
     return this.sendBufferSize?.();
