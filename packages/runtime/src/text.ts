@@ -533,11 +533,13 @@ function isIdentCont(c: number): boolean {
  * prints it as an uncaught kj exception and converts no further messages.
  */
 export class TextFatalError extends CapnpError {
-  constructor(
-    readonly location: string,
-    readonly description: string,
-  ) {
+  readonly location: string;
+  readonly description: string;
+
+  constructor(location: string, description: string) {
     super("TEXT", `${location}: failed: ${description}`);
+    this.location = location;
+    this.description = description;
   }
 }
 
@@ -589,11 +591,13 @@ class TextLexFailure extends Error {}
  */
 class TextLexer {
   private pos = 0;
+  private readonly src: string;
+  private readonly report: (error: TextInputError) => void;
 
-  constructor(
-    private readonly src: string,
-    private readonly report: (error: TextInputError) => void,
-  ) {}
+  constructor(src: string, report: (error: TextInputError) => void) {
+    this.src = src;
+    this.report = report;
+  }
 
   get position(): number {
     return this.pos;
@@ -810,8 +814,11 @@ function byteStringToBytes(s: string): Uint8Array {
 /** A kj parser input: `best` is one past the furthest token any parser looked at. */
 class TokenInput {
   best = 0;
+  readonly tokens: readonly TextToken[];
 
-  constructor(readonly tokens: readonly TextToken[]) {}
+  constructor(tokens: readonly TextToken[]) {
+    this.tokens = tokens;
+  }
 
   peek(i: number, kind: TextTokenKind, text?: string): TextToken | null {
     const token = this.tokens[i];
@@ -838,12 +845,11 @@ class TextParser {
   /** Spans of parsed expressions, and of field names keyed by their entry. */
   readonly spans = new WeakMap<object, TextSpan>();
   readonly src: string;
+  private readonly report: (error: TextInputError) => void;
 
-  constructor(
-    src: string,
-    private readonly report: (error: TextInputError) => void,
-  ) {
+  constructor(src: string, report: (error: TextInputError) => void) {
     this.src = src;
+    this.report = report;
   }
 
   /** The message's expression, or `null` when it does not parse at all. */
@@ -1106,10 +1112,13 @@ function locateTextError(src: string, span: TextSpan, message: string): TextInpu
  * and setting a union member does not clear the others.
  */
 class TextTranslator {
-  constructor(
-    private readonly parser: TextParser,
-    private readonly report: (error: TextInputError) => void,
-  ) {}
+  private readonly parser: TextParser;
+  private readonly report: (error: TextInputError) => void;
+
+  constructor(parser: TextParser, report: (error: TextInputError) => void) {
+    this.parser = parser;
+    this.report = report;
+  }
 
   private error(node: object, message: string): void {
     const span = this.parser.spans.get(node) ?? { start: 0, end: 0 };

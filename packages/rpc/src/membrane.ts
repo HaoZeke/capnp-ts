@@ -267,14 +267,14 @@ class MembraneHook extends RefHook implements ClientHook {
   private resolvedWrap: ClientHook | undefined;
   private readonly flights = new Set<Flight>();
   private unwatchRevocation: (() => void) | undefined;
+  readonly policy: MembranePolicy;
+  readonly reverse: boolean;
 
   /** Takes over the reference to `inner`. */
-  constructor(
-    inner: ClientHook,
-    readonly policy: MembranePolicy,
-    readonly reverse: boolean,
-  ) {
+  constructor(inner: ClientHook, policy: MembranePolicy, reverse: boolean) {
     super();
+    this.policy = policy;
+    this.reverse = reverse;
     this.inner = inner;
     this.originalInner = inner;
     this.wrapperMap().set(inner, this);
@@ -552,11 +552,15 @@ class MembraneHook extends RefHook implements ClientHook {
 
 /** The outer tail handler of a call that crossed a membrane, held for a tail call crossing back. */
 class MembraneTailHandler implements TailHandler {
-  constructor(
-    readonly outer: TailHandler,
-    readonly policy: MembranePolicy,
-    readonly reverse: boolean,
-  ) {}
+  readonly outer: TailHandler;
+  readonly policy: MembranePolicy;
+  readonly reverse: boolean;
+
+  constructor(outer: TailHandler, policy: MembranePolicy, reverse: boolean) {
+    this.outer = outer;
+    this.policy = policy;
+    this.reverse = reverse;
+  }
 
   tryTailCall(): undefined {
     return undefined;
@@ -564,10 +568,13 @@ class MembraneTailHandler implements TailHandler {
 }
 
 class MembranePipeline implements PipelineHook {
-  constructor(
-    private readonly owner: MembraneHook,
-    private readonly inner: PipelineHook,
-  ) {}
+  private readonly owner: MembraneHook;
+  private readonly inner: PipelineHook;
+
+  constructor(owner: MembraneHook, inner: PipelineHook) {
+    this.owner = owner;
+    this.inner = inner;
+  }
 
   getPipelinedCap(ops: readonly number[]): ClientHook {
     const cap = this.inner.getPipelinedCap(ops);

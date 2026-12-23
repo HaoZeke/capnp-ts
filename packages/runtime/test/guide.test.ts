@@ -4,6 +4,9 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+const { version } = JSON.parse(readFileSync(join(root, "packages/runtime/package.json"), "utf8")) as {
+  version: string;
+};
 const hasCapnp = spawnSync("capnp", ["--version"]).status === 0;
 
 const samples = [
@@ -151,7 +154,7 @@ test("guide pages keep the nesting and which claims", () => {
   expect(contributing).toContain("The version bump builds the changelog.");
   expect(contributing).toContain("The release workflow builds the tree and typechecks it.");
   expect(contributing.includes("It builds")).toBe(false);
-  expect(readme).toContain("**Status:** `0.1.2`.");
+  expect(readme).toContain(`**Status:** \`${version}\`.`);
 });
 
 test("api reference check names a missing dist declaration", () => {
@@ -194,7 +197,7 @@ test("version check covers the guide package", () => {
 
   const guidePkg = join(root, "examples/guide/package.json");
   const original = readFileSync(guidePkg, "utf8");
-  writeFileSync(guidePkg, original.replace('"version": "0.1.2"', '"version": "9.9.9"'));
+  writeFileSync(guidePkg, original.replace(`"version": "${version}"`, '"version": "9.9.9"'));
   try {
     const bumped = spawnSync("bash", [join(root, "scripts/check-release-version.sh")], {
       cwd: root,

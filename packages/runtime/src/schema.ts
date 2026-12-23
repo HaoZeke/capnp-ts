@@ -2259,12 +2259,19 @@ function compareId(a: bigint, b: bigint): number {
  */
 class SchemaCompat {
   private direction: SchemaDirection = "equivalent";
+  private readonly existing: RawNodeRecord;
+  private readonly replacement: RawNodeRecord;
+  private readonly loadPlaceholder: (nodePtr: Ptr) => void;
 
   constructor(
-    private readonly existing: RawNodeRecord,
-    private readonly replacement: RawNodeRecord,
-    private readonly loadPlaceholder: (nodePtr: Ptr) => void,
-  ) {}
+    existing: RawNodeRecord,
+    replacement: RawNodeRecord,
+    loadPlaceholder: (nodePtr: Ptr) => void,
+  ) {
+    this.existing = existing;
+    this.replacement = replacement;
+    this.loadPlaceholder = loadPlaceholder;
+  }
 
   run(): SchemaDirection {
     assertCapnp(

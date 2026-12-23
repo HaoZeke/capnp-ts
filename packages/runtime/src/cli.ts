@@ -983,11 +983,11 @@ interface ParsedCliFlags {
 
 /** A usage error, which capnp reports through kj's `MainBuilder`. */
 class CliUsageError extends Error {
-  constructor(
-    readonly program: string,
-    message: string,
-  ) {
+  readonly program: string;
+
+  constructor(program: string, message: string) {
     super(message);
+    this.program = program;
   }
 
   render(): string {

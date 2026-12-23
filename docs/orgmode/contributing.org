@@ -40,9 +40,21 @@ $ bash scripts/gen-sample-fixtures.sh --check
 $ bash scripts/gen-rpc-frames.sh --check
 #+end_src
 
+The modules that =capnpc-ts= wrote into =packages/rpc/src=, =interop= and =examples/pi-admit-harness/gen= stay aligned with the plugin:
+
+#+begin_src console
+$ bun run build
+$ bash scripts/gen-bindings.sh --check
+#+end_src
+
 =--check= regenerates into a scratch directory and compares.
 =bash scripts/gen-sample-fixtures.sh= without =--check= rewrites =packages/runtime/test/golden/=.
-Both need =capnp= 1.4.0 on =PATH=.
+=bash scripts/gen-bindings.sh= without =--check= rewrites the generated modules.
+All three need =capnp= 1.4.0 on =PATH=.
+
+Node 22.18 and newer runs a =.ts= file by removing its types.
+The sources and the generated modules hold only syntax that can be removed: no parameter properties, no =enum=, no =namespace= with values, and =import type= for a type.
+The compiler options =erasableSyntaxOnly= and =verbatimModuleSyntax= report the rest, and =packages/codegen/test/node-source.test.ts= starts Node on the sources.
 
 The C++ RPC peer is built and run with the Pixi tasks =build-peer= and =rpc-interop=, which call =interop/build-peer.sh= and =interop/run_rpc_interop.sh=.
 
@@ -82,8 +94,9 @@ A =v*= tag runs =.github/workflows/release.yml=.
 That workflow checks the commit is on =main=. The release workflow builds the tree and typechecks it. It runs the suite against Cap'n Proto C++ 1.4.0. It packs the npm tarballs. It publishes the GitHub release.
 npm publish runs when =NPM_TOKEN= is set.
 
+A run of that workflow started by hand rehearses the release of the version in the tree and publishes nothing.
+
 =CONVENTIONS.md= records this release process.
-Current package version is 0.1.1.
 
 * Changes
 

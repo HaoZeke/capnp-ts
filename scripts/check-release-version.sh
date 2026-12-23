@@ -146,6 +146,14 @@ elif [[ "${cli_ver}" != "${expected}" ]]; then
   fail "packages/runtime/src/cli.ts: version '${cli_ver}' disagrees with '${expected}'"
 fi
 
+# shellcheck disable=SC2016 # the backquotes are Markdown
+readme_ver="$(sed -n 's/^\*\*Status:\*\* `\([^`]*\)`.*/\1/p' "${root}/README.md" | head -n 1)"
+if [[ -z "${readme_ver}" ]]; then
+  fail "README.md: missing version in the **Status:** line"
+elif [[ "${readme_ver}" != "${expected}" ]]; then
+  fail "README.md: status '${readme_ver}' disagrees with '${expected}'"
+fi
+
 readme_tarballs="$(grep -oE 'haozeke-(capnp|capnpc-ts|capnp-rpc)-[^[:space:]`'\''"/]+\.tgz' "${root}/README.md" || true)"
 if [[ -z "${readme_tarballs}" ]]; then
   fail "README.md: missing haozeke-capnp-<version>.tgz reference"

@@ -58,7 +58,7 @@ export function Person_setEmail(ptr: StructBuilder, value: string): void {
 }
 
 export function Person_getPhones(ptr: Ptr): Ptr {
-  return ptr.getP(2) as Ptr;
+  return ptr.readListPointer(2) as Ptr;
 }
 
 export function Person_getPhonesLen(ptr: Ptr): number {
@@ -165,7 +165,7 @@ export const AddressBook_pointerCount = 1;
 export type AddressBook_Ptr = Ptr;
 
 export function AddressBook_getPeople(ptr: Ptr): Ptr {
-  return ptr.getP(0) as Ptr;
+  return ptr.readListPointer(0) as Ptr;
 }
 
 export function AddressBook_getPeopleLen(ptr: Ptr): number {

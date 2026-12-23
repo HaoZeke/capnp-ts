@@ -66,8 +66,20 @@ export const Adder_methods = {
 
 /** Calls Adder methods on an imported capability. */
 export class AdderClient {
+  private readonly conn: {
+    sendCall(
+      importedCapId: number,
+      interfaceId: bigint,
+      methodId: number,
+      fillParams?: (params: StructBuilder) => void,
+      paramsDwords?: number,
+      paramsPwords?: number,
+    ): number;
+  };
+  private readonly importedCapId: number;
+
   constructor(
-    private readonly conn: {
+    conn: {
       sendCall(
         importedCapId: number,
         interfaceId: bigint,
@@ -77,8 +89,11 @@ export class AdderClient {
         paramsPwords?: number,
       ): number;
     },
-    private readonly importedCapId: number,
-  ) {}
+    importedCapId: number,
+  ) {
+    this.conn = conn;
+    this.importedCapId = importedCapId;
+  }
 
   /** Send Adder.add; returns the questionId. */
   add(fillParams?: (params: StructBuilder) => void): number {
