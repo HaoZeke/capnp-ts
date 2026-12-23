@@ -8,6 +8,13 @@ Pre-1.0 minor releases may include breaking API changes.
 
 <!-- towncrier release notes start -->
 
+## [0.2.1] - 2026-12-23
+
+### Developer
+
+- CI compares `MessageBuilder` with the builder of c-capnproto. In one segment both write the same bytes for the same calls. Across segments the canonical form is the same, and each side reads the bytes of the other. The architecture page of the manual has the allocation order.
+
+
 ## [0.2.0] - 2026-12-23
 
 ### Added

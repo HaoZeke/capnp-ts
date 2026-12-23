@@ -1,1 +1,0 @@
-CI compares `MessageBuilder` with the builder of c-capnproto. In one segment both write the same bytes for the same calls. Across segments the canonical form is the same, and each side reads the bytes of the other. The architecture page of the manual has the allocation order.
