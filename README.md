@@ -31,12 +31,13 @@ Packages:
 Not a soft fork of the unmaintained `jdiaz5513/capnp-ts`, not a libcapnp /
 node-capnp FFI wrapper, and not Cap'n Web.
 
-Architecture notes: [docs/orgmode/architecture.org](docs/orgmode/architecture.org).
-Guides: [Getting started](docs/orgmode/getting-started.org),
-[Usage](docs/orgmode/usage.org),
-[API reference](docs/orgmode/reference.org),
-[Cap'n Proto 1.4.0 parity](docs/orgmode/parity.org),
-[Contributing](docs/orgmode/contributing.org).
+[Manual](https://capnp-ts.rgoswami.me/) |
+[Getting started](https://capnp-ts.rgoswami.me/getting-started) |
+[Usage](https://capnp-ts.rgoswami.me/usage) |
+[API reference](https://capnp-ts.rgoswami.me/reference) |
+[Cap'n Proto 1.4.0 parity](https://capnp-ts.rgoswami.me/parity) |
+[Contributing](https://capnp-ts.rgoswami.me/contributing) |
+[Org sources](docs/orgmode/)
 Security: [SECURITY.md](SECURITY.md).
 
 ## Features (current)
