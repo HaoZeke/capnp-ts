@@ -1,8 +1,29 @@
 #+title: Getting started
 #+options: toc:2 num:nil
 
-This page installs the library and compiles a schema. It then reads back a message it wrote.
-The commands are the ones the repository scripts and CI jobs run.
+The first example compiles a schema and reads a note back with generated
+accessors. The second writes a struct by field offset. You can run both
+from the repository root with Bun and Pixi.
+
+#+begin_src sh
+bun install --frozen-lockfile
+bun run build
+pixi run bun examples/guide/roundtrip.ts
+bun examples/guide/struct.ts
+#+end_src
+
+The two examples print these lines.
+
+#+begin_example
+7 Hello A short note.
+123 Alice alice@example.com
+#+end_example
+
+If the compiler cannot start, check ~pixi run capnp --version~. The first
+example needs the Cap'n Proto compiler. If the plugin cannot load its
+module, build the packages again from the root. The second example uses
+the runtime alone and helps separate a compiler problem from a problem
+reading the message.
 
 * Install
 

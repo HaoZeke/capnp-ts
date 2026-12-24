@@ -38,6 +38,7 @@ html_theme_options = {
     "github_url": "https://github.com/HaoZeke/capnp-ts",
     "accent_color": "blue",
     "dark_code": True,
+    "show_ai_links": False,
     "globaltoc_expand_depth": 1,
     "nav_links": [
         {
