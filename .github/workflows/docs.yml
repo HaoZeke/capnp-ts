@@ -51,6 +51,18 @@ jobs:
       - name: Build documentation site
         run: pixi run -e docs docs
 
+      - name: Check rendered links and Org sources
+        run: |
+          set -euo pipefail
+          for source in docs/orgmode/*.org; do
+            name=$(basename "$source" .org)
+            page="docs/build/$name.html"
+            grep -Fq "/blob/main/$source\"" "$page"
+            if grep -En 'href="[^"]+[.]rst([#"][^"]*)?' "$page"; then
+              exit 1
+            fi
+          done
+
       - name: Upload documentation artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

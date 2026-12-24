@@ -25,13 +25,19 @@ produced by upstream =capnp= rather than by each other.
    rpc
 #+end_export
 
-The longer guides:
+* Read back a note
 
-- [[file:getting-started.org][Getting started]]
-- [[file:usage.org][Usage]]
-- [[file:reference.org][API reference]]
-- [[file:parity.org][Cap'n Proto 1.4.0 parity]]
-- [[file:contributing.org][Contributing]]
+Follow [[file:getting-started.org][Getting started]] to build the workspace and compile =note.capnp=.
+The generated setters write an ID, title and body. The getters read all
+three fields back from the flat message. A successful run prints
+=7 Hello A short note.=
+
+- [[file:usage.org][Usage]] covers lists, codecs and builders.
+- [[file:reference.org][API reference]] lists the exports of all three packages.
+- [[file:architecture.org][Architecture]] traces a message through the wire format.
+- [[file:rpc.org][RPC]] describes calls between vats.
+- [[file:parity.org][Cap'n Proto 1.4.0 parity]] lists the checks against the C++ implementation.
+- [[file:contributing.org][Contributing]] covers local checks and releases.
 
 * Install
 

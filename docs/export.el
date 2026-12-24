@@ -27,6 +27,15 @@
 (setq org-export-with-sub-superscripts nil)
 (setq org-rst-headline-underline ?-)
 
+(defun capnp-ts-manual-link (text backend _info)
+  "Open the rendered chapter for each relative Org link in an RST export."
+  (if (eq backend 'rst)
+      (replace-regexp-in-string
+       "<\\([[:alnum:]_./-]+\\)\\.rst\\(#[^>]+\\)?>" "<\\1.html\\2>" text)
+    text))
+
+(add-to-list 'org-export-filter-link-functions #'capnp-ts-manual-link)
+
 (setq org-publish-project-alist
       '(("capnp-ts-rst"
          :base-directory "./docs/orgmode/"
