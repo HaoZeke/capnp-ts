@@ -12,6 +12,7 @@ import {
   Orphan,
   StructBuilder,
 } from "./builder.ts";
+import { writeData, writeTextBytes } from "./blob.ts";
 import { deepCopyPtrToSlot } from "./copy.ts";
 import { writeCap, zeroObject, zeroPointerAndFars } from "./zero-object.ts";
 import {
@@ -36,7 +37,6 @@ import {
   assertDataBlobSize,
   assertListElementCount,
   assertTextBlobSize,
-  bytesToWords,
   compositeContentWords,
   listStepBits,
   primitiveBodySize,
@@ -58,6 +58,7 @@ import {
   Type,
   TypeKind,
 } from "./schema.ts";
+import { decodeUtf8, encodeUtf8 } from "./wire-text.ts";
 
 export const HasMode = {
   NON_NULL: "nonNull",
@@ -448,7 +449,7 @@ export class DynamicValueReader {
   static fromTextBytes(bytes: Uint8Array): DynamicValueReader {
     return new DynamicValueReader(
       DynamicValueType.TEXT,
-      new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes),
+      decodeUtf8(bytes, 0, bytes.length),
       bytes,
     );
   }
@@ -634,7 +635,7 @@ export class DynamicValueReader {
   /** The Text bytes as stored on the wire, without the NUL. */
   asTextBytes(): Uint8Array {
     assertCapnp(this.type === DynamicValueType.TEXT, "KIND", `expected text, got ${this.type}`);
-    return this.textBytes ?? new TextEncoder().encode(this.payload as string);
+    return this.textBytes ?? encodeUtf8(this.payload as string);
   }
 
   asData(): Uint8Array {
@@ -1656,8 +1657,7 @@ export class DynamicStructBuilder {
     }
     if (t.isText()) {
       assertTextBlobSize(size, "integer overflow");
-      const bytes = new Uint8Array(size);
-      this.sb.setText(field.offset, new TextDecoder().decode(bytes));
+      this.sb.setTextBytes(field.offset, new Uint8Array(size));
       return new DynamicValueBuilder(DynamicValueType.TEXT, "\0".repeat(size));
     }
     if (t.isData()) {
@@ -2771,7 +2771,7 @@ export class DynamicListBuilder implements Iterable<DynamicValueBuilder> {
     }
     if (elemType.isData()) {
       assertDataBlobSize(subSize, "integer overflow");
-      writeDataToSlot(this.builder, slot, new Uint8Array(subSize));
+      writeData(slot, new Uint8Array(subSize));
       // C++ Data::Builder is a view of the bytes just allocated in the message.
       const resolved = this.builder.resolveSlot(slot);
       const start = resolved.word * WORD_BYTES;
@@ -2780,7 +2780,7 @@ export class DynamicListBuilder implements Iterable<DynamicValueBuilder> {
     }
     if (elemType.isText()) {
       assertTextBlobSize(subSize, "integer overflow");
-      writeTextToSlot(this.builder, slot, "\0".repeat(subSize));
+      writeTextBytes(slot, new Uint8Array(subSize));
       return new DynamicValueBuilder(DynamicValueType.TEXT, "\0".repeat(subSize));
     }
     throw new CapnpError(
@@ -2837,7 +2837,7 @@ export class DynamicListBuilder implements Iterable<DynamicValueBuilder> {
     const elemType = this.schema.getElementType();
     assertCapnp(elemType.isText(), "KIND", "expected a list of text");
     const slot = new BuilderPointer(this.builder, this.seg, this.pointerWord(index));
-    writeTextBytesToSlot(this.builder, slot, bytes);
+    writeTextBytes(slot, bytes);
   }
 
   set(index: number, rawInput: DynamicSetValue): void {
@@ -2961,12 +2961,12 @@ export class DynamicListBuilder implements Iterable<DynamicValueBuilder> {
         return;
       case TypeKind.Text: {
         const slot = new BuilderPointer(this.builder, this.seg, this.pointerWord(index));
-        writeTextBytesToSlot(this.builder, slot, val.asTextBytes());
+        writeTextBytes(slot, val.asTextBytes());
         return;
       }
       case TypeKind.Data: {
         const slot = new BuilderPointer(this.builder, this.seg, this.pointerWord(index));
-        writeDataToSlot(this.builder, slot, val.asData());
+        writeData(slot, val.asData());
         return;
       }
       case TypeKind.List: {
@@ -3169,60 +3169,6 @@ function defaultZeroForType(t: Type): DynamicValueReader {
     default:
       return DynamicValueReader.UNKNOWN;
   }
-}
-
-function writeTextToSlot(
-  builder: MessageBuilder,
-  slot: BuilderPointer,
-  text: string,
-): void {
-  writeTextBytesToSlot(builder, slot, new TextEncoder().encode(text));
-}
-
-function writeTextBytesToSlot(
-  builder: MessageBuilder,
-  slot: BuilderPointer,
-  enc: Uint8Array,
-): void {
-  assertTextBlobSize(enc.length, "text blob too big");
-  zeroObject(builder, slot.seg, slot.word);
-  const nbytes = enc.length + 1;
-  const nwords = bytesToWords(nbytes);
-  const { seg, word } = builder.allocWords(nwords);
-  const data = builder.segBytes(seg);
-  const base = word * WORD_BYTES;
-  data.fill(0, base, base + nwords * WORD_BYTES);
-  data.set(enc, base);
-  builder.writeListPtr(slot.seg, slot.word, seg, word, ElemSize.Byte, nbytes);
-}
-
-function writeDataToSlot(
-  builder: MessageBuilder,
-  slot: BuilderPointer,
-  bytes: Uint8Array,
-): void {
-  assertDataBlobSize(bytes.length, "text blob too big");
-  zeroObject(builder, slot.seg, slot.word);
-  const nwords = bytesToWords(bytes.length);
-  let seg: number;
-  let word: number;
-  if (nwords > 0) {
-    ({ seg, word } = builder.allocWords(nwords));
-    const data = builder.segBytes(seg);
-    const base = word * WORD_BYTES;
-    data.fill(0, base, base + nwords * WORD_BYTES);
-    data.set(bytes, base);
-  } else {
-    ({ seg, word } = builder.emptyListTarget(slot.seg));
-  }
-  builder.writeListPtr(
-    slot.seg,
-    slot.word,
-    seg,
-    word,
-    ElemSize.Byte,
-    bytes.length,
-  );
 }
 
 function coerceStructReader(

@@ -28,8 +28,8 @@ Packages:
 | [`@haozeke/capnpc-ts`](packages/codegen) | `capnp compile -o` plugin (typed struct/enum/union emit) |
 | [`@haozeke/capnp-rpc`](packages/rpc) | Cap'n Proto RPC vat (levels 1 through 3, streaming, membranes) |
 
-Not a soft fork of the unmaintained `jdiaz5513/capnp-ts`, not a libcapnp /
-node-capnp FFI wrapper, and not Cap'n Web.
+Not a soft fork of `jdiaz5513/capnp-ts`, not a libcapnp / node-capnp FFI
+wrapper, and not Cap'n Web.
 
 [Manual](https://capnp-ts.rgoswami.me/) |
 [Getting started](https://capnp-ts.rgoswami.me/getting-started) |

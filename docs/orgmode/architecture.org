@@ -16,7 +16,11 @@
 
 =kinds= holds constants, traversal/depth defaults, and errors. =endian= is LE
 scalar load/store (=bigint= for 64-bit). =pointer= is pure bit ops on 64-bit
-words (encoding.html). =message= owns segments and far resolution.
+words (encoding.html). =halves= does the same on the two 32-bit halves of a
+word, which readers and builders use, so that following or writing a pointer
+allocates no =bigint=. =message= owns segments and far resolution.
+=wire-text= converts between strings and the UTF-8 of a Text, and =blob=
+writes Text and Data objects.
 =packed= / =canonical= sit on framed bytes, not on schema types.
 =schema= loads =CodeGeneratorRequest= or individual =Node= structures into a
 branded reflection graph, and =dynamic= provides runtime =DynamicStruct=,

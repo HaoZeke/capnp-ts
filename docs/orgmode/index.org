@@ -131,4 +131,4 @@ that check.
 - RPC in the dedicated =@haozeke/capnp-rpc= package in this monorepo.
 - A libcapnp or node-capnp FFI wrapper. This is a native implementation.
 - Cap'n Web.
-- A soft fork of the unmaintained =jdiaz5513/capnp-ts=.
+- A soft fork of =jdiaz5513/capnp-ts=.
