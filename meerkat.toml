@@ -1,0 +1,9 @@
+[version]
+files = [
+  "README.md",
+  { path = "packages/runtime/src/cli.ts", text = "capnp-ts {version}" },
+  { path = "packages/codegen/package.json", text = '"@haozeke/capnp": "^{version}"' },
+  { path = "packages/rpc/package.json", text = '"@haozeke/capnp": "^{version}"' },
+  { path = "bun.lock", text = '"version": "{version}"' },
+  { path = "bun.lock", text = '"@haozeke/capnp": "^{version}"' },
+]

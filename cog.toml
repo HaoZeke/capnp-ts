@@ -1,5 +1,4 @@
-## Cocogitto config. Towncrier owns CHANGELOG.md; cog creates the bump commit and tag.
-## Run: cog bump --auto   (then push with --follow-tags; the tag triggers release.yml)
+# `cog bump --auto` sets the version, writes the changelog, commits and tags.
 from_latest_tag = true
 ignore_merge_commits = true
 disable_changelog = true
@@ -8,11 +7,7 @@ branch_whitelist = ["main", "master"]
 tag_prefix = "v"
 
 pre_bump_hooks = [
-  "bash scripts/bump-version.sh {{version}}",
-  "sed -i 's/^version = \"[^\"]*\"/version = \"{{version}}\"/' towncrier.toml",
-  "towncrier build --version {{version}} --date $(date +%Y-%m-%d) --yes",
-  "python3 scripts/release_notes.py {{version}} > /dev/null",
-  "bash scripts/extract-changelog.sh {{version}} > /dev/null",
+  "uv run -q https://raw.githubusercontent.com/stackhands/.github/5f32bbaf32c05f02b53ee0672ddd13ac9c021e3d/tools/release/prepare.py {{version}}",
 ]
 
 [commit_types]
@@ -25,3 +20,11 @@ test = { changelog_title = "Tests" }
 build = { changelog_title = "Build" }
 ci = { changelog_title = "CI" }
 chore = { changelog_title = "Chores" }
+
+[changelog]
+path = "CHANGELOG.md"
+template = "remote"
+remote = "github.com"
+repository = "capnp-ts"
+owner = "HaoZeke"
+authors = [{ signature = "Rohit Goswami", username = "HaoZeke" }]
