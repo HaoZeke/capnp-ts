@@ -14,12 +14,25 @@ import {
   f32ToBits,
   f64ToBits,
   loadF64,
-  loadI32,
   loadU16,
   loadU32,
   loadU64,
   storeU32,
 } from "./endian.ts";
+import {
+  countOf,
+  dwordsOf,
+  esizeOf,
+  hiOf,
+  idOf,
+  isDoubleFar,
+  kindOf,
+  loOf,
+  offsetOf,
+  padOf,
+  pwordsOf,
+  tagCountOf,
+} from "./halves.ts";
 import {
   CapnpError,
   DEFAULT_DEPTH_LIMIT,
@@ -35,64 +48,6 @@ import {
 import { decodeUtf8 } from "./wire-text.ts";
 
 const EMPTY_DATA = new Uint8Array(0);
-
-// The reader takes a pointer word as two signed 32-bit halves, `lo` and `hi`.
-// The functions below name the fields of the halves; `pointer.ts` names the
-// same fields of a whole word.
-
-/** Low half of the pointer word at `word`. */
-function loOf(data: Uint8Array, word: number): number {
-  return loadI32(data, word * WORD_BYTES);
-}
-
-/** High half of the pointer word at `word`. */
-function hiOf(data: Uint8Array, word: number): number {
-  return loadI32(data, word * WORD_BYTES + 4);
-}
-
-function kindOf(lo: number): number {
-  return lo & 3;
-}
-
-/** Signed word offset of a struct or list pointer. */
-function offsetOf(lo: number): number {
-  return lo >> 2;
-}
-
-function dwordsOf(hi: number): number {
-  return hi & 0xffff;
-}
-
-function pwordsOf(hi: number): number {
-  return hi >>> 16;
-}
-
-function esizeOf(hi: number): number {
-  return hi & 7;
-}
-
-function countOf(hi: number): number {
-  return hi >>> 3;
-}
-
-/** Element count in the tag of a composite list, 29 of the 30 offset bits. */
-function tagCountOf(lo: number): number {
-  return (lo >>> 2) & 0x1fffffff;
-}
-
-function isDoubleFar(lo: number): boolean {
-  return (lo & 4) !== 0;
-}
-
-/** Word of the landing pad of a far pointer. */
-function padOf(lo: number): number {
-  return lo >>> 3;
-}
-
-/** Segment of a far pointer, or the index of a capability. */
-function idOf(hi: number): number {
-  return hi >>> 0;
-}
 
 /** Byte that holds bit `bit`. A shift would wrap an index from 2^32 on into a live byte. */
 function byteOfBit(bit: number): number {
