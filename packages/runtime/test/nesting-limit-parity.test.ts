@@ -15,6 +15,7 @@ import {
   CapnpError,
   DynamicListReader,
   DynamicStructReader,
+  ElemSize,
   Message,
   MessageBuilder,
   Ptr,
@@ -309,6 +310,17 @@ describe("C++ 1.4.0 nesting limit", () => {
         expect(dyn.get("lol").asList().get(0).asList().get(0).asText()).toBe("b");
       }
     }
+  });
+
+  test("a number from a list with wider elements does not take a level", () => {
+    const b = new MessageBuilder();
+    const bytes = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+    b.initRoot(0, 1).initPrimList(0, ElemSize.FourBytes, 2, 4, bytes);
+    const list = open(b.toFlat(), 2).getP(0);
+    expect(list.listGetU8(1)).toBe(5);
+    expect(list.listGetU16(1)).toBe(0x0605);
+    expect(list.listGetU32(1)).toBe(0x08070605);
+    expectDepth(() => list.listGetStruct(1));
   });
 
   test("a null struct then a nested default is not charged at the null", () => {

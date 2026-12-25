@@ -93,6 +93,11 @@ function idOf(hi: number): number {
   return hi >>> 0;
 }
 
+/** Byte that holds bit `bit`. A shift would wrap an index from 2^32 on into a live byte. */
+function byteOfBit(bit: number): number {
+  return bit < 0x80000000 ? bit >>> 3 : Math.floor(bit / 8);
+}
+
 /** Data bits of a non-composite element. Pointer lists contribute 0 data bits. */
 function listDataBits(esize: number): number {
   switch (esize) {
@@ -1074,21 +1079,14 @@ export class Ptr {
     return this.dwords * 64;
   }
 
-  private dataBytes(): Uint8Array {
-    const s = this.msg.segs[this.seg]!;
-    return s.data.subarray(this.word * WORD_BYTES + this.bodyByte);
+  /** Bytes of the segment that holds this object. */
+  private bytes(): Uint8Array {
+    return this.msg.segs[this.seg]!.data;
   }
 
   /**
-   * Scalar data-section reads.
-   *
-   * Cap'n Proto stores each scalar as `wire = logical XOR default` so a zeroed
-   * data section yields schema defaults without per-field writes. Pass the
-   * field's schema default as `dflt` (codegen does this); omit when default is
-   * zero. A null pointer and a read past the struct return `dflt`. A list
-   * or capability throws the struct mismatch capnp-C++ raises from
-   * `getAs<Struct>()`. Float defaults XOR the IEEE bit pattern; bool
-   * defaults XOR the bit.
+   * True for a struct, false for a null pointer. A list or capability throws
+   * the struct mismatch capnp-C++ raises from `getAs<Struct>()`.
    */
   private isStructData(): boolean {
     if (this.kind === PtrKind.Struct) return true;
@@ -1098,55 +1096,64 @@ export class Ptr {
     throw new CapnpError("KIND", nonStructPointerMessage(wire));
   }
 
+  /**
+   * Byte in the segment of a field of `size` bytes, or -1 when this is a null
+   * pointer or the data section does not hold the whole field.
+   */
+  private fieldAt(byteOffset: number, size: number): number {
+    if (!this.isStructData()) return -1;
+    if (!(byteOffset >= 0 && (byteOffset + size) * 8 <= this.dataBitCount())) return -1;
+    return this.word * WORD_BYTES + this.bodyByte + byteOffset;
+  }
+
+  // Scalar data-section reads.
+  //
+  // Cap'n Proto stores each scalar as `wire = logical XOR default` so a zeroed
+  // data section yields schema defaults without per-field writes. Pass the
+  // field's schema default as `dflt` (codegen does this); omit when default is
+  // zero. A null pointer and a read outside the struct return `dflt`. Float
+  // defaults XOR the IEEE bit pattern; bool defaults XOR the bit.
+
   getU8(byteOffset: number, dflt = 0): number {
-    if (!this.isStructData()) return dflt;
-    if ((byteOffset + 1) * 8 > this.dataBitCount()) return dflt;
-    return (this.dataBytes()[byteOffset]! ^ dflt) & 0xff;
+    const at = this.fieldAt(byteOffset, 1);
+    return at < 0 ? dflt : (this.bytes()[at]! ^ dflt) & 0xff;
   }
 
   getU16(byteOffset: number, dflt = 0): number {
-    if (!this.isStructData()) return dflt;
-    if ((byteOffset + 2) * 8 > this.dataBitCount()) return dflt;
-    return (loadU16(this.dataBytes(), byteOffset) ^ dflt) & 0xffff;
+    const at = this.fieldAt(byteOffset, 2);
+    return at < 0 ? dflt : (loadU16(this.bytes(), at) ^ dflt) & 0xffff;
   }
 
   getU32(byteOffset: number, dflt = 0): number {
-    if (!this.isStructData()) return dflt;
-    if ((byteOffset + 4) * 8 > this.dataBitCount()) return dflt;
-    return (loadU32(this.dataBytes(), byteOffset) ^ dflt) >>> 0;
+    const at = this.fieldAt(byteOffset, 4);
+    return at < 0 ? dflt : (loadU32(this.bytes(), at) ^ dflt) >>> 0;
   }
 
   getU64(byteOffset: number, dflt = 0n): bigint {
-    if (!this.isStructData()) return dflt;
-    if ((byteOffset + 8) * 8 > this.dataBitCount()) return dflt;
-    return loadU64(this.dataBytes(), byteOffset) ^ dflt;
+    const at = this.fieldAt(byteOffset, 8);
+    if (at < 0) return dflt;
+    const wire = loadU64(this.bytes(), at);
+    return dflt === 0n ? wire : wire ^ dflt;
   }
 
   getF32(byteOffset: number, dflt = 0): number {
-    if (!this.isStructData()) return dflt;
-    if ((byteOffset + 4) * 8 > this.dataBitCount()) return dflt;
-    const wire = loadU32(this.dataBytes(), byteOffset);
-    return bitsToF32((wire ^ f32ToBits(dflt)) >>> 0);
+    const at = this.fieldAt(byteOffset, 4);
+    return at < 0 ? dflt : bitsToF32(loadU32(this.bytes(), at) ^ f32ToBits(dflt));
   }
 
   getF64(byteOffset: number, dflt = 0): number {
-    if (!this.isStructData()) return dflt;
-    if ((byteOffset + 8) * 8 > this.dataBitCount()) return dflt;
-    const wire = loadU64(this.dataBytes(), byteOffset);
-    return bitsToF64(wire ^ f64ToBits(dflt));
+    const at = this.fieldAt(byteOffset, 8);
+    if (at < 0) return dflt;
+    // -0 has a sign bit to undo, so it does not count as a zero default.
+    if (Object.is(dflt, 0)) return loadF64(this.bytes(), at);
+    return bitsToF64(loadU64(this.bytes(), at) ^ f64ToBits(dflt));
   }
 
   getBool(bitOffset: number, dflt = false): boolean {
     if (!this.isStructData()) return dflt;
-    if (bitOffset >= this.dataBitCount()) return dflt;
-    // Offsets below 2^31 keep the int32 truncation, including negatives.
-    // Larger offsets take the full quotient so a 32-bit wrap cannot land
-    // on a live byte.
-    const byteOffset =
-      !(bitOffset >= 0x80000000) ? (bitOffset / 8) | 0 : Math.floor(bitOffset / 8);
-    const bit = 1 << (bitOffset % 8);
-    const wire = (this.dataBytes()[byteOffset]! & bit) !== 0;
-    return wire !== dflt;
+    if (!(bitOffset >= 0 && bitOffset < this.dataBitCount())) return dflt;
+    const at = this.word * WORD_BYTES + this.bodyByte + byteOfBit(bitOffset);
+    return ((this.bytes()[at]! & (1 << (bitOffset % 8))) !== 0) !== dflt;
   }
 
   /**
@@ -1161,7 +1168,7 @@ export class Ptr {
       return Ptr.nullPtr(this.msg, this.seg, 0, this.depth);
     }
     assertCapnp(this.kind === PtrKind.Struct, "KIND");
-    if (ptrIndex >= this.pwords) {
+    if (!(ptrIndex >= 0 && ptrIndex < this.pwords)) {
       return Ptr.nullPtr(this.msg, this.seg, 0, this.depth);
     }
     // Nesting budget continues from this handle — never restart at depthLimit.
@@ -1289,7 +1296,7 @@ export class Ptr {
    * The target object is not resolved or bounds-checked.
    */
   isNullP(ptrIndex: number): boolean {
-    if (this.kind !== PtrKind.Struct || ptrIndex >= this.pwords) return true;
+    if (this.kind !== PtrKind.Struct || !(ptrIndex >= 0 && ptrIndex < this.pwords)) return true;
     return pointerWordIsNull(this.msg, this.seg, this.word + this.dwords + ptrIndex);
   }
 
@@ -1429,10 +1436,11 @@ export class Ptr {
       return Ptr.struct(this.msg, this.seg, this.word, 0, 0, depth);
     }
 
-    // Primitive data list → synthetic struct with field @0 = the element.
+    // Primitive data list → synthetic struct with field @0 = the element. An
+    // index can have a fraction, a byte cannot.
     const dataBits = listDataBits(this.esize);
     if (dataBits === 0) throw new CapnpError("KIND");
-    const absByte = this.word * WORD_BYTES + index * (dataBits / 8);
+    const absByte = Math.floor(this.word * WORD_BYTES + index * (dataBits / 8));
     const word = Math.floor(absByte / WORD_BYTES);
     const bodyByte = absByte % WORD_BYTES;
     return new Ptr(
@@ -1508,84 +1516,46 @@ export class Ptr {
     }
   }
 
-  /** Negative index is BOUNDS. A mismatched element size is SCHEMA even past the end. */
-  private preparePrimitive(expectedBits: number, index: number): boolean {
+  /**
+   * Byte in the segment of data element `index` for a reader that expects
+   * `expectedBits`, or -1 past the end or when this is not a list. A wider
+   * element is read from its low-order bytes, a struct element from its first
+   * data word. A negative index is BOUNDS. A mismatched element size is SCHEMA
+   * even past the end. A fraction of a byte is dropped.
+   */
+  private elementAt(index: number, expectedBits: number): number {
+    if (this.kind !== PtrKind.List) return -1;
     assertCapnp(index >= 0, "BOUNDS");
     this.assertListCompat(expectedBits, 0);
-    return index < this.count;
-  }
-
-  private listElemBytes(index: number, elemBytes: number): Uint8Array {
-    const s = this.msg.segs[this.seg]!;
-    const off = this.word * WORD_BYTES + index * elemBytes;
-    return s.data.subarray(off);
-  }
-
-  private compositeElemData(index: number): Uint8Array {
-    const s = this.msg.segs[this.seg]!;
-    const off = (this.word + index * this.stepWords) * WORD_BYTES;
-    return s.data.subarray(off);
+    if (index >= this.count) return -1;
+    const step =
+      this.esize === ElemSize.Composite ? this.stepWords * WORD_BYTES : listDataBits(this.esize) / 8;
+    return Math.floor(this.word * WORD_BYTES + index * step);
   }
 
   listGetU8(index: number, dflt = 0): number {
-    if (this.kind !== PtrKind.List) return dflt;
-    if (!this.preparePrimitive(8, index)) return dflt;
-    if (this.esize === ElemSize.Byte) return this.listElemBytes(index, 1)[0]!;
-    if (this.esize === ElemSize.Composite) return this.compositeElemData(index)[0]!;
-    const el = this.listGetStruct(index);
-    return el.dataBytes()[0]!;
+    const at = this.elementAt(index, 8);
+    return at < 0 ? dflt : this.bytes()[at]!;
   }
 
   listGetU16(index: number, dflt = 0): number {
-    if (this.kind !== PtrKind.List) return dflt;
-    if (!this.preparePrimitive(16, index)) return dflt;
-    if (this.esize === ElemSize.TwoBytes) {
-      return loadU16(this.listElemBytes(index, 2), 0);
-    }
-    if (this.esize === ElemSize.Composite) {
-      return loadU16(this.compositeElemData(index), 0);
-    }
-    const el = this.listGetStruct(index);
-    return loadU16(el.dataBytes(), 0);
+    const at = this.elementAt(index, 16);
+    return at < 0 ? dflt : loadU16(this.bytes(), at);
   }
 
   listGetU32(index: number, dflt = 0): number {
-    if (this.kind !== PtrKind.List) return dflt;
-    if (!this.preparePrimitive(32, index)) return dflt;
-    if (this.esize === ElemSize.FourBytes) {
-      return loadU32(this.listElemBytes(index, 4), 0);
-    }
-    if (this.esize === ElemSize.Composite) {
-      return loadU32(this.compositeElemData(index), 0);
-    }
-    const el = this.listGetStruct(index);
-    return loadU32(el.dataBytes(), 0);
+    const at = this.elementAt(index, 32);
+    return at < 0 ? dflt : loadU32(this.bytes(), at);
   }
 
   listGetU64(index: number, dflt = 0n): bigint {
-    if (this.kind !== PtrKind.List) return dflt;
-    if (!this.preparePrimitive(64, index)) return dflt;
-    if (this.esize === ElemSize.EightBytes) {
-      return loadU64(this.listElemBytes(index, 8), 0);
-    }
-    if (this.esize === ElemSize.Composite) {
-      return loadU64(this.compositeElemData(index), 0);
-    }
-    const el = this.listGetStruct(index);
-    return loadU64(el.dataBytes(), 0);
+    const at = this.elementAt(index, 64);
+    return at < 0 ? dflt : loadU64(this.bytes(), at);
   }
 
   listGetF64(index: number, dflt = 0): number {
-    if (this.kind !== PtrKind.List) return dflt;
-    if (!this.preparePrimitive(64, index)) return dflt;
-    if (this.esize === ElemSize.EightBytes) {
-      return loadF64(this.listElemBytes(index, 8), 0);
-    }
-    if (this.esize === ElemSize.Composite) {
-      return loadF64(this.compositeElemData(index), 0);
-    }
-    const el = this.listGetStruct(index);
-    return loadF64(el.dataBytes(), 0);
+    const at = this.elementAt(index, 64);
+    return at < 0 ? dflt : loadF64(this.bytes(), at);
   }
 
   listGetBool(index: number, dflt = false): boolean {
@@ -1597,12 +1567,8 @@ export class Ptr {
     if (index >= this.count) return dflt;
     // C++ ListReader::getDataElement<bool> ignores step. The result is the
     // first `count` packed bits of the data area.
-    const base = this.msg.segs[this.seg]!.data;
-    const off =
-      this.word * WORD_BYTES +
-      (!(index >= 0x80000000) ? (index / 8) | 0 : Math.floor(index / 8));
-    const bit = 1 << (index % 8);
-    return (base[off]! & bit) !== 0;
+    const at = this.word * WORD_BYTES + byteOfBit(index);
+    return (this.bytes()[at]! & (1 << (index % 8))) !== 0;
   }
 }
 
