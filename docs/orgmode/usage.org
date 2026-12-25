@@ -74,6 +74,7 @@ console.log(`${people.listLen()} ${prim.listGetU32(1)} ${texts.listGetText(0)}`)
 The process prints =2 20 alpha=.
 
 Generated code emits =init= and element readers for =List(Struct)= and element readers for =List(Text)=.
+A loop over an element reader such as =AddressBook_getPeopleAt(book, i)= follows the pointer of the list once, and its words count once towards the traversal limit.
 Primitive-list and pointer-list element builders stay on =StructBuilder=.
 
 * Text and Data

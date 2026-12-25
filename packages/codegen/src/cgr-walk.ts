@@ -55,6 +55,8 @@ import {
 } from "@haozeke/capnp";
 import type { Ptr } from "@haozeke/capnp";
 
+const DECODER = new TextDecoder("utf-8", { ignoreBOM: true });
+
 // ---------------------------------------------------------------------------
 // Rich AST types (schema.capnp Node / Field / Type / Enumerant)
 // ---------------------------------------------------------------------------
@@ -1056,7 +1058,7 @@ export function readTextHand(seg: Uint8Array, ptrByteOff: number, word: bigint):
   if (count === 0 || seg[body + count - 1] !== 0) {
     throw new Error("CGR walk: Text pointer is not NUL-terminated");
   }
-  return new TextDecoder("utf-8", { ignoreBOM: true }).decode(seg.subarray(body, body + count - 1));
+  return DECODER.decode(seg.subarray(body, body + count - 1));
 }
 
 /** Single-segment near-pointer hand walk of CGR (counts + filenames only). */

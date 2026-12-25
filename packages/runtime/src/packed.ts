@@ -8,7 +8,7 @@
  * zero or verbatim run does not cross those boundaries.
  */
 
-import { loadU32 } from "./endian.ts";
+import { loadI32, loadU32 } from "./endian.ts";
 import {
   CapnpError,
   DEFAULT_TRAVERSAL_WORDS,
@@ -24,6 +24,22 @@ import { deepCopyPtrToSlot } from "./copy.ts";
  * Blocks packed amplification bombs (e.g. repeated 0x00 0xff zero runs).
  */
 export const MAX_UNPACKED_WORDS = DEFAULT_TRAVERSAL_WORDS;
+
+/** Most bytes that a word packs into: the tag, its eight bytes and a run count. */
+const MAX_PACKED_WORD_BYTES = 10;
+
+/** Most words of a zero or verbatim run behind the word that opens it. */
+const MAX_RUN_WORDS = 255;
+
+/** Longest verbatim run that `expand` copies in a loop. For a longer one a view is cheaper. */
+const LOOPED_RUN_BYTES = 64;
+
+/** Number of bytes behind each tag: one for each bit that is set. */
+const PAYLOAD_BYTES = Uint8Array.from({ length: 256 }, (_, tag) => {
+  let count = 0;
+  for (let bits = tag; bits !== 0; bits &= bits - 1) count++;
+  return count;
+});
 
 export interface PackOptions {
   /**
@@ -46,23 +62,6 @@ function compactFramedMessage(input: Uint8Array): Uint8Array {
   }
 }
 
-function wordAllZero(w: Uint8Array, off: number): boolean {
-  for (let i = 0; i < 8; i++) if (w[off + i] !== 0) return false;
-  return true;
-}
-
-/** C++ heuristic: zero or one zero byte (not two or more). */
-function wordFewerThanTwoZeros(w: Uint8Array, off: number): boolean {
-  let z = 0;
-  for (let i = 0; i < 8; i++) {
-    if (w[off + i] === 0) {
-      z++;
-      if (z >= 2) return false;
-    }
-  }
-  return true;
-}
-
 /**
  * Byte ends of the segment table and each segment of the stream frame that
  * starts at `start`, or null when the buffer does not hold a whole frame there.
@@ -74,23 +73,16 @@ function frameEnds(
 ): number[] | null {
   if (input.length - start < WORD_BYTES) return null;
   const nsegs = loadU32(input, start) + 1;
-  if (nsegs <= 0 || nsegs > maxSegments) return null;
+  if (nsegs > maxSegments) return null;
   let tableBytes = 4 + 4 * nsegs;
   if (tableBytes % WORD_BYTES !== 0) tableBytes += 4;
-  if (start + tableBytes > input.length) return null;
-  let total = BigInt(tableBytes);
-  const sizes: number[] = [];
+  let end = start + tableBytes;
+  if (end > input.length) return null;
+  const ends = [end];
   for (let i = 0; i < nsegs; i++) {
-    const sz = loadU32(input, start + 4 + 4 * i);
-    sizes.push(sz);
-    total += BigInt(sz) * BigInt(WORD_BYTES);
-    if (BigInt(start) + total > BigInt(input.length)) return null;
-  }
-  const ends: number[] = [start + tableBytes];
-  let off = start + tableBytes;
-  for (const sz of sizes) {
-    off += sz * WORD_BYTES;
-    ends.push(off);
+    end += loadU32(input, start + 4 + 4 * i) * WORD_BYTES;
+    if (end > input.length) return null;
+    ends.push(end);
   }
   return ends;
 }
@@ -118,55 +110,64 @@ function framedPieceEnds(input: Uint8Array): number[] | null {
   return frames > 0 ? all : null;
 }
 
-/** Pack words in [byteStart, byteEnd). The range is a multiple of 8. */
-function packRange(source: Uint8Array, byteStart: number, byteEnd: number): number[] {
-  const out: number[] = [];
-  const nwords = (byteEnd - byteStart) / WORD_BYTES;
-  let w = 0;
-  while (w < nwords) {
-    const base = byteStart + w * WORD_BYTES;
+/**
+ * Pack the words from `start` to `end` into `out` from `at` on. Returns the end
+ * of what it wrote.
+ */
+function packRange(
+  source: Uint8Array,
+  start: number,
+  end: number,
+  out: Uint8Array,
+  at: number,
+): number {
+  let from = start;
+  let to = at;
+  while (from < end) {
+    const tagAt = to++;
     let tag = 0;
-    let nz = 0;
-    for (let k = 0; k < 8; k++) {
-      if (source[base + k] !== 0) {
-        tag |= 1 << k;
-        nz++;
-      }
+    for (let k = 0; k < WORD_BYTES; k++) {
+      const byte = source[from + k]!;
+      if (byte === 0) continue;
+      out[to++] = byte;
+      tag |= 1 << k;
     }
-    out.push(tag);
-    for (let k = 0; k < 8; k++) {
-      if (tag & (1 << k)) out.push(source[base + k]!);
-    }
-    w++;
+    out[tagAt] = tag;
+    from += WORD_BYTES;
+    if (tag !== 0 && tag !== 0xff) continue;
+
+    const runStart = from;
+    const runEnd = Math.min(end, from + MAX_RUN_WORDS * WORD_BYTES);
+    const countAt = to++;
     if (tag === 0) {
-      let run = 0;
-      while (
-        w + run < nwords &&
-        run < 255 &&
-        wordAllZero(source, byteStart + (w + run) * WORD_BYTES)
-      ) {
-        run++;
+      while (from < runEnd && isZeroWord(source, from)) from += WORD_BYTES;
+    } else {
+      while (from < runEnd && copyFullWord(source, from, out, to)) {
+        from += WORD_BYTES;
+        to += WORD_BYTES;
       }
-      out.push(run);
-      w += run;
-    } else if (nz === 8) {
-      let run = 0;
-      while (
-        w + run < nwords &&
-        run < 255 &&
-        wordFewerThanTwoZeros(source, byteStart + (w + run) * WORD_BYTES)
-      ) {
-        run++;
-      }
-      out.push(run);
-      for (let r = 0; r < run; r++) {
-        const o = byteStart + (w + r) * WORD_BYTES;
-        for (let k = 0; k < 8; k++) out.push(source[o + k]!);
-      }
-      w += run;
     }
+    out[countAt] = (from - runStart) / WORD_BYTES;
   }
-  return out;
+  return to;
+}
+
+function isZeroWord(source: Uint8Array, at: number): boolean {
+  return (loadI32(source, at) | loadI32(source, at + 4)) === 0;
+}
+
+/**
+ * Copy the word at `from`. False at its second zero byte, which is where C++
+ * ends a verbatim run. What has been copied by then is written over.
+ */
+function copyFullWord(source: Uint8Array, from: number, out: Uint8Array, to: number): boolean {
+  let zeros = 0;
+  for (let k = 0; k < WORD_BYTES; k++) {
+    const byte = source[from + k]!;
+    if (byte === 0 && ++zeros > 1) return false;
+    out[to + k] = byte;
+  }
+  return true;
 }
 
 export function pack(input: Uint8Array, opts?: PackOptions): Uint8Array {
@@ -177,21 +178,14 @@ export function pack(input: Uint8Array, opts?: PackOptions): Uint8Array {
   if (source.length % WORD_BYTES !== 0) {
     throw new CapnpError("ARG", "pack source length must be multiple of 8");
   }
-  const ends = framedPieceEnds(source);
-  const out: number[] = [];
-  const append = (bytes: readonly number[]): void => {
-    for (const byte of bytes) out.push(byte);
-  };
-  if (!ends) {
-    append(packRange(source, 0, source.length));
-  } else {
-    let start = 0;
-    for (const end of ends) {
-      append(packRange(source, start, end));
-      start = end;
-    }
+  const out = new Uint8Array((source.length / WORD_BYTES) * MAX_PACKED_WORD_BYTES);
+  let start = 0;
+  let size = 0;
+  for (const end of framedPieceEnds(source) ?? [source.length]) {
+    size = packRange(source, start, end, out, size);
+    start = end;
   }
-  return Uint8Array.from(out);
+  return out.slice(0, size);
 }
 
 /**
@@ -204,104 +198,149 @@ function startsWithFrame(flat: Uint8Array): boolean {
   return ends[1]! > ends[0]!;
 }
 
-class PackedReader {
-  pos = 0;
-  private readonly input: Uint8Array;
-
-  constructor(input: Uint8Array) {
-    this.input = input;
-  }
-
-  /** Read exactly `nbytes` (a multiple of 8) using one packed read. */
-  readExact(nbytes: number): number[] {
-    const out: number[] = [];
-    while (out.length < nbytes) {
-      if (this.pos >= this.input.length) {
-        throw new CapnpError("PACKED", "Premature end of packed input.");
-      }
-      const tag = this.input[this.pos++]!;
-      for (let k = 0; k < 8; k++) {
-        if (tag & (1 << k)) {
-          if (this.pos >= this.input.length) {
-            throw new CapnpError("PACKED", "truncated tag payload");
-          }
-          out.push(this.input[this.pos++]!);
-        } else {
-          out.push(0);
-        }
-      }
-      if (out.length > nbytes) {
-        throw new CapnpError(
-          "PACKED",
-          "Packed input did not end cleanly on a segment boundary.",
-        );
-      }
-      if (tag === 0 || tag === 0xff) {
-        if (this.pos >= this.input.length) {
-          throw new CapnpError("PACKED", tag === 0 ? "truncated zero run" : "truncated verbatim count");
-        }
-        const cnt = this.input[this.pos++]!;
-        const run = cnt * WORD_BYTES;
-        if (out.length + run > nbytes) {
-          const remain = nbytes - out.length;
-          throw new CapnpError(
-            "PACKED",
-            `expected runLength <= outEnd - out [${run} <= ${remain}]; Packed input did not end cleanly on a segment boundary.`,
-          );
-        }
-        if (tag === 0) {
-          for (let i = 0; i < run; i++) out.push(0);
-        } else {
-          if (this.pos + run > this.input.length) {
-            throw new CapnpError("PACKED", "truncated verbatim run");
-          }
-          for (let i = 0; i < run; i++) out.push(this.input[this.pos++]!);
-        }
-      }
+/**
+ * End of the packed bytes from `start` on that unpack to exactly `size` bytes.
+ * This is one read of the C++ `PackedInputStream`, where a run may not go past
+ * the end of the read.
+ */
+function readEnd(input: Uint8Array, start: number, size: number): number {
+  let pos = start;
+  let left = size;
+  while (left > 0) {
+    if (pos >= input.length) {
+      throw new CapnpError("PACKED", "Premature end of packed input.");
     }
-    return out;
-  }
+    const tag = input[pos++]!;
+    pos += PAYLOAD_BYTES[tag]!;
+    if (pos > input.length) throw new CapnpError("PACKED", "truncated tag payload");
+    left -= WORD_BYTES;
+    if (tag !== 0 && tag !== 0xff) continue;
 
-  readMessage(maxWords: number): number[] {
-    const first = this.readExact(WORD_BYTES);
-    const firstWord = u32(first, 0);
-    // InputStreamMessageReader: segmentCount-1 < 511, so at most 511 segments.
-    if (firstWord >= 511) {
+    if (pos >= input.length) {
+      throw new CapnpError("PACKED", tag === 0 ? "truncated zero run" : "truncated verbatim count");
+    }
+    const run = input[pos++]! * WORD_BYTES;
+    if (run > left) {
       throw new CapnpError(
-        "FRAMING",
-        `expected firstWord[0].get() < 511 [${firstWord} < 511]; Message has too many segments.`,
+        "PACKED",
+        `expected runLength <= outEnd - out [${run} <= ${left}]; Packed input did not end cleanly on a segment boundary.`,
       );
     }
-    const nsegs = firstWord + 1;
-    let total = BigInt(u32(first, 4));
-    const parts: number[][] = [first];
-    if (nsegs > 1) {
-      const restBytes = (nsegs & ~1) * 4;
-      const more = this.readExact(restBytes);
-      parts.push(more);
-      const extra = nsegs - 1;
-      for (let i = 0; i < extra; i++) {
-        total += BigInt(u32(more, i * 4));
-      }
+    left -= run;
+    if (tag === 0xff) {
+      pos += run;
+      if (pos > input.length) throw new CapnpError("PACKED", "truncated verbatim run");
     }
-    if (total > BigInt(maxWords)) {
-      throw new CapnpError("PACKED", "expanded size exceeds word cap");
-    }
-    if (total > 0n) parts.push(this.readExact(Number(total) * WORD_BYTES));
-    const out: number[] = [];
-    for (const p of parts) for (const b of p) out.push(b);
-    const words = out.length / WORD_BYTES;
-    if (words > maxWords) {
-      throw new CapnpError("PACKED", "expanded size exceeds word cap");
-    }
-    return out;
   }
+  return pos;
 }
 
-function u32(b: number[], off: number): number {
+/**
+ * Bytes that all tags from `start` on unpack to, added to `size`. Throws before
+ * the sum is past `maxWords`.
+ */
+function unpackedSize(input: Uint8Array, start: number, size: number, maxWords: number): number {
+  const maxBytes = maxWords * WORD_BYTES;
+  let pos = start;
+  let total = size;
+  while (pos < input.length) {
+    const tag = input[pos++]!;
+    total += WORD_BYTES;
+    if (total > maxBytes) throw new CapnpError("PACKED", "expanded size exceeds word cap");
+    pos += PAYLOAD_BYTES[tag]!;
+    if (pos > input.length) throw new CapnpError("PACKED", "truncated tag payload");
+    if (tag !== 0 && tag !== 0xff) continue;
+
+    if (pos >= input.length) {
+      throw new CapnpError("PACKED", tag === 0 ? "truncated zero run" : "truncated verbatim count");
+    }
+    const run = input[pos++]! * WORD_BYTES;
+    if (tag === 0xff) {
+      pos += run;
+      if (pos > input.length) throw new CapnpError("PACKED", "truncated verbatim run");
+    }
+    total += run;
+    if (total > maxBytes) throw new CapnpError("PACKED", "expanded size exceeds word cap");
+  }
+  return total;
+}
+
+/** The `size` bytes that the tags from `start` to `end` unpack to. Both have been measured. */
+function expand(input: Uint8Array, start: number, end: number, size: number): Uint8Array {
+  const out = new Uint8Array(size);
+  let pos = start;
+  let at = 0;
+  while (pos < end) {
+    const tag = input[pos++]!;
+    if (tag === 0) {
+      at += (1 + input[pos++]!) * WORD_BYTES;
+      continue;
+    }
+    if (tag === 0xff) {
+      for (let k = 0; k < WORD_BYTES; k++) out[at++] = input[pos++]!;
+      const run = input[pos++]! * WORD_BYTES;
+      if (run > LOOPED_RUN_BYTES) {
+        out.set(input.subarray(pos, pos + run), at);
+        pos += run;
+        at += run;
+      } else {
+        for (let k = 0; k < run; k++) out[at++] = input[pos++]!;
+      }
+      continue;
+    }
+    // One step for each bit that is set, the lowest first.
+    for (let bits = tag; bits !== 0; bits &= bits - 1) {
+      out[at + 31 - Math.clz32(bits & -bits)] = input[pos++]!;
+    }
+    at += WORD_BYTES;
+  }
+  return out;
+}
+
+/**
+ * End and unpacked size of the first message, read the way
+ * `InputStreamMessageReader` does: the first word, the rest of the segment
+ * table, then all segments at once.
+ */
+function measureFrame(input: Uint8Array, maxWords: number): { end: number; size: number } {
+  let end = readEnd(input, 0, WORD_BYTES);
+  const first = expand(input, 0, end, WORD_BYTES);
+  const others = loadU32(first, 0);
+  // InputStreamMessageReader: segmentCount-1 < 511, so at most 511 segments.
+  if (others >= 511) {
+    throw new CapnpError(
+      "FRAMING",
+      `expected firstWord[0].get() < 511 [${others} < 511]; Message has too many segments.`,
+    );
+  }
+  let words = loadU32(first, 4);
+  let size = WORD_BYTES;
+  const rest = Math.ceil(others / 2) * WORD_BYTES;
+  if (rest > 0) {
+    const start = end;
+    end = readEnd(input, start, rest);
+    const sizes = expand(input, start, end, rest);
+    for (let i = 0; i < others; i++) words += loadU32(sizes, 4 * i);
+    size += rest;
+  }
+  if (words > maxWords) throw new CapnpError("PACKED", "expanded size exceeds word cap");
+  end = readEnd(input, end, words * WORD_BYTES);
+  size += words * WORD_BYTES;
+  if (size > maxWords * WORD_BYTES) {
+    throw new CapnpError("PACKED", "expanded size exceeds word cap");
+  }
+  return { end, size };
+}
+
+function hardPackedFrameError(err: unknown): err is CapnpError {
+  if (!(err instanceof CapnpError)) return false;
+  const m = err.message;
   return (
-    (b[off]! | (b[off + 1]! << 8) | (b[off + 2]! << 16) | (b[off + 3]! << 24)) >>>
-    0
+    m.includes("segment boundary") ||
+    m.includes("too many segments") ||
+    m.includes("Premature") ||
+    m.includes("truncated") ||
+    m.includes("overflow")
   );
 }
 
@@ -315,90 +354,28 @@ function u32(b: number[], off: number): number {
  * @param opts.maxWords Cap on expanded words (default {@link MAX_UNPACKED_WORDS}).
  *   Exceeding the cap throws `CapnpError("PACKED")` before unbounded allocation.
  */
-function hardPackedFrameError(err: unknown): err is CapnpError {
-  if (!(err instanceof CapnpError)) return false;
-  const m = err.message;
-  return (
-    m.includes("segment boundary") ||
-    m.includes("too many segments") ||
-    m.includes("Premature") ||
-    m.includes("truncated") ||
-    m.includes("overflow")
-  );
-}
-
 export function unpack(
   input: Uint8Array,
   opts?: { maxWords?: number },
 ): Uint8Array {
   const maxWords = opts?.maxWords ?? MAX_UNPACKED_WORDS;
-  let framed: Uint8Array | undefined;
+  let frame: { end: number; size: number } | undefined;
   let frameError: unknown;
   try {
-    framed = Uint8Array.from(new PackedReader(input).readMessage(maxWords));
+    frame = measureFrame(input, maxWords);
   } catch (err) {
     frameError = err;
   }
-  let flat: Uint8Array | undefined;
-  let flatError: unknown;
+  let size: number;
   try {
-    flat = unpackFlat(input, maxWords);
+    size = unpackedSize(input, frame?.end ?? 0, frame?.size ?? 0, maxWords);
   } catch (err) {
-    flatError = err;
+    // PackedMessageReader stops after one message when trailing bytes are partial.
+    if (frame !== undefined) return expand(input, 0, frame.end, frame.size);
+    throw hardPackedFrameError(frameError) ? frameError : err;
   }
   // A complete raw unpack stays byte-for-byte, including a second message.
-  if (framed !== undefined && flat !== undefined) return flat;
-  // PackedMessageReader stops after one message when trailing bytes are partial.
-  if (framed !== undefined) return framed;
-  if (
-    flat !== undefined &&
-    startsWithFrame(flat) &&
-    hardPackedFrameError(frameError)
-  ) {
-    throw frameError;
-  }
-  if (flat !== undefined) return flat;
-  if (hardPackedFrameError(frameError)) throw frameError;
-  throw flatError;
-}
-
-function unpackFlat(input: Uint8Array, maxWords: number): Uint8Array {
-  const maxBytes = maxWords * WORD_BYTES;
-  const out: number[] = [];
-  let ipos = 0;
-
-  const ensure = (extraBytes: number): void => {
-    if (out.length + extraBytes > maxBytes) {
-      throw new CapnpError("PACKED", "expanded size exceeds word cap");
-    }
-  };
-
-  while (ipos < input.length) {
-    const tag = input[ipos++]!;
-    ensure(WORD_BYTES);
-    for (let k = 0; k < 8; k++) {
-      if (tag & (1 << k)) {
-        if (ipos >= input.length) throw new CapnpError("PACKED", "truncated tag payload");
-        out.push(input[ipos++]!);
-      } else {
-        out.push(0);
-      }
-    }
-    if (tag === 0) {
-      if (ipos >= input.length) throw new CapnpError("PACKED", "truncated zero run");
-      const cnt = input[ipos++]!;
-      ensure(cnt * WORD_BYTES);
-      for (let i = 0; i < cnt; i++) {
-        for (let k = 0; k < 8; k++) out.push(0);
-      }
-    } else if (tag === 0xff) {
-      if (ipos >= input.length) throw new CapnpError("PACKED", "truncated verbatim count");
-      const cnt = input[ipos++]!;
-      const need = cnt * WORD_BYTES;
-      if (ipos + need > input.length) throw new CapnpError("PACKED", "truncated verbatim run");
-      ensure(need);
-      for (let i = 0; i < need; i++) out.push(input[ipos++]!);
-    }
-  }
-  return Uint8Array.from(out);
+  const flat = expand(input, 0, input.length, size);
+  if (hardPackedFrameError(frameError) && startsWithFrame(flat)) throw frameError;
+  return flat;
 }

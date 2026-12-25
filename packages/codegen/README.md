@@ -110,13 +110,16 @@ export function AddressBook_initPeople(
 ): StructBuilder {
   return ptr.initList(0, count, 1, 4);
 }
-export function AddressBook_getPeopleAt(ptr: Ptr, index: number): Ptr {
-  return ptr.getP(0).listGetP(index);
+export function AddressBook_getPeople(ptr: Ptr): Ptr {
+  return ptr.readListPointer(0) as Ptr;
 }
-// List(Text) element helpers use listGetText (not listGetP(i).getText(0)):
-// export function Holder_getTagsAt(ptr: Ptr, index: number): string {
-//   return ptr.getP(0).listGetText(index);
-// }
+export function AddressBook_getPeopleLen(ptr: Ptr): number {
+  return AddressBook_getPeople(ptr).listLen();
+}
+export function AddressBook_getPeopleAt(ptr: Ptr, index: number): Person_Ptr {
+  return AddressBook_getPeople(ptr).listGetStruct(index) as Person_Ptr;
+}
+// The element helper of a List(Text) uses listGetText(index).
 export const Person_PhoneNumber_Type = {
   mobile: 0,
   home: 1,
@@ -176,7 +179,7 @@ $ capnp compile --src-prefix=. \
 | `nodes` / `requestedFiles` summary on stderr | **yes** |
 | Typed struct getters + layout constants | **yes** |
 | Enum const maps (no TS `enum`) / unions / `which` | **yes** |
-| List element helpers (`*At` / `*Len`) | **yes** (struct via `listGetP`; Text via `listGetText`) |
+| List element helpers (`*At` / `*Len`) | **yes** (struct via `listGetStruct`; Text via `listGetText`) |
 | CGR walk of `Field.defaultValue` / `hadExplicitDefault` | **yes** (bit 128; float32 as float) |
 | Scalar getter defaults from `Field.defaultValue` | **yes** (incl. non-zero; signed + getF32/getF64) |
 | u64probe `bigint` field paths | **yes** |
