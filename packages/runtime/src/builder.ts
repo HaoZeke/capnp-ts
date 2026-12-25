@@ -28,9 +28,7 @@ import {
   WORD_BYTES,
   WireKind,
   assertCapnp,
-  assertDataBlobSize,
   assertListElementCount,
-  assertTextBlobSize,
   bytesToWords,
   compositeContentWords,
   exactProduct,
@@ -54,6 +52,7 @@ import {
   wpStructDwords,
   wpStructPwords,
 } from "./pointer.ts";
+import { writeData, writeText, writeTextBytes } from "./blob.ts";
 import { deepCopyPtrToSlot } from "./copy.ts";
 import { zeroLocated, zeroObject } from "./zero-object.ts";
 
@@ -1040,55 +1039,16 @@ export class StructBuilder {
   }
 
   setText(ptrIndex: number, text: string): void {
-    this.setTextBytes(ptrIndex, new TextEncoder().encode(text));
+    writeText(this.slot(ptrIndex), text);
   }
 
   /** Store Text bytes exactly as given (they need not be UTF-8) plus the NUL. */
   setTextBytes(ptrIndex: number, enc: Uint8Array): void {
-    assertTextBlobSize(enc.length, "text blob too big");
-    const nbytes = enc.length + 1; // trailing NUL
-    const nwords = bytesToWords(nbytes);
-    const slot = this.slot(ptrIndex);
-    zeroObject(this.builder, slot.seg, slot.word);
-    const { seg: startSeg, word: startWord } = this.builder.allocWords(nwords);
-    const data = this.builder.segBytes(startSeg);
-    const base = startWord * WORD_BYTES;
-    data.fill(0, base, base + nwords * WORD_BYTES);
-    data.set(enc, base);
-    this.builder.writeListPtr(
-      slot.seg,
-      slot.word,
-      startSeg,
-      startWord,
-      ElemSize.Byte,
-      nbytes,
-    );
+    writeTextBytes(this.slot(ptrIndex), enc);
   }
 
   setData(ptrIndex: number, bytes: Uint8Array): void {
-    assertDataBlobSize(bytes.length, "text blob too big");
-    const slot = this.slot(ptrIndex);
-    zeroObject(this.builder, slot.seg, slot.word);
-    const nwords = bytesToWords(bytes.length);
-    let startSeg: number;
-    let startWord: number;
-    if (nwords) {
-      ({ seg: startSeg, word: startWord } = this.builder.allocWords(nwords));
-      const data = this.builder.segBytes(startSeg);
-      const base = startWord * WORD_BYTES;
-      data.fill(0, base, base + nwords * WORD_BYTES);
-      data.set(bytes, base);
-    } else {
-      ({ seg: startSeg, word: startWord } = this.builder.emptyListTarget(slot.seg));
-    }
-    this.builder.writeListPtr(
-      slot.seg,
-      slot.word,
-      startSeg,
-      startWord,
-      ElemSize.Byte,
-      bytes.length,
-    );
+    writeData(this.slot(ptrIndex), bytes);
   }
 
   /**
@@ -1185,8 +1145,9 @@ export class StructBuilder {
       ({ seg: startSeg, word: startWord } = this.builder.allocWords(nwords));
       const data = this.builder.segBytes(startSeg);
       const base = startWord * WORD_BYTES;
-      data.fill(0, base, base + nwords * WORD_BYTES);
-      if (items && nbytes) data.set(items.subarray(0, nbytes), base);
+      const given = items ? Math.min(items.length, nbytes) : 0;
+      if (items) data.set(given < items.length ? items.subarray(0, given) : items, base);
+      data.fill(0, base + given, base + nwords * WORD_BYTES);
     } else {
       ({ seg: startSeg, word: startWord } = this.builder.emptyListTarget(slot.seg));
     }

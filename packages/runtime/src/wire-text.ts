@@ -1,12 +1,16 @@
-/** UTF-8 text of the wire as JavaScript strings. */
+/** UTF-8 text of the wire as JavaScript strings, and back. */
 
 const DECODER = new TextDecoder("utf-8", { ignoreBOM: true });
+const ENCODER = new TextEncoder();
 
 /**
  * Longest text that is put together from its character codes. One call of the
  * decoder takes as long as the codes of about this many bytes.
  */
 const SHORT_READ = 24;
+
+/** Longest text that is written code by code, for the same reason. */
+const SHORT_WRITE = 64;
 
 /** Text of the bytes from `start` to `end`. Bytes that are not UTF-8 give U+FFFD. */
 export function decodeUtf8(data: Uint8Array, start: number, end: number): string {
@@ -63,4 +67,23 @@ function shortAscii(data: Uint8Array, start: number, end: number): string | unde
     default:
       return text;
   }
+}
+
+/** UTF-8 bytes of `text`. A lone surrogate gives the bytes of U+FFFD. */
+export function encodeUtf8(text: string): Uint8Array {
+  return ENCODER.encode(text);
+}
+
+/** True for a text that `writeAscii` can store. `encodeUtf8` takes every other one. */
+export function isShortAscii(text: string): boolean {
+  if (typeof text !== "string" || text.length > SHORT_WRITE) return false;
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) > 0x7f) return false;
+  }
+  return true;
+}
+
+/** Store the character codes of `text` at `at`. */
+export function writeAscii(data: Uint8Array, at: number, text: string): void {
+  for (let i = 0; i < text.length; i++) data[at + i] = text.charCodeAt(i);
 }
