@@ -52,7 +52,7 @@ pixi run test
 `packages/runtime` is `@haozeke/capnp`. `packages/codegen` is
 `@haozeke/capnpc-ts`. `packages/rpc` is `@haozeke/capnp-rpc`. Schemas live in
 `schema/`. Runnable guide samples live in `examples/guide/`. The C++ peer
-lives in `interop/`. Fixture and release scripts live in `scripts/`.
+lives in `interop/`. The scripts that write the fixtures live in `scripts/`.
 
 `packages/runtime/src/generated/addressbook.ts` is a hand-written layout shim.
 Plugin output is generated when you run `capnp compile`. It is not committed
@@ -66,10 +66,10 @@ what the plugin writes.
 ## Documentation site
 
 ```console
-pixi run -e docs docs
+pixi run -e docs docbld
 ```
 
-That exports `docs/orgmode/*.org` and builds the HTML. After a public export
+That builds `docs/orgmode/` into `docs/build/`. After a public export
 changes, regenerate `docs/orgmode/reference.org`:
 
 ```console
@@ -106,12 +106,7 @@ wrong, fix the regen script and document why in the commit message.
 - Present-tense comments only (what/why); no temporal "after the fix" notes
 - Conventional Commits for subjects: `feat:`, `fix:`, `docs:`, `test:`,
   `refactor:`, `chore:`, …
-- Do not commit secrets, machine-local paths, or agent/process narration in
-  public commits or source
-
-Builds and review notes may reference internal planning; **public** commits
-and source must not attribute AI tooling or carry internal host/path
-references.
+- Do not commit secrets, machine-local paths or the names of internal hosts
 
 ## Scope
 
@@ -129,6 +124,9 @@ without an explicit product decision.
    appear.
 3. Describe *what* and *why*; link issues when applicable.
 4. Ensure `bun run test` (and any relevant golden regen) pass before review.
+5. Add a changelog entry, as `docs/newsfragments/README.md` says.
+
+[RELEASING.md](https://github.com/stackhands/.github/blob/main/RELEASING.md) describes a release.
 
 ## Security
 

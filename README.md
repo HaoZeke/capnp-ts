@@ -373,7 +373,7 @@ packages/runtime/   @haozeke/capnp wire runtime + golden tests
 packages/codegen/   @haozeke/capnpc-ts plugin (typed readers and builders)
 packages/rpc/       @haozeke/capnp-rpc vat (levels 1-3, streaming, membranes)
 schema/             addressbook, calculator Expression, u64probe, rpc
-scripts/            fixture regen and release checks against capnp CLI
+scripts/            fixture regen against capnp CLI, trial of the install commands
 interop/            live capnp-C++ 1.4.0 RPC peer + live c-capnproto builder
 docs/orgmode/       architecture and RPC notes
 examples/           pi-admit-harness (Message.fromFlat Alice/Bob dogfood)
@@ -400,9 +400,11 @@ examples/           pi-admit-harness (Message.fromFlat Alice/Bob dogfood)
 
 Shared AddressBook schema id: `@0x9eb32e19f86ee174`.
 
-## Changelog
+## Development
 
-See [CHANGELOG.md](CHANGELOG.md).
+[CONTRIBUTING.md](CONTRIBUTING.md) covers building and testing.
+[RELEASING.md](https://github.com/stackhands/.github/blob/main/RELEASING.md) describes a release.
+[CHANGELOG.md](CHANGELOG.md) lists the changes.
 
 ## License
 
