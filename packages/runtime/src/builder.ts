@@ -14,10 +14,12 @@ import {
   f32ToBits,
   f64ToBits,
   loadU64,
+  storeF64,
   storeU16,
   storeU32,
   storeU64,
 } from "./endian.ts";
+import { farLo, listHi, nearLo, storePointer, structHi } from "./halves.ts";
 import {
   CapnpError,
   ElemSize,
@@ -48,9 +50,6 @@ import {
   wpListCount,
   wpListEsize,
   wpMakeCap,
-  wpMakeFar,
-  wpMakeList,
-  wpMakeStruct,
   wpOffset,
   wpStructDwords,
   wpStructPwords,
@@ -676,25 +675,10 @@ export class MessageBuilder {
     // Empty structs (0 data / 0 pointers) always use offset -1. Offset 0 with
     // zero size is the null pointer (encoding.html).
     if (dwords === 0 && pwords === 0) {
-      this.storeW(slotSeg, slotWord, wpMakeStruct(-1, 0, 0));
+      storePointer(this.segs[slotSeg]!.data, slotWord, nearLo(WireKind.Struct, -1), 0);
       return;
     }
-    if (slotSeg === bodySeg) {
-      const off = bodyWord - slotWord - 1;
-      this.storeW(slotSeg, slotWord, wpMakeStruct(off, dwords, pwords));
-      return;
-    }
-    const pad = this.allocIn(bodySeg, 1);
-    if (pad !== null) {
-      const off = bodyWord - pad - 1;
-      this.storeW(bodySeg, pad, wpMakeStruct(off, dwords, pwords));
-      this.storeW(slotSeg, slotWord, wpMakeFar(false, pad, bodySeg));
-      return;
-    }
-    const { seg: padSeg, word: padWord } = this.allocPadSegment(2);
-    this.storeW(padSeg, padWord, wpMakeFar(false, bodyWord, bodySeg));
-    this.storeW(padSeg, padWord + 1, wpMakeStruct(0, dwords, pwords));
-    this.storeW(slotSeg, slotWord, wpMakeFar(true, padWord, padSeg));
+    this.writePtr(slotSeg, slotWord, bodySeg, bodyWord, WireKind.Struct, structHi(dwords, pwords));
   }
 
   writeListPtr(
@@ -705,22 +689,35 @@ export class MessageBuilder {
     esize: number,
     count: number,
   ): void {
-    if (slotSeg === contentSeg) {
-      const off = contentWord - slotWord - 1;
-      this.storeW(slotSeg, slotWord, wpMakeList(off, esize, count));
+    this.writePtr(slotSeg, slotWord, contentSeg, contentWord, WireKind.List, listHi(esize, count));
+  }
+
+  /**
+   * Point a slot at a body. A body in another segment gets a landing pad behind
+   * it, or two words in a segment of their own when its segment is full.
+   */
+  private writePtr(
+    slotSeg: number,
+    slotWord: number,
+    bodySeg: number,
+    bodyWord: number,
+    kind: number,
+    hi: number,
+  ): void {
+    if (slotSeg === bodySeg) {
+      storePointer(this.segs[slotSeg]!.data, slotWord, nearLo(kind, bodyWord - slotWord - 1), hi);
       return;
     }
-    const pad = this.allocIn(contentSeg, 1);
+    const pad = this.allocIn(bodySeg, 1);
     if (pad !== null) {
-      const off = contentWord - pad - 1;
-      this.storeW(contentSeg, pad, wpMakeList(off, esize, count));
-      this.storeW(slotSeg, slotWord, wpMakeFar(false, pad, contentSeg));
+      storePointer(this.segs[bodySeg]!.data, pad, nearLo(kind, bodyWord - pad - 1), hi);
+      storePointer(this.segs[slotSeg]!.data, slotWord, farLo(pad, false), bodySeg);
       return;
     }
     const { seg: padSeg, word: padWord } = this.allocPadSegment(2);
-    this.storeW(padSeg, padWord, wpMakeFar(false, contentWord, contentSeg));
-    this.storeW(padSeg, padWord + 1, wpMakeList(0, esize, count));
-    this.storeW(slotSeg, slotWord, wpMakeFar(true, padWord, padSeg));
+    storePointer(this.segs[padSeg]!.data, padWord, farLo(bodyWord, false), bodySeg);
+    storePointer(this.segs[padSeg]!.data, padWord + 1, nearLo(kind, 0), hi);
+    storePointer(this.segs[slotSeg]!.data, slotWord, farLo(padWord, true), padSeg);
   }
 
   /**
@@ -750,7 +747,7 @@ export class MessageBuilder {
     zeroObject(this, slot.seg, slot.word);
     const n = dwords + pwords;
     if (n === 0) {
-      // No body words; wire pointer is wpMakeStruct(-1, 0, 0) (not offset 0).
+      // No body words; the wire pointer has offset -1 and no size (not offset 0).
       // Resolved body location is the pointer word itself (word + 1 + (-1)).
       this.writeStructPtr(slot.seg, slot.word, slot.seg, slot.word, 0, 0);
       return new StructBuilder(this, slot.seg, slot.word, dwords, pwords);
@@ -953,7 +950,7 @@ export class StructBuilder {
     const absEnd = origin + byteOffset + 8;
     const segEnd = seg.words * WORD_BYTES;
     if (byteOffset >= 0 && absEnd <= origin + this.dwords * WORD_BYTES && absEnd <= segEnd) {
-      storeU64(seg.data, origin + byteOffset, value ^ dflt);
+      storeU64(seg.data, origin + byteOffset, dflt === 0n ? value : value ^ dflt);
       return;
     }
     this.missU64(byteOffset, origin, segEnd);
@@ -977,7 +974,9 @@ export class StructBuilder {
     const absEnd = origin + byteOffset + 8;
     const segEnd = seg.words * WORD_BYTES;
     if (byteOffset >= 0 && absEnd <= origin + this.dwords * WORD_BYTES && absEnd <= segEnd) {
-      storeU64(seg.data, origin + byteOffset, f64ToBits(value) ^ f64ToBits(dflt));
+      // -0 has a sign bit to store, so it does not count as a zero default.
+      if (Object.is(dflt, 0)) storeF64(seg.data, origin + byteOffset, value);
+      else storeU64(seg.data, origin + byteOffset, f64ToBits(value) ^ f64ToBits(dflt));
       return;
     }
     this.missU64(byteOffset, origin, segEnd);
@@ -1108,10 +1107,11 @@ export class StructBuilder {
     const contentWords = compositeContentWords(count, step);
     const need = 1 + contentWords;
     const { seg: tagSeg, word: tagWord } = this.builder.allocWords(need);
-    this.builder.storeW(
-      tagSeg,
+    storePointer(
+      this.builder.segBytes(tagSeg),
       tagWord,
-      wpMakeStruct(count | 0, elemDwords, elemPwords),
+      nearLo(WireKind.Struct, count),
+      structHi(elemDwords, elemPwords),
     );
     this.builder.writeListPtr(
       slot.seg,
