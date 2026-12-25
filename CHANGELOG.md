@@ -8,6 +8,15 @@ Pre-1.0 minor releases may include breaking API changes.
 
 <!-- towncrier release notes start -->
 
+## [0.2.4] - 2026-12-25
+
+### Developer
+
+- CI checks the whole history for files at or above 1M.
+- The hook that looks for file names that differ only in case is the one built into `prek`, so it downloads nothing.
+- The manual links each chapter to its Org source. Getting started gives the commands and expected output for both message examples.
+
+
 ## [0.2.3] - 2026-12-23
 
 ### Developer
