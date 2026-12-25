@@ -1333,21 +1333,27 @@ export class Ptr {
 
   listGetP(index: number, expected?: "struct" | "text" | "data" | "copy"): Ptr {
     assertCapnp(this.kind === PtrKind.List, "KIND");
-    assertCapnp(index >= 0 && index < this.count, "BOUNDS");
+    const i = this.elementIndex(index);
     if (this.esize === ElemSize.Pointer) {
-      return resolvePtr(this.msg, this.seg, this.word + index, this.childDepth(), 0, expected);
+      return resolvePtr(this.msg, this.seg, this.word + i, this.childDepth(), 0, expected);
     }
     if (this.esize === ElemSize.Composite) {
       return Ptr.struct(
         this.msg,
         this.seg,
-        this.word + index * this.stepWords,
+        this.word + i * this.stepWords,
         this.dwords,
         this.pwords,
         this.elementDepth(),
       );
     }
     throw new CapnpError("KIND");
+  }
+
+  /** The element that `index` is in, without the fraction of an index that has one. */
+  private elementIndex(index: number): number {
+    assertCapnp(index >= 0 && index < this.count, "BOUNDS");
+    return Math.floor(index);
   }
 
   /**
@@ -1370,7 +1376,7 @@ export class Ptr {
     expected?: "struct" | "text" | "data" | "copy" | "list" | "any",
   ): Ptr {
     assertCapnp(this.kind === PtrKind.List, "KIND", "expected a list");
-    assertCapnp(index >= 0 && index < this.count, "BOUNDS");
+    const i = this.elementIndex(index);
     const depth = this.childDepth();
     if (this.esize === ElemSize.Composite) {
       assertCapnp(
@@ -1378,11 +1384,11 @@ export class Ptr {
         "KIND",
         "expected pointer list, got data-only struct list",
       );
-      const wordIndex = this.word + index * this.stepWords + this.dwords;
+      const wordIndex = this.word + i * this.stepWords + this.dwords;
       return resolvePtr(this.msg, this.seg, wordIndex, depth, 0, expected);
     }
     if (this.esize === ElemSize.Pointer) {
-      return resolvePtr(this.msg, this.seg, this.word + index, depth, 0, expected);
+      return resolvePtr(this.msg, this.seg, this.word + i, depth, 0, expected);
     }
     throw new CapnpError("KIND", "expected a pointer list");
   }
@@ -1405,14 +1411,14 @@ export class Ptr {
    */
   listGetStruct(index: number): Ptr {
     assertCapnp(this.kind === PtrKind.List, "KIND");
-    assertCapnp(index >= 0 && index < this.count, "BOUNDS");
+    const i = this.elementIndex(index);
     const depth = this.elementDepth();
 
     if (this.esize === ElemSize.Composite) {
       return Ptr.struct(
         this.msg,
         this.seg,
-        this.word + index * this.stepWords,
+        this.word + i * this.stepWords,
         this.dwords,
         this.pwords,
         depth,
@@ -1420,7 +1426,7 @@ export class Ptr {
     }
     if (this.esize === ElemSize.Pointer) {
       // Upgrade: pointer list element is a 0-data / 1-pointer struct.
-      return Ptr.struct(this.msg, this.seg, this.word + index, 0, 1, depth);
+      return Ptr.struct(this.msg, this.seg, this.word + i, 0, 1, depth);
     }
     // encoding.html: "any element size (except C = 1, i.e. 1-bit) may be
     // decoded as a struct list". List(Void) upgrades to a zero-size struct.
@@ -1431,11 +1437,10 @@ export class Ptr {
       return Ptr.struct(this.msg, this.seg, this.word, 0, 0, depth);
     }
 
-    // Primitive data list → synthetic struct with field @0 = the element. An
-    // index can have a fraction, a byte cannot.
+    // Primitive data list → synthetic struct with field @0 = the element.
     const dataBits = listDataBits(this.esize);
     if (dataBits === 0) throw new CapnpError("KIND");
-    const absByte = Math.floor(this.word * WORD_BYTES + index * (dataBits / 8));
+    const absByte = this.word * WORD_BYTES + i * (dataBits / 8);
     const word = Math.floor(absByte / WORD_BYTES);
     const bodyByte = absByte % WORD_BYTES;
     return new Ptr(
@@ -1514,7 +1519,7 @@ export class Ptr {
    * `expectedBits`, or -1 past the end or when this is not a list. A wider
    * element is read from its low-order bytes, a struct element from its first
    * data word. A negative index is BOUNDS. A mismatched element size is SCHEMA
-   * even past the end. A fraction of a byte is dropped.
+   * even past the end.
    */
   private elementAt(index: number, expectedBits: number): number {
     if (this.kind !== PtrKind.List) return -1;
@@ -1523,7 +1528,7 @@ export class Ptr {
     if (index >= this.count) return -1;
     const step =
       this.esize === ElemSize.Composite ? this.stepWords * WORD_BYTES : listDataBits(this.esize) / 8;
-    return Math.floor(this.word * WORD_BYTES + index * step);
+    return this.word * WORD_BYTES + Math.floor(index) * step;
   }
 
   listGetU8(index: number, dflt = 0): number {
