@@ -32,6 +32,7 @@ import {
   assertCapnp,
   listStepBits,
 } from "./kinds.ts";
+import { decodeUtf8 } from "./wire-text.ts";
 
 const EMPTY_DATA = new Uint8Array(0);
 
@@ -979,7 +980,7 @@ export function decodeWireText(list: Ptr): string {
       `expected cptr[unboundedSize] == '\\0' [${left} == ${right}]; Message contains text that is not NUL-terminated.`,
     );
   }
-  return new TextDecoder("utf-8", { ignoreBOM: true }).decode(s.data.subarray(start, start + count - 1));
+  return decodeUtf8(s.data, start, start + count - 1);
 }
 
 /** A list that a struct reader holds on to, with the pointer word that led to it. */
@@ -1502,9 +1503,7 @@ export class Ptr {
         "TEXT",
         "Text pointer is not NUL-terminated",
       );
-      return new TextDecoder("utf-8", { ignoreBOM: true }).decode(
-        s.data.subarray(start, start + elem.count - 1),
-      );
+      return decodeUtf8(s.data, start, start + elem.count - 1);
     }
     throw new CapnpError("KIND");
   }
