@@ -1,4 +1,3 @@
-# Bun workspace: unit tests, optional capnp fixture regen, capnpc-ts smoke.
 name: ci
 
 on:
@@ -8,7 +7,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -17,50 +16,19 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          bun-version: "1.4.5"
-
-      # packages/codegen/test/node-source.test.ts starts this Node.
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: "24"
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Build packages
-        run: bun run build
+          persist-credentials: false
+      - uses: ./.github/actions/setup
 
       - name: Typecheck packages
         run: bun run typecheck
 
-      # Install before tests: live capnp compile paths use test.skipIf(!hasCapnp).
-      # Critical codegen suites use offline CGR fixtures and must not soft-pass.
-      # Ubuntu's capnproto package is 1.1.0; goldens and the suite target 1.4.0.
-      # The prefix is cached by that version so a hit skips the rebuild.
-      - name: Cache Cap'n Proto 1.4.0
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ${{ runner.tool_cache }}/capnproto-1.4.0
-          key: capnproto-1.4.0-${{ runner.os }}-${{ runner.arch }}
-
-      - name: Install Cap'n Proto 1.4.0
-        run: |
-          prefix="${{ runner.tool_cache }}/capnproto-1.4.0"
-          bash scripts/install-capnproto.sh "$prefix"
-          echo "$prefix/bin" >> "$GITHUB_PATH"
-          echo "PKG_CONFIG_PATH=$prefix/lib/pkgconfig" >> "$GITHUB_ENV"
-          echo "LD_LIBRARY_PATH=$prefix/lib" >> "$GITHUB_ENV"
-          "$prefix/bin/capnp" --version
-
-      # packages/runtime/test/pycapnp-interop.test.ts asserts this venv is
-      # present rather than skipping, so bidirectional interop against the
-      # official Python bindings actually runs.
-      - name: pycapnp venv (bidirectional interop)
+      # packages/runtime/test/pycapnp-interop.test.ts reads messages of the Python
+      # bindings, and the bindings read messages of this runtime.
+      - name: Exchange messages with pycapnp
         run: |
           python3 -m venv .venv-pycapnp
           .venv-pycapnp/bin/pip install --quiet pycapnp==2.2.4
@@ -73,9 +41,7 @@ jobs:
           CAPNP_REQUIRE_PYCAPNP: "1"
         run: bun test --timeout 10000
 
-      # Regenerating and checking only for non-empty would accept a golden
-      # that drifted; --check asserts the bytes still match the capnp CLI,
-      # which is what makes them evidence of upstream parity.
+      # Each check writes the files again and compares every byte.
       - name: Goldens still match the capnp CLI
         run: bash scripts/gen-sample-fixtures.sh --check
 
@@ -85,171 +51,66 @@ jobs:
       - name: Generated modules still match capnpc-ts
         run: bash scripts/gen-bindings.sh --check
 
-      - name: Codegen smoke
+      - name: The plugin reads a request from a file
         run: |
-          mkdir -p /tmp/capnpc-ts-smoke
-          capnp compile -o- schema/addressbook.capnp \
-            > /tmp/capnpc-ts-smoke/addressbook.cgr.bin
-          test -s /tmp/capnpc-ts-smoke/addressbook.cgr.bin
-          cd /tmp/capnpc-ts-smoke
-          "$GITHUB_WORKSPACE/packages/codegen/bin/capnpc-ts.mjs" \
-            --stdout addressbook.cgr.bin | head -c 400
-          echo
+          capnp compile -o- schema/addressbook.capnp > "$RUNNER_TEMP/addressbook.cgr.bin"
+          cd "$RUNNER_TEMP"
+          "$GITHUB_WORKSPACE/packages/codegen/bin/capnpc-ts.mjs" --stdout addressbook.cgr.bin > printed.ts
           "$GITHUB_WORKSPACE/packages/codegen/bin/capnpc-ts.mjs" addressbook.cgr.bin
           test -s addressbook.ts
+          test -s printed.ts
 
-  node-smoke:
-    name: Node ${{ matrix.node-version }} tarball smoke
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        node-version: ["18.12.1", "18.18.2", "18", "20", "22"]
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: ${{ matrix.node-version }}
-
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: "1.4.5"
-
-      - name: Cache Cap'n Proto 1.4.0
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ${{ runner.tool_cache }}/capnproto-1.4.0
-          key: capnproto-1.4.0-${{ runner.os }}-${{ runner.arch }}
-
-      - name: Install Cap'n Proto 1.4.0
-        run: |
-          prefix="${{ runner.tool_cache }}/capnproto-1.4.0"
-          bash scripts/install-capnproto.sh "$prefix"
-          echo "$prefix/bin" >> "$GITHUB_PATH"
-          "$prefix/bin/capnp" --version
-
-      - name: Build and pack workspace tarballs
-        run: |
-          set -euo pipefail
-          bun install --frozen-lockfile
-          bun run build
-          out_dir="$(pwd)/smoke-dist"
-          rm -rf "$out_dir"
-          mkdir -p "$out_dir"
-          for pkg in packages/runtime packages/codegen packages/rpc; do
-            (cd "$pkg" && npm pack --pack-destination "$out_dir")
-          done
-
-      - name: Install and smoke tarballs under Node and Bun
-        run: |
-          set -euo pipefail
-          workspace="$(pwd)"
-          dist_dir="$workspace/smoke-dist"
-          scratch="$(mktemp -d)"
-          trap 'rm -rf "$scratch"' EXIT
-          rt_matches=("$dist_dir"/haozeke-capnp-[0-9]*.tgz)
-          cg_matches=("$dist_dir"/haozeke-capnpc-ts-*.tgz)
-          rpc_matches=("$dist_dir"/haozeke-capnp-rpc-*.tgz)
-          cat > "$scratch/package.json" <<EOF
-          {
-            "name": "capnp-ts-node-smoke",
-            "private": true,
-            "type": "module",
-            "scripts": {
-              "codegen": "capnp compile --src-prefix=$workspace/schema -ots $workspace/schema/addressbook.capnp"
-            },
-            "dependencies": {
-              "@haozeke/capnp": "file:${rt_matches[0]}",
-              "@haozeke/capnpc-ts": "file:${cg_matches[0]}",
-              "@haozeke/capnp-rpc": "file:${rpc_matches[0]}"
-            }
-          }
-          EOF
-          cd "$scratch"
-          npm install --no-audit --no-fund
-          node --input-type=module -e '
-            const rt = await import("@haozeke/capnp");
-            const packed = await import("@haozeke/capnp/packed");
-            const cg = await import("@haozeke/capnpc-ts");
-            const rpc = await import("@haozeke/capnp-rpc");
-            if (
-              typeof rt.Message !== "function" ||
-              typeof packed.pack !== "function" ||
-              typeof cg.emitFromAst !== "function" ||
-              typeof rpc.Vat !== "function"
-            ) {
-              process.exit(1);
-            }
-          '
-          node_dir="$(dirname "$(command -v node)")"
-          bun_dir="$(dirname "$(command -v bun)")"
-          capnp_dir="$(dirname "$(command -v capnp)")"
-          node_path="$PWD/node_modules/.bin:$node_dir:$capnp_dir:/usr/bin:/bin"
-          PATH="$node_path" node -v
-          PATH="$node_path" capnp-ts --version
-          PATH="$node_path" capnpc-ts --version
-          PATH="$node_path" capnpc-ts --help >/dev/null
-          PATH="$node_path" capnp compile --src-prefix="$workspace/schema" -ots "$workspace/schema/addressbook.capnp"
-          test -s addressbook.ts
-          rm -f addressbook.ts
-          bun_path="$bun_dir:$capnp_dir:/usr/bin:/bin"
-          PATH="$bun_path" bunx --no-install capnp-ts --version
-          PATH="$bun_path" bunx --no-install capnpc-ts --version
-          PATH="$bun_path" bun run codegen
-          test -s addressbook.ts
+  packages:
+    uses: ./.github/workflows/packages.yml
 
   # Node runs a .ts file by removing its types, so the sources and the modules
   # that capnpc-ts writes need no build step there. 22.18.0 is the first
   # release that does so without a flag.
   node-source:
-    name: Node ${{ matrix.node-version }} runs the sources
+    name: Node ${{ matrix.node }} runs the sources
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        node-version: ["22.18.0", "24"]
+        node: ["22.18.0", "24"]
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: ${{ matrix.node-version }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          node: ${{ matrix.node }}
+          capnproto: "false"
+          build: "false"
 
       - name: The runtime starts in a bare checkout
         run: node packages/runtime/src/index.ts
 
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: "1.4.5"
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
       # The plugin and the vat import the runtime by its package name, which
       # leads to its dist.
-      - name: Build packages
-        run: bun run build
-
       - name: Sources and generated modules run in Node
-        run: bun test --timeout 10000 packages/codegen/test/node-source.test.ts
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+          bun test --timeout 10000 packages/codegen/test/node-source.test.ts
 
   rpc-interop:
     name: live capnp-C++ RPC peer
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          bun-version: "1.4.5"
-      - uses: prefix-dev/setup-pixi@92815284c57faa15cd896c4d5cfb2d59f32dc43d # v0.8.3
+          persist-credentials: false
+      - uses: ./.github/actions/setup
         with:
+          capnproto: "false"
+      - uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
+        with:
+          pixi-version: v0.81.0
           environments: default
-          locked: false
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-      - name: Build packages
-        run: bun run build
+          locked: true
       # Byte equality against our own encoders says nothing about whether
       # the reference implementation will talk to us. This bootstraps a
       # real EzRpcServer and calls it.
@@ -265,16 +126,21 @@ jobs:
   c-twin:
     name: live c-capnproto builder
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: HaoZeke/c-capnproto
           ref: f169f2cf05354c91386c7217a25e11da8caaccfe # v0.4.4
           path: build-interop/c-capnproto
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+          persist-credentials: false
+      - uses: ./.github/actions/setup
         with:
-          bun-version: "1.4.5"
+          capnproto: "false"
+          build: "false"
       # The same calls on both sides, for messages with known and with random
       # content. The sanitizers watch the C side while it reads our bytes.
       - name: MessageBuilder and c-capnproto write the same messages

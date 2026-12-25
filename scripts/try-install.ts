@@ -1,16 +1,18 @@
 /**
  * Run the install commands of README.md in empty projects and use what they
- * installed. The commands name the files of a release, so that release has to
- * exist: the release workflow runs this after it published one.
+ * installed.
  *
- *   bun scripts/try-install.ts
+ *   bun scripts/try-install.ts [FOLDER]
  *
- * npm, node and bun have to be on PATH.
+ * The commands name the files of a release. With a folder, the tarballs in it
+ * take their place, so the packages can be tried before their release exists.
+ *
+ * npm, node, bun and capnp have to be on PATH.
  */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -19,8 +21,13 @@ const { version } = JSON.parse(readFileSync(join(root, "packages/runtime/package
 };
 
 const readme = readFileSync(join(root, "README.md"), "utf8");
-const section = /^### In a project\n([\s\S]*?)^##/m.exec(readme)?.[1];
-if (section === undefined) throw new Error("README.md has no section 'In a project'");
+const published = /^### In a project\n([\s\S]*?)^##/m.exec(readme)?.[1];
+if (published === undefined) throw new Error("README.md has no section 'In a project'");
+const folder = process.argv[2];
+const section =
+  folder === undefined
+    ? published
+    : published.replace(/https:\/\/\S+\/([^\s/"]+\.tgz)/g, (_, name: string) => `file:${join(resolve(folder), name)}`);
 const blocks = Array.from(section.matchAll(/^```(\w+)\n([\s\S]*?)^```$/gm), (match) => ({
   language: match[1] ?? "",
   text: match[2] ?? "",
@@ -60,15 +67,36 @@ async function waitFor(address: string): Promise<void> {
 }
 
 const use = `import { Message, MessageBuilder } from "@haozeke/capnp";
+import { pack, unpack } from "@haozeke/capnp/packed";
 import { Vat } from "@haozeke/capnp-rpc";
 import { emitFromAst } from "@haozeke/capnpc-ts";
 
 const builder = new MessageBuilder();
 builder.initRoot(0, 1).setText(0, "It works");
-console.log(Message.fromFlat(builder.toFlat()).root().getText(0), typeof Vat, typeof emitFromAst);
+const message = Message.fromFlat(unpack(pack(builder.toFlat())));
+console.log(message.root().getText(0), typeof Vat, typeof emitFromAst);
 `;
 
-function tryProject(manifest: string, install: string[][], runtime: string, runner: string): void {
+/** The folder of a program, for a PATH without the other runtime. */
+function home(program: string): string {
+  const path = Bun.which(program);
+  if (path === null) throw new Error(`${program} is not on PATH`);
+  return dirname(path);
+}
+
+/** Let the Cap'n Proto compiler find the plugin in the project. */
+function compile(project: string, runtime: string, manager: string): void {
+  const manifest = join(project, "package.json");
+  const schema = join(root, "schema");
+  const codegen = `capnp compile --src-prefix=${schema} -ots ${join(schema, "addressbook.capnp")}`;
+  const { scripts, ...rest } = JSON.parse(readFileSync(manifest, "utf8")) as { scripts?: Record<string, string> };
+  writeFileSync(manifest, JSON.stringify({ ...rest, scripts: { ...scripts, codegen } }));
+  const path = [home(runtime), home("capnp"), "/usr/bin", "/bin"].join(":");
+  run(project, ["env", `PATH=${path}`, manager, "run", "codegen"]);
+  if (statSync(join(project, "addressbook.ts")).size === 0) throw new Error("capnpc-ts wrote an empty module");
+}
+
+function tryProject(manifest: string, install: string[][], runtime: string, runner: string, manager: string): void {
   const project = mkdtempSync(join(tmpdir(), `capnp-ts-install-${runtime}-`));
   try {
     writeFileSync(join(project, "package.json"), manifest);
@@ -83,6 +111,7 @@ function tryProject(manifest: string, install: string[][], runtime: string, runn
       const got = run(project, command).trim();
       if (got !== expected) throw new Error(`${command.join(" ")} printed '${got}', expected '${expected}'`);
     }
+    compile(project, runtime, manager);
   } finally {
     rmSync(project, { recursive: true, force: true });
   }
@@ -90,8 +119,8 @@ function tryProject(manifest: string, install: string[][], runtime: string, runn
 
 for (const address of new Set(section.match(/https:\/\/\S+\.tgz/g))) await waitFor(address);
 
-tryProject("{}\n", commands("npm"), "node", "npx");
+tryProject("{}\n", commands("npm"), "node", "npx", "npm");
 
 const overrides = blocks.find(({ language }) => language === "json");
 if (overrides === undefined) throw new Error("README.md has no package.json for Bun in 'In a project'");
-tryProject(overrides.text, commands("bun"), "bun", "bunx");
+tryProject(overrides.text, commands("bun"), "bun", "bunx", "bun");

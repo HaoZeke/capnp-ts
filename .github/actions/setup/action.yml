@@ -1,0 +1,50 @@
+name: setup
+description: Bun, Node, Cap'n Proto 1.4.0, and the built packages
+
+inputs:
+  node:
+    description: Version of Node
+    required: false
+    default: "24"
+  capnproto:
+    description: Install Cap'n Proto 1.4.0
+    required: false
+    default: "true"
+  build:
+    description: Install the dependencies and build the packages
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      with:
+        bun-version: "1.4.5"
+
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: ${{ inputs.node }}
+        package-manager-cache: false
+
+    # Ubuntu packages an older release than the one that wrote the goldens.
+    # The key names the version, so a hit skips the build.
+    - if: inputs.capnproto == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.tool_cache }}/capnproto-1.4.0
+        key: capnproto-1.4.0-${{ runner.os }}-${{ runner.arch }}
+    - if: inputs.capnproto == 'true'
+      shell: bash
+      run: |
+        prefix="$RUNNER_TOOL_CACHE/capnproto-1.4.0"
+        bash scripts/install-capnproto.sh "$prefix"
+        echo "$prefix/bin" >> "$GITHUB_PATH"
+        echo "PKG_CONFIG_PATH=$prefix/lib/pkgconfig" >> "$GITHUB_ENV"
+        echo "LD_LIBRARY_PATH=$prefix/lib" >> "$GITHUB_ENV"
+
+    - if: inputs.build == 'true'
+      shell: bash
+      run: |
+        bun install --frozen-lockfile
+        bun run build
