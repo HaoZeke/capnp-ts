@@ -11,9 +11,9 @@
 | examples/guide | Runnable samples for the guides |
 | examples/pi-admit-harness | AddressBook reader used as a small application |
 | interop | Cap'n Proto C++ 1.4.0 peer and the scripts that call it. Also the comparison with =c-capnproto= |
-| scripts | Fixture regen and release checks. Also the Cap'n Proto 1.4.0 installer |
-| docs/orgmode | Manual sources. The site exports them to =docs/source/*.rst= |
-| docs/newsfragments | Towncrier fragments |
+| scripts | Fixture regen. Also the Cap'n Proto 1.4.0 installer and a trial of the install commands |
+| docs/orgmode | Manual sources |
+| docs/newsfragments | Changelog entries |
 
 =packages/runtime/src/generated/addressbook.ts= is a hand-written layout shim.
 New code uses modules from =capnpc-ts=.
@@ -67,20 +67,15 @@ $ bash interop/run_c_twin.sh ../c-capnproto
 =--random N= and =--seed S= choose the random messages.
 =--write= renews =interop/golden/c_twin.txt=, which =packages/runtime/test/c-twin.test.ts= reads.
 
-=prek run -a= is the lint job in =.github/workflows/ci_prek.yml=.
-It runs the hooks in =prek.toml=, including typecheck via =bun run build= when TypeScript or JSON changes.
+The workflow =policy.yml= runs the hooks of =prek.toml=, which build the packages too. =prek run -a= does the same here.
 
 * Documentation site
 
 #+begin_src console
-$ pixi run -e docs docs
+$ pixi run -e docs docbld
 #+end_src
 
-That exports org to RST with =docs/export.el= and runs =sphinx-build=.
-The docs task runs =bun scripts/api-reference.ts --check= before the HTML build.
-=pixi run -e docs docs-clean= removes =docs/build= and the exported RST.
-The HTML sources that are committed are =docs/source/conf.py= and the static files.
-RST next to them is generated.
+That builds =docs/orgmode/= into =docs/build/=.
 
 After a public export changes, regenerate the API page and run its check:
 
@@ -91,24 +86,16 @@ $ bun scripts/api-reference.ts --check
 
 * Release
 
-Versions are semantic.
-=towncrier.toml= and =cog.toml= define the changelog and the tag.
-Fragments live in =docs/newsfragments/= and use the types in =docs/newsfragments/README.md=.
-A docs-only change still gets a =dev= fragment.
-=towncrier build= folds fragments into =CHANGELOG.md= under the towncrier marker.
+[[https://github.com/stackhands/.github/blob/main/RELEASING.md][RELEASING.md]] describes a release.
+A change that a user notices adds a file to =docs/newsfragments/=. Its =README.md= says how to name the file.
 
-=cog bump --auto= on =main= runs =scripts/bump-version.sh=. The version bump builds the changelog. It tags =v<version>=.
-=scripts/check-release-version.sh= checks that the version sites agree.
-A =v*= tag runs =.github/workflows/release.yml=.
-That workflow checks the commit is on =main=. The release workflow builds the tree and typechecks it. It runs the suite against Cap'n Proto C++ 1.4.0. It packs the npm tarballs. It publishes the GitHub release.
-=scripts/try-install.ts= then runs the install commands of =README.md= in empty projects and loads the packages.
-npm publish runs when =NPM_TOKEN= is set.
+The workflow =packages.yml= packs the npm tarballs.
+There =scripts/try-install.ts= runs the install commands of =README.md= in empty projects, with the tarballs in place of the released files.
+A release runs the commands once more on the files that it published.
+It uploads the packages to npm when =NPM_TOKEN= is set.
 Without it the packages are not on the npm registry, and =README.md= names the tarballs of the release.
-=scripts/bump-version.sh= writes the version into those addresses.
 
-A run of that workflow started by hand rehearses the release of the version in the tree and publishes nothing.
-
-=CONVENTIONS.md= records this release process.
+A run of =release.yml= started by hand packs and tries the version in the tree and publishes nothing.
 
 * Changes
 

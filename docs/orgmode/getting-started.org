@@ -74,7 +74,7 @@ $ pixi run build
 $ pixi run test
 #+end_src
 
-The docs environment is separate. =pixi run -e docs docs= exports =docs/orgmode/*.org= to RST and builds the HTML site.
+The docs environment is separate. =pixi run -e docs docbld= builds this manual into =docs/build/=.
 
 ** Cap'n Proto compiler
 

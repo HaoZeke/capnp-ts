@@ -151,8 +151,6 @@ test("guide pages keep the nesting and which claims", () => {
     expect(generator.includes(dead)).toBe(false);
   }
   expect(contributing).toContain("The CI workflow builds a pycapnp 2.2.4 virtualenv.");
-  expect(contributing).toContain("The version bump builds the changelog.");
-  expect(contributing).toContain("The release workflow builds the tree and typechecks it.");
   expect(contributing.includes("It builds")).toBe(false);
   expect(readme).toContain(`**Status:** \`${version}\`.`);
 });
@@ -173,38 +171,5 @@ test("api reference check names a missing dist declaration", () => {
     expect(readFileSync(page)).toEqual(before);
   } finally {
     writeFileSync(decl, held);
-  }
-});
-
-test("docs workflow builds before the reference check", () => {
-  const workflow = readFileSync(join(root, ".github/workflows/docs.yml"), "utf8");
-  const buildAt = workflow.indexOf("run: bun run build");
-  const docsAt = workflow.indexOf("run: pixi run -e docs docs");
-  expect(buildAt).toBeGreaterThan(-1);
-  expect(docsAt).toBeGreaterThan(buildAt);
-});
-
-test("version check covers the guide package", () => {
-  const script = readFileSync(join(root, "scripts/check-release-version.sh"), "utf8");
-  expect(script).toContain('check_json_version "examples/guide/package.json"');
-  expect(script).toContain('check_lock_workspace "examples/guide"');
-  const ran = spawnSync("bash", [join(root, "scripts/check-release-version.sh")], {
-    cwd: root,
-    encoding: "utf8",
-  });
-  expect(ran.status).toBe(0);
-  expect(ran.stdout).toContain("release-version ok:");
-
-  const guidePkg = join(root, "examples/guide/package.json");
-  const original = readFileSync(guidePkg, "utf8");
-  writeFileSync(guidePkg, original.replace(`"version": "${version}"`, '"version": "9.9.9"'));
-  try {
-    const bumped = spawnSync("bash", [join(root, "scripts/check-release-version.sh")], {
-      cwd: root,
-      encoding: "utf8",
-    });
-    expect(bumped.status).not.toBe(0);
-  } finally {
-    writeFileSync(guidePkg, original);
   }
 });

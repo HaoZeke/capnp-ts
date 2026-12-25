@@ -1,18 +1,7 @@
-# Changelog fragments (towncrier)
+# Changelog entries
 
-User-visible changes add one fragment here. On release, `towncrier build`
-folds the fragments into `CHANGELOG.md` and deletes them.
+A change that a user notices adds a file here. Its name is `<issue>.<type>.md`, or
+`+<slug>.<type>.md` without an issue. The types are `breaking`, `security`, `removed`, `deprecated`, `added`, `dev`, `changed` and `fixed`. A release moves the entries into
+`CHANGELOG.md`.
 
-One fragment per user-visible change, not one per commit. Name it
-`<issue>.<type>.md` when an issue exists, or `+slug.<type>.md` when not.
-Write for people who use the library, not for people who wrote the patch.
-
-Types: `breaking`, `security`, `removed`, `deprecated`, `added`, `dev`,
-`changed`, `fixed`.
-
-Create one with `uvx towncrier create`, and preview the result with
-`uvx towncrier build --draft`.
-
-The `towncrier` workflow runs on every pull request. A change that only
-touches docs or CI still needs a `dev` fragment. Do not edit a release
-section by hand above the marker in `CHANGELOG.md`.
+A change of the documentation or the workflows takes the type `dev`.

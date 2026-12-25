@@ -14,7 +14,7 @@ produced by upstream =capnp= rather than by each other.
 
 #+begin_export rst
 .. toctree::
-   :maxdepth: 2
+   :hidden:
 
    getting-started
    usage
@@ -23,6 +23,7 @@ produced by upstream =capnp= rather than by each other.
    contributing
    architecture
    rpc
+   changelog
 #+end_export
 
 * Read back a note

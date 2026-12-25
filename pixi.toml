@@ -12,22 +12,19 @@ nodejs = ">=20"
 cxx-compiler = "*"
 pkg-config = "*"
 
-[feature.docs]
-dependencies = { python = ">=3.10", sphinx = ">=7,<9", emacs = "*" }
+[feature.docs.dependencies]
+emacs = ">=30"
+python = ">=3.12"
+
 [feature.docs.pypi-dependencies]
-shibuya = ">=2025.12.13, <2027"
-sphinx-copybutton = ">=0.5.2, <1"
-sphinx-design = ">=0.6, <1"
-sphinxcontrib-mermaid = ">=1.0, <2"
+meerkat-stats = { git = "https://github.com/TurtleTech-ehf/meerkat", tag = "v0.10.0", extras = ["site"] }
+
 [feature.docs.tasks]
-api-reference = { cmd = "bun scripts/api-reference.ts --check", description = "Check that docs/orgmode/reference.org matches the public exports" }
-orgbld = { cmd = "emacs --batch -l docs/export.el", description = "Export docs/orgmode/*.org to docs/source/*.rst" }
-docs = { cmd = "sphinx-build -W --keep-going docs/source docs/build -b html", depends-on = ["api-reference", "orgbld"], description = "Build the Sphinx HTML docs" }
-docs-clean = { cmd = "rm -rf docs/build docs/source/*.rst", description = "Remove built docs and ox-rst output" }
+docbld = "sphinx-build -W --keep-going docs/source docs/build"
 
 [environments]
 default = []
-docs = ["docs"]
+docs = { features = ["docs"], no-default-feature = true }
 
 [tasks]
 fixtures = "bash scripts/gen-sample-fixtures.sh"
