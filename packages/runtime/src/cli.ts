@@ -1265,7 +1265,7 @@ export async function runCli(
       return 0;
     }
     if (flags.version) {
-      writeOut(UTF8_ENC.encode("capnp-ts 0.2.4\n"));
+      writeOut(UTF8_ENC.encode("capnp-ts 0.2.5\n"));
       return 0;
     }
 

@@ -8,6 +8,35 @@ Pre-1.0 minor releases may include breaking API changes.
 
 <!-- towncrier release notes start -->
 
+## [0.2.5] - 2026-12-25
+
+### Changed
+
+- Reading a message is three to five times as fast as in 0.2.4, and writing one
+  three to six times. The reader and the builder no longer allocate a `bigint` for
+  every pointer, a view for every number and a decoder for every text.
+- `pack` is about seven times as fast as in 0.2.4, and `unpack` more than twenty
+  times. The bytes, the errors and the limits are the same.
+
+### Fixed
+
+- A list reader drops the fraction of an index. `listGetStruct(1.5)`, which a
+  binary search can ask for, used to begin in the middle of an element.
+- A loop over an element reader of a generated module, such as
+  `AddressBook_getPeopleAt(book, i)`, no longer runs into the traversal limit on a
+  long list. Every call used to count the words of the whole list again, so the
+  address book of the examples ended with `TRAVERSAL` at about 1300 people. A
+  reader now holds on to a list that it has followed. The generated modules stay
+  the same.
+- A struct reader treats a negative offset or pointer index like one past the end
+  of the struct, and returns the default. It used to read what lies in front of
+  the section.
+- `listGetU8` and the other number getters spend no nesting level on a list with
+  wider elements, as in Cap'n Proto C++.
+- `unpack` with `maxWords: Infinity` checks the frame of the first message, as it
+  does with every other limit.
+
+
 ## [0.2.4] - 2026-12-25
 
 ### Developer
