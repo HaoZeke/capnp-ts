@@ -982,6 +982,15 @@ export function decodeWireText(list: Ptr): string {
   return new TextDecoder("utf-8", { ignoreBOM: true }).decode(s.data.subarray(start, start + count - 1));
 }
 
+/** A list that a struct reader holds on to, with the pointer word that led to it. */
+interface KeptList {
+  readonly index: number;
+  lo: number;
+  hi: number;
+  list: Ptr;
+  readonly next: KeptList | null;
+}
+
 /** Resolved object handle (struct or list). Never a far landing pad. */
 export class Ptr {
   readonly msg: Message;
@@ -1000,6 +1009,8 @@ export class Ptr {
    * do not advance it. Child struct and list walks use depth + 1.
    */
   readonly depth: number;
+  /** Lists read through this struct. */
+  private kept: KeptList | null;
 
   private constructor(
     msg: Message,
@@ -1027,6 +1038,7 @@ export class Ptr {
     this.bodyByte = bodyByte;
     this.dataBits = dataBits;
     this.depth = depth;
+    this.kept = null;
   }
 
   static nullPtr(msg: Message, seg: number, word: number, depth = 0): Ptr {
@@ -1204,9 +1216,36 @@ export class Ptr {
     return this.readNested(index, "struct", fallback);
   }
 
-  /** C++ `readListPointer`, with the same null and out-of-range rules. */
+  /**
+   * C++ `readListPointer`, with the same null and out-of-range rules. This
+   * reader holds on to the list, so a loop over the `...At` function of a
+   * generated module follows the pointer and charges the words once.
+   */
   readListPointer(index: number, fallback: Ptr | null = null): Ptr {
-    return this.readNested(index, "list", fallback);
+    const word = this.word + this.dwords + index;
+    let entry = this.kept;
+    while (entry !== null && entry.index !== index) entry = entry.next;
+    // The slot of a message that is still being built can have a new pointer.
+    if (
+      entry !== null &&
+      entry.lo === loOf(this.bytes(), word) &&
+      entry.hi === hiOf(this.bytes(), word)
+    ) {
+      return entry.list;
+    }
+    const list = this.readNested(index, "list", fallback);
+    // A default is in a message of its own, which has no traversal limit.
+    if (list.kind !== PtrKind.List || list.msg !== this.msg) return list;
+    const lo = loOf(this.bytes(), word);
+    const hi = hiOf(this.bytes(), word);
+    if (entry === null) {
+      this.kept = { index, lo, hi, list, next: this.kept };
+    } else {
+      entry.lo = lo;
+      entry.hi = hi;
+      entry.list = list;
+    }
+    return list;
   }
 
   /**

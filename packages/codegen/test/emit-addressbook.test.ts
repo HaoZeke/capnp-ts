@@ -150,6 +150,33 @@ describe("generated AddressBook decode", () => {
     ).toBe("555-1212");
   });
 
+  test("a loop over the element helpers reads a long list", async () => {
+    const src = emitSourceString(await loadAddressbookAst());
+    const outDir = mkdtempSync(join(tmpdir(), "capnpc-ts-ab-long-"));
+    const outFile = join(outDir, "addressbook.ts");
+    writeFileSync(outFile, src, "utf8");
+    const gen = await import(outFile);
+
+    const builder = new MessageBuilder();
+    const book = builder.initRoot(
+      gen.AddressBook_dataWordCount,
+      gen.AddressBook_pointerCount,
+    );
+    let person = gen.AddressBook_initPeople(book, 3000);
+    for (let i = 0; i < 3000; i++) {
+      gen.Person_setId(person, i);
+      person = person.nextElement();
+    }
+
+    // Every call of a helper goes through the pointer of the list, 15000 words here.
+    const root = Message.fromFlat(builder.toFlat()).root();
+    let sum = 0;
+    for (let i = 0; i < gen.AddressBook_getPeopleLen(root); i++) {
+      sum += gen.Person_getId(gen.AddressBook_getPeopleAt(root, i));
+    }
+    expect(sum).toBe((2999 * 3000) / 2);
+  });
+
   test("List(Text) element helper emits listGetText not listGetP.getText", async () => {
     // AddressBook has List(Person) only; synthesize a List(Text) field via kitchen
     // fixture if present, else assert the emitter path on a minimal hand AST walk.
