@@ -214,10 +214,13 @@ The process prints =7 9=.
 * Far pointers and multi-segment messages
 
 =MessageBuilder= writes a far pointer when the object does not fit in the slot's segment.
-A double-far pointer is the two-word landing pad used when the far pad itself is in another segment.
+The landing pad is 1 word in the object's segment when that segment has room for it.
+A double-far pointer is 1 word with the double-far bit set.
+It points at a 2 word pad in another segment when the object's segment has no room for the pad.
 Readers resolve both before they return a =Ptr=.
 A far hop stays at the current level. The struct reached after the far pointer costs one level.
-=firstWords: 1= forces that path for a root plus a text body.
+=firstWords: 1= forces a far pointer for a root plus a text body.
+That message has 3 segments and no double-far bit.
 
 #+begin_src console
 $ bun examples/guide/segments.ts
