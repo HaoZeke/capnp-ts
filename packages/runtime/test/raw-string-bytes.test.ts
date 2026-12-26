@@ -1,0 +1,37 @@
+/**
+ * `rawStringToBytes` writes a lone U+DC00..U+DCFF back as its raw byte.
+ * Any other unpaired surrogate is written as U+FFFD and does not throw.
+ */
+import { describe, expect, test } from "bun:test";
+import { rawStringByteLength, rawStringToBytes } from "../src/utf8.ts";
+
+const REPLACEMENT = [0xef, 0xbf, 0xbd];
+
+describe("raw string bytes", () => {
+  test("an unpaired surrogate that is not a sentinel is U+FFFD", () => {
+    const cases: [string, number[]][] = [
+      ["a\ud800b", [0x61, ...REPLACEMENT, 0x62]],
+      ["\udbff", REPLACEMENT],
+      ["\udd00", REPLACEMENT],
+      ["\udfff", REPLACEMENT],
+      ["\ud800\ud800", [...REPLACEMENT, ...REPLACEMENT]],
+    ];
+    for (const [text, bytes] of cases) {
+      expect([...rawStringToBytes(text)]).toEqual(bytes);
+      expect(rawStringByteLength(text)).toBe(bytes.length);
+    }
+  });
+
+  test("a sentinel is its byte, and a pair is 4 bytes", () => {
+    const cases: [string, number[]][] = [
+      ["x\udc41y", [0x78, 0x41, 0x79]],
+      ["\udcff", [0xff]],
+      ["\ud83d\ude00", [0xf0, 0x9f, 0x98, 0x80]],
+      ["\ud800\udc41", [0xf0, 0x90, 0x81, 0x81]],
+    ];
+    for (const [text, bytes] of cases) {
+      expect([...rawStringToBytes(text)]).toEqual(bytes);
+      expect(rawStringByteLength(text)).toBe(bytes.length);
+    }
+  });
+});
