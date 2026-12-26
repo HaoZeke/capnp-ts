@@ -1,2 +1,5 @@
 The checkout test installs Cap'n Proto 1.4.0 and exports `PATH`, `PKG_CONFIG_PATH`, and `LD_LIBRARY_PATH` before `bun run test`.
-Without those 2 library variables the rpc peer does not start, and `bun run test` exits 1.
+The rpc tests take the library prefix from `which capnp`.
+The echo vat sets `LD_LIBRARY_PATH` from that prefix.
+The unix peer sets `PKG_CONFIG_PATH` and `LD_LIBRARY_PATH` from that prefix.
+`bun run test` passes when `PATH` contains that `bin` directory and those 2 variables are unset.

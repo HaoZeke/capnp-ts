@@ -73,10 +73,10 @@ $ export LD_LIBRARY_PATH="$HOME/.local/capnproto-1.4.0/lib"
 $ bun run test
 #+end_src
 
-The rpc suite compiles 2 Cap'n Proto 1.4.0 peers.
-=pkg-config= does not see =capnp-rpc= from =PATH= alone.
-That peer exits 127 until =LD_LIBRARY_PATH= includes the prefix =lib=.
-Without those 2 variables, =bun run test= exits 1.
+The rpc tests take the library prefix from =which capnp=.
+The echo vat sets =LD_LIBRARY_PATH= from that prefix.
+The unix peer sets =PKG_CONFIG_PATH= and =LD_LIBRARY_PATH= from that prefix.
+=bun run test= passes when =PATH= contains that =bin= directory and those 2 variables are unset.
 
 The toolchain (=capnp= 1.4, node) is configured in =pixi.toml=:
 

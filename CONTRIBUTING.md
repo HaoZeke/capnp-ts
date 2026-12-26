@@ -31,9 +31,11 @@ bun run test
 `bun run test` builds `dist/` first (`bun run build`) and covers the core
 runtime/codegen/RPC suites; bare `bun test` at the workspace root also
 preloads `scripts/test-preload.ts` when `dist/` is missing. The rpc suite
-compiles 2 Cap'n Proto 1.4.0 peers. `pkg-config` does not see `capnp-rpc` from
-`PATH` alone, and that peer exits 127 until `LD_LIBRARY_PATH` includes the
-prefix `lib`. Without those 2 variables, `bun run test` exits 1. Run `bun run build`
+compiles 2 Cap'n Proto 1.4.0 peers. Those tests take the library prefix from `which capnp`.
+The echo vat sets `LD_LIBRARY_PATH` from that prefix.
+The unix peer sets `PKG_CONFIG_PATH` and `LD_LIBRARY_PATH` from that prefix.
+`bun run test` passes when `PATH` contains that `bin` directory and those 2 variables are unset.
+Run `bun run build`
 before invoking `./packages/runtime/bin/capnp-ts.mjs` or
 `./packages/codegen/bin/capnpc-ts.mjs` directly. To run the optional
 pycapnp bidirectional interop suite locally, provision the venv and fixtures:

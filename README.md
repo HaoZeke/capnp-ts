@@ -294,12 +294,12 @@ $ bun run test
 `bun run test` builds `dist/` first (`bun run build`) and runs the core suites
 by default (`bun test` at the workspace root also preloads
 `scripts/test-preload.ts` when `dist/` is missing). The rpc suite compiles 2
-Cap'n Proto 1.4.0 peers. `pkg-config` does not see `capnp-rpc` from `PATH`
-alone, and that peer exits 127 until `LD_LIBRARY_PATH` includes the prefix
-`lib`. Without those 2 variables, `bun run test` exits 1.
+Cap'n Proto 1.4.0 peers. Those tests take the library prefix from `which capnp`.
+The echo vat sets `LD_LIBRARY_PATH` from that prefix.
+The unix peer sets `PKG_CONFIG_PATH` and `LD_LIBRARY_PATH` from that prefix.
+`bun run test` passes when `PATH` contains that `bin` directory and those 2 variables are unset.
 `packages/rpc/test/unimplemented-echo.test.ts` throws `capnp is not on PATH`
-when `capnp` is missing, and the echo vat exits 127 when only `PATH` is set.
-`packages/rpc/test/unix-fd.test.ts` fails because the peer build is undefined.
+when `capnp` is missing.
 The pycapnp bidirectional interop
 suite requires an explicit local Python environment (the CI job sets this up
 and enforces it with `CAPNP_REQUIRE_PYCAPNP=1`):
