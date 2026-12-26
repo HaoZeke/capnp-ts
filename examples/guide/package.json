@@ -1,6 +1,6 @@
 {
   "name": "@haozeke/capnp-guide",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "private": true,
   "type": "module",
   "description": "Runnable documentation samples for the capnp-ts guides",
