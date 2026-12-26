@@ -250,6 +250,23 @@ function encodedCases(): EncodedCase[] {
       ],
     },
     {
+      name: "discriminant-count-off-by-one",
+      accept: false,
+      message: "discriminantCount did not match fields",
+      parts: [
+        structNode({
+          id: 0x1011n,
+          name: "mismatch.capnp:OffByOne",
+          dataWords: 1,
+          discCount: 2,
+          fields: [
+            { name: "a", codeOrder: 0, kind: "u32", offset: 99, ordinal: 0 },
+            { name: "b", codeOrder: 1, disc: 0, ordinal: 1 },
+          ],
+        }),
+      ],
+    },
+    {
       name: "ordinal-out-of-order",
       accept: false,
       message: "fields were not ordered by ordinal",

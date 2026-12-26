@@ -851,7 +851,7 @@ function assertStructNode(
       discriminantPos += 1;
     } else {
       assertCapnp(
-        nonDiscriminantPos <= fields.length,
+        nonDiscriminantPos < fields.length,
         "SCHEMA",
         "discriminantCount did not match fields",
       );
@@ -880,8 +880,6 @@ function assertStructNode(
     }
   }
 
-  // Reachable when the union is exactly one member short: the per-field
-  // non-member check still passes, and C++ then hits KJ_ASSERT.
   assertCapnp(
     discriminantPos === raw.discriminantCount,
     "SCHEMA",
