@@ -38,5 +38,5 @@ describe("Node publish build", () => {
     expect(node.status).toBe(0);
     expect(node.stdout).toContain('title = "separate dist entries"');
     expect(node.stdout).not.toContain("<external capability>");
-  }, 120_000); // `bun run build` in this package exceeds the 10 second suite timeout.
+  }, 120_000); // 1 host spent 17 to 24 seconds in `bun run build`, past the 10 second suite timeout.
 });
