@@ -13,26 +13,31 @@ Pre-1.0 minor releases may include breaking API changes.
 ### Changed
 
 - Text encoding writes each byte of the output once. A large mixed message
-  encodes about 50 times as fast on Node and about 2.7 times as fast on Bun.
-  The text is unchanged.
+  encodes about 42 times as fast on Node and about 2.2 times as fast on Bun.
+  4 paired rounds were 22 to 47 times on Node and 1.9 to 2.7 times on Bun.
+  The text of that large mixed message is unchanged.
 - JSON numbers are written as digits, and the finished text is encoded once.
-  A large mixed message encodes about 49 times as fast on Node and about 9
-  times as fast on Bun. The bytes match Cap'n Proto 1.4.0.
+  A large mixed message encodes about 35 times as fast on Node and about 5.6
+  times as fast on Bun. 4 paired rounds were 24 to 40 times on Node and 5.0
+  to 6.4 times on Bun. The bytes match Cap'n Proto 1.4.0.
 - A primitive list can be copied into a typed array in one call. The
   per-element getters are unchanged.
 - On Node, `pack` reads each word as two halves, so a full word and an
-  empty word skip the byte loop. Large packs are about 1.2 to 2.2 times
-  as fast. Bun keeps the byte loop. A small message left the half-word
-  packer slow for a later large struct list. The bytes match Cap'n Proto
-  1.4.0.
+  empty word skip the byte loop. Across 7 large shapes, the medians of 4
+  paired rounds are 1.08 to 1.53 times. Bun keeps the byte loop. After a
+  288 byte scalar message, the 229424 byte struct list had a median of
+  0.388 ms. The bytes match Cap'n Proto 1.4.0.
 
-### Security
+### Fixed
 
 - Pretty text breaks a line when a field or enumerant name contains a newline
   after a non-ASCII character. That newline used to leave the field inline.
 - A strided Float64 list copy keeps the wire NaN payload. The copy used to
   assign through a JavaScript number, which replaces that payload with the
   canonical NaN.
+
+### Security
+
 - A text message follows the Cap'n Proto 1.6.1 nesting limit. Sixty-four
   empty parentheses still decode. A value inside 64 parentheses is
   `64-64: Parse error.` Sixty-four brackets into AddressBook fail with
