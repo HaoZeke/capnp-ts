@@ -164,10 +164,8 @@ This tree is 0.2.5.
 
 ### From a GitHub checkout
 
-You install this tree from a clone.
-`git clone` gets the sources.
-`bun install` links the workspace.
-`bun run build` writes `dist/` in each package.
+Clone the repository and build the 3 packages.
+Use these commands for version 0.2.5.
 
 ```console
 $ git clone https://github.com/HaoZeke/capnp-ts.git
@@ -176,21 +174,42 @@ $ bun install
 $ bun run build
 ```
 
-In another project, npm installs those built packages by path.
+`bun run build` builds `@haozeke/capnp`, then `@haozeke/capnpc-ts`, then `@haozeke/capnp-rpc`.
+
+Pack the runtime and install that tarball in another project:
+
+```console
+$ mkdir -p "$HOME/capnp-ts-packs"
+$ (cd packages/runtime && bun pm pack --destination "$HOME/capnp-ts-packs")
+$ npm install "$HOME/capnp-ts-packs/haozeke-capnp-0.2.5.tgz"
+```
+
+`bun pm pack` writes `haozeke-capnp-0.2.5.tgz`.
+
+Pack the other 2 packages when you need them:
+
+```console
+$ (cd packages/codegen && bun pm pack --destination "$HOME/capnp-ts-packs")
+$ (cd packages/rpc && bun pm pack --destination "$HOME/capnp-ts-packs")
+```
+
+Those tarballs are `haozeke-capnpc-ts-0.2.5.tgz` and `haozeke-capnp-rpc-0.2.5.tgz`.
 `@haozeke/capnpc-ts` and `@haozeke/capnp-rpc` depend on `@haozeke/capnp`.
-npm asks the registry for that dependency, so `overrides` names the same path.
-The paths below are relative to the other project.
-A checkout next to that project uses `../capnp-ts`.
+npm asks the registry for that dependency.
+Put the runtime tarball in `overrides` so npm uses your file.
+Copy the 3 tarballs into a `packs/` directory next to the consumer `package.json`:
 
 ```json
 {
   "dependencies": {
-    "@haozeke/capnp": "file:../capnp-ts/packages/runtime",
-    "@haozeke/capnpc-ts": "file:../capnp-ts/packages/codegen",
-    "@haozeke/capnp-rpc": "file:../capnp-ts/packages/rpc"
+    "@haozeke/capnp": "file:packs/haozeke-capnp-0.2.5.tgz",
+    "@haozeke/capnp-rpc": "file:packs/haozeke-capnp-rpc-0.2.5.tgz"
+  },
+  "devDependencies": {
+    "@haozeke/capnpc-ts": "file:packs/haozeke-capnpc-ts-0.2.5.tgz"
   },
   "overrides": {
-    "@haozeke/capnp": "file:../capnp-ts/packages/runtime"
+    "@haozeke/capnp": "file:packs/haozeke-capnp-0.2.5.tgz"
   }
 }
 ```
@@ -199,13 +218,14 @@ A checkout next to that project uses `../capnp-ts`.
 $ npm install
 ```
 
-From 0.2.6 the registry name works:
+### From the npm registry
+
+Available from version 0.2.6.
+This command is available from 0.2.6:
 
 ```console
 $ npm install @haozeke/capnp
 ```
-
-That command is available from 0.2.6.
 
 ### In a project
 

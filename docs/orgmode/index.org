@@ -51,9 +51,9 @@ Three ESM packages:
 
 They are not on the npm registry.
 This tree is 0.2.5.
-You install it from a GitHub checkout: clone the repository, run =bun install=, then =bun run build=.
-In another project, npm installs the built packages by path.
-[[https://github.com/HaoZeke/capnp-ts#from-a-github-checkout][The README]] has that =package.json=, including =overrides=.
+You install it from a GitHub checkout: =bun install=, =bun run build=, then =bun pm pack=.
+[[https://github.com/HaoZeke/capnp-ts#from-a-github-checkout][From a GitHub checkout]] has those commands.
+Another project installs =haozeke-capnp-0.2.5.tgz= and puts that same tarball in =overrides= for =@haozeke/capnpc-ts= and =@haozeke/capnp-rpc=.
 From 0.2.6 this command is available:
 
 #+begin_src console

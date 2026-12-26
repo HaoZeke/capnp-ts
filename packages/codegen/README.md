@@ -14,7 +14,8 @@ In 0.2.5 the package is not on the npm registry. Every release has it as a tarba
 npm and Bun install from its address, after the one of `@haozeke/capnp`: see
 [In a project](../../README.md#in-a-project) for the commands.
 [From a GitHub checkout](../../README.md#from-a-github-checkout) is the install you can run today.
-That section uses `file:` paths and `overrides`.
+That section runs `bun pm pack` after the build.
+This package depends on `@haozeke/capnp`, so the consumer `package.json` puts `haozeke-capnp-0.2.5.tgz` in `overrides`.
 `npm install @haozeke/capnp` is available from 0.2.6. You then install this package from the same release.
 
 ## Requirements

@@ -88,8 +88,11 @@ The same script is the route on a machine that does not use Pixi.
 The packages are not on the npm registry.
 This tree is 0.2.5.
 You install it from a GitHub checkout.
-[[https://github.com/HaoZeke/capnp-ts#from-a-github-checkout][The README]] has the clone, the build, and the =package.json= that points npm at the built packages.
-=overrides= keeps =@haozeke/capnp= on that path.
+[[https://github.com/HaoZeke/capnp-ts#from-a-github-checkout][From a GitHub checkout]] has the commands.
+=bun install= and =bun run build= come first.
+=bun pm pack= then writes =haozeke-capnp-0.2.5.tgz=, =haozeke-capnpc-ts-0.2.5.tgz=, and =haozeke-capnp-rpc-0.2.5.tgz=.
+=@haozeke/capnpc-ts= and =@haozeke/capnp-rpc= depend on =@haozeke/capnp=.
+Put that runtime tarball in =overrides=, because npm asks the registry for the dependency.
 From 0.2.6 this command is available:
 
 #+begin_src console
