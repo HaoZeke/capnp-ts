@@ -286,8 +286,6 @@ $ bun install
 $ bun run build
 $ bash scripts/install-capnproto.sh
 $ export PATH="$HOME/.local/capnproto-1.4.0/bin:$PATH"
-$ export PKG_CONFIG_PATH="$HOME/.local/capnproto-1.4.0/lib/pkgconfig"
-$ export LD_LIBRARY_PATH="$HOME/.local/capnproto-1.4.0/lib"
 $ bun run test
 ```
 
