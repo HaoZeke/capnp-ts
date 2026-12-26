@@ -49,4 +49,22 @@ describe("raw string bytes", () => {
       expect(rawStringByteLength(text)).toBe(bytes.length);
     }
   });
+
+  test("a string with no surrogate is encoded in 1 call", () => {
+    const encode = TextEncoder.prototype.encode;
+    const calls: string[] = [];
+    TextEncoder.prototype.encode = function (input?: string) {
+      calls.push(input ?? "");
+      return encode.call(this, input);
+    };
+    try {
+      for (const text of ["A\ue000", "\ue000\ue000", "a\uff01b\uff1f", "\ufeffx"]) {
+        calls.length = 0;
+        rawStringToBytes(text);
+        expect(calls).toEqual([text]);
+      }
+    } finally {
+      TextEncoder.prototype.encode = encode;
+    }
+  });
 });

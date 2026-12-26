@@ -82,14 +82,15 @@ export function rawStringHasByteSentinel(text: string): boolean {
 
 /**
  * UTF-8 encode `text`, writing each sentinel back as its raw byte.
- * A string with every code unit below U+D800 is encoded once. An unpaired
+ * A string with no code unit in U+D800..U+DFFF is encoded once. An unpaired
  * surrogate that is not a sentinel is written as U+FFFD, 3 bytes, as before.
  */
 export function rawStringToBytes(text: string): Uint8Array {
   const n = text.length;
   let exotic = false;
   for (let i = 0; i < n; i++) {
-    if (text.charCodeAt(i) >= 0xd800) {
+    const code = text.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdfff) {
       exotic = true;
       break;
     }
@@ -101,7 +102,7 @@ export function rawStringToBytes(text: string): Uint8Array {
   let start = 0;
   for (let i = 0; i < n; i++) {
     const code = text.charCodeAt(i);
-    if (code < 0xd800) continue;
+    if (code < 0xd800 || code > 0xdfff) continue;
     if (isLoneByteSentinel(text, i, code)) {
       if (i > start) {
         const chunk = UTF8_ENC.encode(text.slice(start, i));
@@ -121,7 +122,6 @@ export function rawStringToBytes(text: string): Uint8Array {
       }
     }
     // An unpaired surrogate is written by `TextEncoder` as U+FFFD, 3 bytes, as the old encoder did.
-    // A code unit at or above U+E000 is written as itself, as the old encoder did.
     const cp = text.codePointAt(i)!;
     const chunk = UTF8_ENC.encode(String.fromCodePoint(cp));
     if (i > start) {
