@@ -37,11 +37,23 @@ Pre-1.0 minor releases may include breaking API changes.
   empty word skip the byte loop. On that same protocol, 1 run measured the
   7 large Node medians at scalars 1.36 times, structs 1.29 times, prims
   1.32 times, texts 1.38 times, text 1.26 times, data 1.50 times, and mixed
-  1.58 times. Bun keeps the byte loop. On that run the 229424 byte struct
-  list on Bun had a median of 0.273 ms, and the 4 rounds were 0.242, 0.304,
-  0.171, and 0.325 ms. Other runs measured 0.171, 0.181, 0.190, 0.232,
-  0.392, and 0.413 ms. A later host can fall outside those runs. The bytes
-  match Cap'n Proto 1.4.0.
+  1.58 times. 1 later run measured scalars at 1.421 times, and those rounds
+  were 1.345, 1.439, 1.458, and 1.403 times. It measured structs at 1.515
+  times, and those rounds were 1.476, 1.523, 1.573, and 1.507 times. It
+  measured prims at 1.315 times, and those rounds were 0.900, 1.365, 1.290,
+  and 1.340 times. It measured texts at 1.298 times, and those rounds were
+  1.113, 1.338, 1.321, and 1.275 times. It measured text at 1.335 times,
+  and those rounds were 1.469, 1.087, 1.201, and 1.566 times. It measured
+  data at 1.580 times, and those rounds were 2.041, 1.526, 1.324, and 1.634
+  times. It measured mixed at 1.733 times, and those rounds were 1.595,
+  1.794, 1.705, and 1.760 times. 1 of those rounds, prims at 0.900 times,
+  is below 1. Bun keeps the byte loop. On the first run the 229424 byte
+  struct list on Bun had a median of 0.273 ms, and the 4 rounds were 0.242,
+  0.304, 0.171, and 0.325 ms. On the later run that struct list had a
+  median of 0.1683 ms, and the 4 rounds were 0.1655, 0.1710, 0.1642, and
+  0.1761 ms. 1 other run measured that struct list at 0.185 ms, and the 4
+  rounds were 0.194, 0.183, 0.187, and 0.177 ms. A later host can fall
+  outside those runs. The bytes match Cap'n Proto 1.4.0.
 
 ### Fixed
 
