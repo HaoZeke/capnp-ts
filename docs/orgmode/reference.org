@@ -4656,7 +4656,7 @@ type DynamicList.Reader = DynamicListReader
 
 ** capnp text.ts
 
-Text codec matching =capnp decode= and =capnp encode=. =encodeText= returns a string, so a Text byte that is not UTF-8 becomes U+FFFD. =encodeTextBytes= keeps those bytes. =decodeText= parses one struct literal into a stream-framed message.
+Text codec matching =capnp decode= and =capnp encode=. =encodeText= returns a string, so a Text byte that is not UTF-8 becomes U+FFFD. =encodeTextBytes= keeps those bytes. =decodeText= parses one struct literal into a stream-framed message. Parentheses and brackets share one counter and stop at 64, as in Cap'n Proto 1.6.1. Sixty-four empty parentheses still decode. Sixty-four brackets lex, then fail. One more opener is =64-64: Parse error.=
 
 **** capnp.formatKjFloat32
 #+begin_src text

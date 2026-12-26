@@ -92,7 +92,8 @@ Both are valid encodings of a list of structs, and both sides read either of the
 * Security
 
 Defensive defaults: 8 Mi word traversal limit, depth 64, segment caps,
-=CapnpError= on bounds/framing/pack failures. Not a trust-the-peer model.
+=CapnpError= on bounds/framing/pack failures. A text message counts
+parentheses and brackets together and stops at 64. Not a trust-the-peer model.
 
 * Non-goals (v1)
 

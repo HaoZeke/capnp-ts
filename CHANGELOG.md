@@ -13,7 +13,7 @@ Pre-1.0 minor releases may include breaking API changes.
 ### Security
 
 - A text message follows the Cap'n Proto 1.6.1 nesting limit. Sixty-four
-  parentheses still decode. Sixty-four brackets lex, then fail with
+  empty parentheses still decode. Sixty-four brackets lex, then fail with
   `Input does not contain a struct.`, the same text as Cap'n Proto 1.6.1.
   One more parenthesis or bracket is `64-64: Parse error.`, including a
   message of 100000 parentheses. Parentheses and brackets share one counter.

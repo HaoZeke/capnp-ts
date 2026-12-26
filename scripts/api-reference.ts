@@ -149,7 +149,7 @@ const fileBlurbs: Record<string, string> = {
   "dynamic.ts":
     "Dynamic readers and builders. =DynamicStruct.initRoot= allocates a struct and applies schema defaults on read. =get= on an unset union arm throws =CapnpError=. =which= returns the selected field. A default arm such as unemployed is that field. An unknown discriminant returns null.",
   "text.ts":
-    "Text codec matching =capnp decode= and =capnp encode=. =encodeText= returns a string, so a Text byte that is not UTF-8 becomes U+FFFD. =encodeTextBytes= keeps those bytes. =decodeText= parses one struct literal into a stream-framed message.",
+    "Text codec matching =capnp decode= and =capnp encode=. =encodeText= returns a string, so a Text byte that is not UTF-8 becomes U+FFFD. =encodeTextBytes= keeps those bytes. =decodeText= parses one struct literal into a stream-framed message. Parentheses and brackets share one counter and stop at 64, as in Cap'n Proto 1.6.1. Sixty-four empty parentheses still decode. Sixty-four brackets lex, then fail. One more opener is =64-64: Parse error.=",
   "json.ts":
     "JSON codec matching =capnp/compat/json.h=. =encodeJson= applies =$Json= annotations unless =annotations= is false. =decodeJson= rejects a document whose nesting exceeds =maxNestingDepth=, which defaults to =DEFAULT_DEPTH_LIMIT=. Unknown fields are ignored. =decodeJson= of a KitchenSink object that adds extra and nope to title Note gives the same bytes as title Note alone. =encodeJson= of that message matches =encodeJson= of title Note alone. Setting =rejectUnknownFields= throws =CapnpError= with code =JSON=.",
   "cli.ts":

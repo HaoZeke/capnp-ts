@@ -307,6 +307,10 @@ The sample reads =meta.author=. It sets the =note= union arm. It checks =HasMode
 * Text and JSON codecs
 
 =encodeText= and =decodeText= use Cap'n Proto text format.
+=decodeText= counts parentheses and brackets together and stops at 64.
+Sixty-four empty parentheses still decode.
+Sixty-four brackets lex, then fail.
+One more opener is =64-64: Parse error.=
 =encodeJson= uses the compat JSON codec and applies =$Json= annotations.
 The dynamic sample above calls both on the same =KitchenSink= builder.
 =encodeTextBytes= and =encodeJsonBytes= keep Text bytes that are not UTF-8.
