@@ -235,9 +235,8 @@ The first npm publish is 0.2.6.
 
 These commands name the v0.2.6 release tarballs.
 npm installs a tarball from its address.
-The v0.1.0 release and the releases from v0.2.0 through v0.2.5 publish the 3 tarballs.
+The v0.1.0 release and the releases from v0.2.0 through v0.2.6 publish the 3 tarballs.
 The v0.1.1 release publishes none.
-The v0.2.6 release does not publish those files yet.
 The packages are not on the npm registry.
 
 ```console
