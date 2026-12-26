@@ -13,10 +13,12 @@ Pre-1.0 minor releases may include breaking API changes.
 ### Security
 
 - A text message follows the Cap'n Proto 1.6.1 nesting limit. Sixty-four
-  empty parentheses still decode. Sixty-four brackets lex, then fail with
-  `Input does not contain a struct.`, the same text as Cap'n Proto 1.6.1.
-  One more parenthesis or bracket is `64-64: Parse error.`, including a
-  message of 100000 parentheses. Parentheses and brackets share one counter.
+  empty parentheses still decode. A value inside 64 parentheses is
+  `64-64: Parse error.` Sixty-four brackets into AddressBook fail with
+  `expected expression.isTuple(); Input does not contain a struct.`, the
+  same text as Cap'n Proto 1.6.1. One more parenthesis or bracket is
+  `64-64: Parse error.`, including a message of 100000 parentheses.
+  Parentheses and brackets share one counter.
 - The schema loader measures a field offset and a union discriminant without
   truncating the product to 32 bits. A `UInt32` at offset `0x08000000` in a
   one-word struct is rejected, as in Cap'n Proto 1.6.1.

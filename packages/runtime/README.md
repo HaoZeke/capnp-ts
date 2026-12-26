@@ -64,9 +64,9 @@ Goldens under `test/golden/` are produced by `capnp` 1.4.0
 
 ## Security
 
-Untrusted Cap'n streams need the default traversal and depth limits. A text
-message counts parentheses and brackets together and stops at 64. See
-[SECURITY.md](../../SECURITY.md).
+Untrusted Cap'n streams need the default traversal and depth limits. 64 empty
+parentheses still decode. A value inside 64 parentheses is `64-64: Parse error.`
+See [SECURITY.md](../../SECURITY.md).
 
 ## License
 

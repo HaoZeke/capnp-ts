@@ -46,9 +46,10 @@ Defensive defaults match Cap'n C++ readers, not a trust-the-peer model:
   A far hop stays at the current level. The struct reached after the far pointer costs one level.
   A struct child and a list child use the next level.
 - Text messages count parentheses and brackets together and stop at 64, as in
-  Cap'n Proto 1.6.1. Sixty-four empty parentheses still decode. Sixty-four brackets
-  lex, then fail with `Input does not contain a struct.`. One more opener is
-  `64-64: Parse error.`
+  Cap'n Proto 1.6.1. Sixty-four empty parentheses still decode. A value inside
+  64 parentheses is `64-64: Parse error.` Sixty-four brackets into AddressBook
+  fail with `expected expression.isTuple(); Input does not contain a struct.`
+  One more parenthesis or bracket is `64-64: Parse error.`
 - Segment count cap (`MAX_SEGMENTS`)
 - Bounds, kind, depth, framing, and pack failures surface as `CapnpError`
 
