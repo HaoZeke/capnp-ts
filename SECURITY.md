@@ -29,9 +29,9 @@ is tagged.
 **In scope:** decoding of Cap'n Proto messages (stream framing, pointer
 graphs, packed and canonical codecs), `capnpc-ts`, and `@haozeke/capnp-rpc`.
 
-**Out of scope (unless trivially fixed):** issues only in unreleased
-experimental branches; misconfiguration of peer applications; third-party
-schema plugins unrelated to `capnpc-ts`.
+**Out of scope:** an issue that appears only on an unreleased experimental
+branch, misconfiguration of a peer application, and a schema plugin other
+than `capnpc-ts`.
 
 ## Security boundary
 
@@ -48,18 +48,17 @@ Defensive defaults match Cap'n C++ readers:
 - JSON nesting limit: 64 (`JsonCodecOptions.maxNestingDepth`, default `DEFAULT_DEPTH_LIMIT`).
   Depth 65 throws `CapnpError` code `DEPTH` with message `JSON message nested too deeply`.
 - Text lexer nesting. In 0.2.5 `decodeText` does not apply `DEFAULT_DEPTH_LIMIT`.
-  0.2.6 rejects depth past 64.
-  From 0.2.6 the text lexer stops at 64 nested lists.
+  From 0.2.6 the text lexer rejects depth past 64.
   64 empty () decode.
   A value inside 64 parentheses is a parse error, `64-64: Parse error.`
   64 [] into AddressBook fail with `expected expression.isTuple(); Input does not contain a struct.`
 - Segment count cap (`MAX_SEGMENTS`)
 - Bounds, kind, depth, framing, and pack failures surface as `CapnpError`
 
-Do not raise limits without a concrete need. Zero-copy views
-(`Message.viewFlat`) require the caller buffer to outlive the message view.
-Do not feed untrusted Cap'n streams into production without keeping those
-limits in place.
+Keep the default limits unless a measured workload needs a higher cap.
+`Message.viewFlat` requires the caller buffer to outlive the message view.
+When the bytes come from the network or from another process, leave those
+limits at the defaults.
 
 Generated code from `capnpc-ts` relies on the same runtime checks; untrusted
 input is still untrusted after codegen.

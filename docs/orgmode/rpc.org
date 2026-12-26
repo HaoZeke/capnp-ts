@@ -990,7 +990,7 @@ A throw inside =dispatch= is that call's exception, and the connection stays up.
 The echo of a =Join= that walks 61 structs aborts the connection.
 
 The text and JSON nesting caps are on the [[file:usage.org][Usage]] page.
-0.2.6 rejects depth past 64.
+From 0.2.6 the text lexer rejects depth past 64.
 Pointer reads of a decoded message still stop at 64.
 
 The symbol list is the [[file:reference.org][API reference]].

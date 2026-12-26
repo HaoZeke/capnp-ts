@@ -28,8 +28,8 @@ produced by upstream =capnp= rather than by each other.
 * Read back a note
 
 Follow [[file:getting-started.org][Getting started]] to build the workspace and compile =note.capnp=.
-The generated setters write an ID, title and body. The getters read all
-three fields back from the flat message. A successful run prints
+The generated setters write an ID, a title, and a body.
+The getters read those 3 fields back from the flat message. A successful run prints
 =7 Hello A short note.=
 
 - [[file:usage.org][Usage]] covers lists, codecs and builders.
@@ -121,8 +121,8 @@ $ PATH="$PWD/node_modules/.bin:$PATH" capnp compile -ots my-schema.capnp
 $ ls my-schema.ts
 #+end_src
 
-From a repository checkout (after =bun run build=, with =node= on =PATH=;
-workspace installs do not create =node_modules/.bin/capnpc-ts=):
+From a repository checkout, after =bun run build=, with =node= on =PATH=.
+A workspace install leaves =capnpc-ts= off =node_modules/.bin=:
 
 #+begin_src console
 $ capnp compile --src-prefix=. -o./packages/codegen/bin/capnpc-ts.mjs schema/addressbook.capnp
@@ -144,6 +144,6 @@ that check.
 * What is not in the wire runtime package
 
 - RPC in the dedicated =@haozeke/capnp-rpc= package in this monorepo.
-- A libcapnp or node-capnp FFI wrapper. This is a native implementation.
+- A libcapnp or node-capnp FFI wrapper. The wire runtime is native TypeScript.
 - Cap'n Web.
 - A soft fork of =jdiaz5513/capnp-ts=.

@@ -1,7 +1,7 @@
 #+title: Getting started
 #+options: toc:2 num:nil
 
-You compile one schema, write one =Note=, and read the same three fields back.
+You compile one schema, write one =Note=, and read those 3 fields back.
 You run the shell blocks from the repository root.
 The page [[file:usage.org][Usage]] continues with lists, text, JSON, and RPC.
 
@@ -31,9 +31,8 @@ Inside this workspace, =import { Message, MessageBuilder } from "@haozeke/capnp"
 Bun does the same for =@haozeke/capnp-rpc=.
 
 The packages at this version, 0.2.5, are not on the npm registry.
-The checkout runs =bun pm pack=.
-Another project installs those tarballs.
-[[https://github.com/HaoZeke/capnp-ts#from-a-github-checkout][From a GitHub checkout]] runs =bun pm pack= and puts =haozeke-capnp-0.2.5.tgz= in =overrides= for =@haozeke/capnpc-ts= and =@haozeke/capnp-rpc=.
+[[https://github.com/HaoZeke/capnp-ts#from-a-github-checkout][From a GitHub checkout]] runs =bun pm pack= and installs the tarballs in another directory.
+That section puts =haozeke-capnp-0.2.5.tgz= in =overrides= for =@haozeke/capnpc-ts= and =@haozeke/capnp-rpc=.
 [[https://github.com/HaoZeke/capnp-ts#in-a-project][In a project]] lists the 0.2.5 release tarball URLs.
 The v0.2.5 GitHub release has those files.
 The first npm publish is 0.2.6.

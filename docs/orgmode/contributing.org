@@ -17,8 +17,8 @@
 
 =packages/runtime/src/generated/addressbook.ts= is a hand-written layout shim.
 New code uses modules from =capnpc-ts=.
-The plugin output is produced when a test or a user runs =capnp compile=.
-It is not a file the repository commits as the library.
+A test or a user produces the plugin output by running =capnp compile=.
+The committed tree keeps the runtime, the plugin, and the vat.
 
 * Tests
 

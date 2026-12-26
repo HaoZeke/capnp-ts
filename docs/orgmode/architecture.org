@@ -63,7 +63,8 @@ on AddressBook (="ple.com\\0"= after ="bob@exam"=).
 
 =MessageBuilder= writes the same bytes as =c-capnproto= for the same calls, as long as the message stays in one segment and every slot is set once.
 The first word is the root pointer.
-After it the order of the calls decides where an object goes, not the order of the fields in the schema: every call that creates an object puts it behind all objects that exist.
+Each call that creates an object places it after the objects that already exist.
+Field order in the schema is separate from that placement.
 
 | Object | Words |
 | struct | the data section, then the pointer section |
@@ -76,7 +77,8 @@ A struct without fields takes no word, and its pointer has the offset -1.
 Empty data and empty lists take no word either, and their pointer leads to the current end of the segment of the slot.
 An empty text still has its NUL, and an empty list of structs still has its tag, so each of them takes one word.
 
-An object that does not fit into the last segment goes into a new one, and a pointer into another segment needs a landing pad.
+An object larger than the free space of the last segment goes into a new segment.
+A pointer into another segment needs a landing pad.
 =MessageBuilder= puts the pad behind the object, or into a segment of its own when there is no room.
 =c-capnproto= puts it in front of the object, so messages with several segments have different bytes.
 Their content and their canonical form are the same.
@@ -95,21 +97,19 @@ The reader defaults are an 8 Mi word traversal limit, depth 64, and segment caps
 Bounds, framing, and pack failures throw =CapnpError=.
 Treat a network or IPC buffer as hostile.
 The [[file:usage.org][Usage]] page states the text and JSON nesting caps.
-0.2.6 rejects depth past 64.
+From 0.2.6 the text lexer rejects depth past 64.
 
 * Non-goals (v1)
 
-- RPC inside the runtime package (it ships separately, as
-  =@haozeke/capnp-rpc=; see the RPC page for what it covers)
-- libcapnp / node-capnp FFI
-- Cap'n Web
-- The same builder bytes as another implementation for a message with several
-  segments
+- RPC is the separate package =@haozeke/capnp-rpc=. The RPC page lists its coverage.
+- A libcapnp or node-capnp binding is outside this tree.
+- Cap'n Web is a separate protocol.
+- Builder bytes for a message with several segments differ by landing-pad placement. The canonical bytes stay the parity bar.
 
 * Family
 
-Wire-first peer of HaoZeke =capnp-fortran=, =capnp-janet=, and
-=c-capnproto=. CLI goldens under =packages/runtime/test/golden/= are the
-primary oracle, and the RPC package adds level 3 frames the same CLI
-encodes from the shared =schema/rpc-threeparty.capnp=, which all four
-ports carry verbatim.
+This tree is a wire-first peer of =capnp-fortran=, =capnp-janet=, and =c-capnproto=.
+CLI goldens under =packages/runtime/test/golden/= are the primary oracle.
+The RPC package adds level 3 frames.
+The =capnp= CLI encodes them from =schema/rpc-threeparty.capnp=.
+All four ports carry that schema verbatim.

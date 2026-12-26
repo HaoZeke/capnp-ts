@@ -157,11 +157,42 @@ const fileBlurbs: Record<string, string> = {
   "text.ts":
     `Text codec matching =capnp decode= and =capnp encode=. =encodeText= returns a string, so a Text byte that is not UTF-8 becomes U+FFFD. =encodeTextBytes= keeps those bytes. =decodeText= parses one struct literal into a stream-framed message.
 
-=TextCodec= takes =prettyPrint= and =readCapabilities=. =TextCodec.decodeValue= of 64 nested parentheses around the integer 1 returns 1. 65 nested parentheses return 1. 1000 nested parentheses return 1. On this 0.2.5 tree, the first call in a Bun 1.5.0 process returns 1 for 5000 nested parentheses around the integer 1. The first call returns 1 for 5503 nested parentheses around the integer 1. A later call of 5503 nested parentheses raises =RangeError= with message =Maximum call stack size exceeded.= 5504 nested parentheses raise that same =RangeError.= 5505 nested parentheses raise that same =RangeError=. 1000 nested bracket pairs throw =CapnpError= with code =TEXT= and message =0-2000: Type mismatch; expected Int64.= 1000 brackets around the integer 1 throw =0-2001: Type mismatch; expected Int64.= 8000 nested brackets raise the same =RangeError=. =decodeText= returns a =Message= whose =depthLimit= is =DEFAULT_DEPTH_LIMIT= (64), so later struct and list reads still stop at 64. =splitTextMessages= of 200 nested parentheses returns one slice. That measurement is this 0.2.5 tree. The text lexer on this tree has no nesting limit. In 0.2.5 =decodeText= does not apply that limit. 0.2.6 rejects depth past 64. From 0.2.6 the text lexer stops at 64 nested lists. 64 empty () decode. A value inside 64 parentheses is a parse error, =64-64: Parse error.= 64 [] into AddressBook fail with =expected expression.isTuple(); Input does not contain a struct.=`,
+=TextCodec= takes =prettyPrint= and =readCapabilities=.
+=TextCodec.decodeValue= of 64 nested parentheses around the integer 1 returns 1.
+65 nested parentheses return 1.
+1000 nested parentheses return 1.
+On this 0.2.5 tree, the first call in a Bun 1.5.0 process returns 1 for 5000 nested parentheses around the integer 1.
+The first call returns 1 for 5503 nested parentheses around the integer 1.
+A later call of 5503 nested parentheses raises =RangeError= with message =Maximum call stack size exceeded.=
+5504 nested parentheses raise that same =RangeError=.
+5505 nested parentheses raise that same =RangeError=.
+1000 nested bracket pairs throw =CapnpError= with code =TEXT= and message =0-2000: Type mismatch; expected Int64.=
+1000 brackets around the integer 1 throw =0-2001: Type mismatch; expected Int64.=
+8000 nested brackets raise the same =RangeError=.
+=decodeText= returns a =Message= whose =depthLimit= is =DEFAULT_DEPTH_LIMIT= (64), so later struct and list reads still stop at 64.
+=splitTextMessages= of 200 nested parentheses returns one slice.
+That measurement is this 0.2.5 tree.
+The text lexer on this tree has no nesting limit.
+In 0.2.5 =decodeText= does not apply that limit.
+From 0.2.6 the text lexer rejects depth past 64.
+64 empty () decode.
+A value inside 64 parentheses is a parse error, =64-64: Parse error.=
+64 [] into AddressBook fail with =expected expression.isTuple(); Input does not contain a struct.=`,
   "json.ts":
     `JSON codec matching =capnp/compat/json.h=. =encodeJson= applies =$Json= annotations unless =annotations= is false. =decodeJson= rejects a document whose nesting exceeds =maxNestingDepth=, which defaults to =DEFAULT_DEPTH_LIMIT=. Unknown fields are ignored. =decodeJson= of a KitchenSink object that adds extra and nope to title Note gives the same bytes as title Note alone. =encodeJson= of that message matches =encodeJson= of title Note alone. Setting =rejectUnknownFields= throws =CapnpError= with code =JSON=.
 
-64 nested objects decode through =JsonCodec.decodeRaw=. 65 nested objects throw =CapnpError= with code =DEPTH= and message =JSON message nested too deeply=. 64 nested arrays decode. 65 nested arrays throw the same error. The default cap is =DEFAULT_DEPTH_LIMIT=, which is 64. =decodeJson=, =JsonCodec.decode=, =JsonCodec.decodeStruct=, and =JsonCodec.decodeValue= call =decodeRaw=. =JsonCodecOptions.maxNestingDepth= and =JsonCodec.setMaxNestingDepth= set the cap. =maxNestingDepth= 3 accepts 3 nested objects and rejects 4. The accepted text is ={"a":{"b":{"c":1}}}=. The rejected text is ={"a":{"b":{"c":{"d":1}}}}=. =encodeJson= accepts =pretty=, =hasMode=, and =annotations=. =splitJsonMessages= of 200 nested objects returns one slice.`,
+64 nested objects decode through =JsonCodec.decodeRaw=.
+65 nested objects throw =CapnpError= with code =DEPTH= and message =JSON message nested too deeply=.
+64 nested arrays decode.
+65 nested arrays throw the same error.
+The default cap is =DEFAULT_DEPTH_LIMIT=, which is 64.
+=decodeJson=, =JsonCodec.decode=, =JsonCodec.decodeStruct=, and =JsonCodec.decodeValue= call =decodeRaw=.
+=JsonCodecOptions.maxNestingDepth= and =JsonCodec.setMaxNestingDepth= set the cap.
+=maxNestingDepth= 3 accepts 3 nested objects and rejects 4.
+The accepted text is ={"a":{"b":{"c":1}}}=.
+The rejected text is ={"a":{"b":{"c":{"d":1}}}}=.
+=encodeJson= accepts =pretty=, =hasMode=, and =annotations=.
+=splitJsonMessages= of 200 nested objects returns one slice.`,
   "cli.ts":
     "Command implementation for =encode= and =decode=. Also for =convert= and =eval=.",
   "plugin.ts": "Plugin process entry. =main= returns when the files are written.",
@@ -505,7 +536,7 @@ function renderReference(): { text: string; names: string[] } {
   body.push("64 nested parentheses in =TextCodec.decodeValue= return the integer inside them.");
   body.push("65 nested parentheses in =TextCodec.decodeValue= return the integer inside them.");
   body.push("That is the 0.2.5 lexer. =decodeText= on 0.2.5 does not apply that limit.");
-  body.push("0.2.6 rejects depth past 64.");
+  body.push("From 0.2.6 the text lexer rejects depth past 64.");
   body.push("The 0.2.6 text lexer cases are on the [[file:usage.org][Usage]] page.");
   body.push("");
 

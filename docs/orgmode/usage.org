@@ -375,8 +375,7 @@ That parenthesis measurement is 0.2.5, and it matches Cap'n Proto 1.4.0.
 =decodeText= of 64 [] into AddressBook throws that same =TEXT= message.
 Cap'n Proto 1.4.0 =capnp convert text:binary= rejects those 64 brackets.
 The tool says the input is not in text format.
-0.2.6 rejects depth past 64.
-From 0.2.6 the text lexer stops at 64 nested lists.
+From 0.2.6 the text lexer rejects depth past 64.
 64 empty () decode.
 A value inside 64 parentheses is a parse error, =64-64: Parse error.=
 64 [] into AddressBook fail with =expected expression.isTuple(); Input does not contain a struct.=

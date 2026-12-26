@@ -79,8 +79,7 @@ Security: [SECURITY.md](SECURITY.md).
   In 0.2.5 `decodeText` does not apply `DEFAULT_DEPTH_LIMIT`.
   64 nested parentheses still reach the type check.
   64 nested brackets do the same.
-  0.2.6 rejects depth past 64.
-  From 0.2.6 the text lexer stops at 64 nested lists.
+  From 0.2.6 the text lexer rejects depth past 64.
   64 empty () decode.
   A value inside 64 parentheses is a parse error, `64-64: Parse error.`
   64 [] into AddressBook fail with `expected expression.isTuple(); Input does not contain a struct.`
@@ -246,7 +245,7 @@ $ npm install --save-dev https://github.com/HaoZeke/capnp-ts/releases/download/v
 
 The runtime comes first. The 2 other packages depend on it, and npm takes the one that
 is there. Other package managers ask the registry for it instead, so give them
-its address before you add those two. Bun reads it in `package.json`:
+its address before you add those 2. Bun reads it in `package.json`:
 
 ```json
 {
