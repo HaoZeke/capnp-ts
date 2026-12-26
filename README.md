@@ -77,20 +77,22 @@ Security: [SECURITY.md](SECURITY.md).
   `stringify`, `encodeText`, `decodeText`, `splitTextMessages`) matching
   `capnp decode` pretty/short output and `capnp encode` literal syntax.
   In 0.2.5 `decodeText` does not apply `DEFAULT_DEPTH_LIMIT`.
-  A parenthesis list nested 64 levels still reaches type checking.
-  A bracket list nested 64 levels does the same.
+  64 nested parentheses still reach the type check.
+  64 nested brackets do the same.
+  0.2.6 rejects depth past 64.
   From 0.2.6 the text lexer stops at 64 nested lists.
   64 empty () decode.
   A value inside 64 parentheses is a parse error, `64-64: Parse error.`
   64 [] into AddressBook fail with `expected expression.isTuple(); Input does not contain a struct.`
-  That limit is available from 0.2.6.
 - Cap'n Proto compat JSON codec (`JsonCodec`, `encodeJson`, `decodeJson`,
   `splitJsonMessages`) matching `capnp/compat/json.h` defaults and `$Json`
   annotations (`name`, `flatten`, `discriminator`, `hex`, `base64`).
-  `decodeJson` and `JsonCodec` accept 64 nested objects or arrays.
+  `decodeJson` and `JsonCodec.decode` accept 64 nested objects.
   `maxNestingDepth` defaults to `DEFAULT_DEPTH_LIMIT`, which is 64.
   65 nested objects throw `CapnpError` with code `DEPTH` and the message
   `JSON message nested too deeply`.
+  64 nested arrays pass that depth check and then throw `CapnpError` with code `JSON` and the message `expected JSON object`.
+  65 nested arrays throw that same `DEPTH` error.
 - `capnp-ts` CLI (`packages/runtime/bin/capnp-ts.mjs`, `@haozeke/capnp/cli`)
   implementing `encode`, `decode`, `convert` across `binary`, `packed`, `flat`,
   `flat-packed`, `canonical`, `text`, and `json`, plus `eval` for schema
@@ -176,28 +178,29 @@ $ bun run build
 
 `bun run build` builds `@haozeke/capnp`, then `@haozeke/capnpc-ts`, then `@haozeke/capnp-rpc`.
 
-Pack the runtime and install that tarball in another project:
+Pack the 3 packages from the checkout.
+`bun pm pack` writes `haozeke-capnp-0.2.5.tgz`, `haozeke-capnpc-ts-0.2.5.tgz`, and `haozeke-capnp-rpc-0.2.5.tgz`.
 
 ```console
 $ mkdir -p "$HOME/capnp-ts-packs"
 $ (cd packages/runtime && bun pm pack --destination "$HOME/capnp-ts-packs")
-$ npm install "$HOME/capnp-ts-packs/haozeke-capnp-0.2.5.tgz"
-```
-
-`bun pm pack` writes `haozeke-capnp-0.2.5.tgz`.
-
-Pack the other 2 packages when you need them:
-
-```console
 $ (cd packages/codegen && bun pm pack --destination "$HOME/capnp-ts-packs")
 $ (cd packages/rpc && bun pm pack --destination "$HOME/capnp-ts-packs")
 ```
 
-Those tarballs are `haozeke-capnpc-ts-0.2.5.tgz` and `haozeke-capnp-rpc-0.2.5.tgz`.
+Install the runtime tarball in another directory.
+`npm install` of that tarball inside this checkout fails with `EUNSUPPORTEDPROTOCOL` because the examples depend on `workspace:*`.
+
+```console
+$ mkdir -p "$HOME/capnp-ts-app"
+$ cd "$HOME/capnp-ts-app"
+$ npm install "$HOME/capnp-ts-packs/haozeke-capnp-0.2.5.tgz"
+```
+
 `@haozeke/capnpc-ts` and `@haozeke/capnp-rpc` depend on `@haozeke/capnp`.
 npm asks the registry for that dependency.
 Put the runtime tarball in `overrides` so npm uses your file.
-Copy the 3 tarballs into a `packs/` directory next to the consumer `package.json`:
+Save this `package.json` in a second directory, and copy the 3 tarballs into `packs/` beside it:
 
 ```json
 {
@@ -215,27 +218,25 @@ Copy the 3 tarballs into a `packs/` directory next to the consumer `package.json
 ```
 
 ```console
+$ mkdir -p "$HOME/capnp-ts-consumer/packs"
+$ cp "$HOME/capnp-ts-packs/"*.tgz "$HOME/capnp-ts-consumer/packs/"
+$ cd "$HOME/capnp-ts-consumer"
 $ npm install
 ```
 
 ### From the npm registry
 
-Available from version 0.2.6.
-This command is available from 0.2.6:
-
-```console
-$ npm install @haozeke/capnp
-```
+The 3 packages are not on the npm registry.
+`npm install @haozeke/capnp` returns 404.
+The first npm publish is 0.2.6.
 
 ### In a project
 
 The v0.2.5 GitHub release publishes these tarballs, with their SHA-256 sums.
 npm installs a tarball from its address.
-Those files are present once that release exists.
-Until then, use the checkout section above.
-The packages are not on the npm registry. Every
-[release](https://github.com/HaoZeke/capnp-ts/releases) that is already
-published has the tarballs for its own version:
+The v0.1.0 release and the releases from v0.2.0 through v0.2.5 publish the 3 tarballs.
+The v0.1.1 release publishes none.
+The packages are not on the npm registry.
 
 ```console
 $ npm install https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.6/haozeke-capnp-0.2.6.tgz
@@ -243,7 +244,7 @@ $ npm install https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.6/haoze
 $ npm install --save-dev https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.6/haozeke-capnpc-ts-0.2.6.tgz
 ```
 
-The runtime comes first. The other two depend on it, and npm takes the one that
+The runtime comes first. The 2 other packages depend on it, and npm takes the one that
 is there. Other package managers ask the registry for it instead, so give them
 its address before you add those two. Bun reads it in `package.json`:
 

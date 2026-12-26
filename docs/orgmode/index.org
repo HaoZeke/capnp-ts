@@ -54,16 +54,12 @@ This tree is 0.2.5.
 You install it from a GitHub checkout: =bun install=, =bun run build=, then =bun pm pack=.
 [[https://github.com/HaoZeke/capnp-ts#from-a-github-checkout][From a GitHub checkout]] has those commands.
 Another project installs =haozeke-capnp-0.2.5.tgz= and puts that same tarball in =overrides= for =@haozeke/capnpc-ts= and =@haozeke/capnp-rpc=.
-From 0.2.6 this command is available:
-
-#+begin_src console
-$ npm install @haozeke/capnp
-#+end_src
-
-Published releases through v0.2.4 have tarballs.
+=npm install @haozeke/capnp= returns 404.
+The first npm publish is 0.2.6.
+The v0.1.0 release and the releases from v0.2.0 through v0.2.5 publish the 3 tarballs.
+The v0.1.1 release publishes none.
 The v0.2.5 release publishes the tarball addresses in the README section
 [[https://github.com/HaoZeke/capnp-ts#in-a-project][In a project]].
-Those addresses work once that release exists.
 
 From a repository checkout:
 

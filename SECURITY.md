@@ -39,7 +39,7 @@ This library parses Cap'n Proto messages. Treat every network or IPC buffer
 as hostile. A crafted message can attempt large allocations, deep pointer
 graphs, or RPC method invocations exposed by the application.
 
-Defensive defaults match Cap'n C++ readers, not a trust-the-peer model:
+Defensive defaults match Cap'n C++ readers:
 
 - Traversal limit: 8 Mi words (`DEFAULT_TRAVERSAL_WORDS`)
 - Nesting depth limit: 64 (`DEFAULT_DEPTH_LIMIT`). The root is depth 0.
@@ -48,11 +48,11 @@ Defensive defaults match Cap'n C++ readers, not a trust-the-peer model:
 - JSON nesting limit: 64 (`JsonCodecOptions.maxNestingDepth`, default `DEFAULT_DEPTH_LIMIT`).
   Depth 65 throws `CapnpError` code `DEPTH` with message `JSON message nested too deeply`.
 - Text lexer nesting. In 0.2.5 `decodeText` does not apply `DEFAULT_DEPTH_LIMIT`.
+  0.2.6 rejects depth past 64.
   From 0.2.6 the text lexer stops at 64 nested lists.
   64 empty () decode.
   A value inside 64 parentheses is a parse error, `64-64: Parse error.`
   64 [] into AddressBook fail with `expected expression.isTuple(); Input does not contain a struct.`
-  That limit is available from 0.2.6.
 - Segment count cap (`MAX_SEGMENTS`)
 - Bounds, kind, depth, framing, and pack failures surface as `CapnpError`
 

@@ -3,7 +3,6 @@
 
 You compile one schema, write one =Note=, and read the same three fields back.
 You run the shell blocks from the repository root.
-The =npm install= block in the 0.2.6 section is the install command from that release.
 The page [[file:usage.org][Usage]] continues with lists, text, JSON, and RPC.
 
 * Install from a checkout
@@ -32,19 +31,13 @@ Inside this workspace, =import { Message, MessageBuilder } from "@haozeke/capnp"
 Bun does the same for =@haozeke/capnp-rpc=.
 
 The packages at this version, 0.2.5, are not on the npm registry.
-Another project packs the checkout and installs the tarballs.
+The checkout runs =bun pm pack=.
+Another project installs those tarballs.
 [[https://github.com/HaoZeke/capnp-ts#from-a-github-checkout][From a GitHub checkout]] runs =bun pm pack= and puts =haozeke-capnp-0.2.5.tgz= in =overrides= for =@haozeke/capnpc-ts= and =@haozeke/capnp-rpc=.
 [[https://github.com/HaoZeke/capnp-ts#in-a-project][In a project]] lists the 0.2.5 release tarball URLs.
-
-* Install from npm, from release 0.2.6
-
+The v0.2.5 GitHub release has those files.
 The first npm publish is 0.2.6.
-From that release you install the runtime with this command.
-The command is available from 0.2.6:
-
-#+begin_src console
-$ npm install @haozeke/capnp
-#+end_src
+=npm install @haozeke/capnp= returns 404.
 
 * Cap'n Proto 1.4.0
 
@@ -52,7 +45,7 @@ Schema compilation needs the =capnp= binary from Cap'n Proto 1.4.0.
 =scripts/install-capnproto.sh= builds that release.
 A prefix that already contains =bin/capnp= is left in place.
 The default prefix is =~/.local/capnproto-1.4.0=.
-=pixi.toml= pins the same 1.4 line when you use Pixi.
+=pixi.toml= pins the 1.4 line when you use Pixi.
 
 #+begin_src sh
 bash scripts/install-capnproto.sh

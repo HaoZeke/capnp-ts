@@ -10,7 +10,7 @@ The rendered manual is [capnp-ts.rgoswami.me](https://capnp-ts.rgoswami.me).
 ## Install
 
 `@haozeke/capnp` and `@haozeke/capnp-rpc` are not on the npm registry in 0.2.5.
-From a checkout of this repository:
+From the repository root:
 
 ```console
 $ bun install
@@ -24,13 +24,9 @@ This package depends on `@haozeke/capnp`, so the consumer `package.json` puts `h
 The packages are ESM. Set `"type": "module"` in that project's `package.json`.
 Node is 18 or newer.
 
-From 0.2.6 the registry names work.
-This command is available from 0.2.6:
-
-```console
-$ npm install @haozeke/capnp
-$ npm install @haozeke/capnp-rpc
-```
+`npm install @haozeke/capnp` returns 404.
+`npm install @haozeke/capnp-rpc` returns 404.
+The first npm publish is 0.2.6.
 
 When you type-check with `skipLibCheck: false`, include `esnext.disposable` (or `es2025` or a later lib) in `compilerOptions.lib`.
 `AbortSignal` comes from `DOM`, `@types/node`, or `@types/bun`.

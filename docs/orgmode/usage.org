@@ -363,22 +363,24 @@ A value of 65 nested objects throws =CapnpError= with code =DEPTH= and message =
 64 nested arrays pass the depth check and then throw =CapnpError= with code =JSON= and message =expected JSON object=, because =decodeJson= expects a struct.
 Pass =maxNestingDepth= to =decodeJson=, or call =setMaxNestingDepth= on a =JsonCodec=, to change the cap.
 In 0.2.5 =decodeText= and =TextCodec= do not apply that cap.
-A parenthesis list nested 64 levels still reaches type checking.
-A bracket list nested 64 levels does the same.
-200 nested parentheses throw =CapnpError= with code =TEXT= and message =expected expression.isTuple(); Input does not contain a struct.=
-They do not throw code =DEPTH=.
+64 nested parentheses still reach the type check.
+64 nested brackets do the same.
+200 empty () decode.
+200 parentheses around an Int32 decode to that integer.
+=decodeText= of parentheses around a value into AddressBook throws =CapnpError= with code =TEXT= and message =expected expression.isTuple(); Input does not contain a struct.=
+These inputs do not throw code =DEPTH=.
 That measurement is 0.2.5, and it matches Cap'n Proto 1.4.0.
+0.2.6 rejects depth past 64.
 From 0.2.6 the text lexer stops at 64 nested lists.
 64 empty () decode.
 A value inside 64 parentheses is a parse error, =64-64: Parse error.=
 64 [] into AddressBook fail with =expected expression.isTuple(); Input does not contain a struct.=
-That limit is available from 0.2.6.
 The =Message= that =decodeText= returns is still a wire message.
 Pointer reads of the decoded message still stop at 64.
 
 * RPC
 
-=@haozeke/capnp-rpc= speaks the Cap'n Proto RPC protocol over a =Transport=.
+=@haozeke/capnp-rpc= implements the Cap'n Proto RPC protocol over a =Transport=.
 =MemoryTransportPair= is an in-process pair.
 =RpcConnection.bootstrap= returns the peer's bootstrap capability.
 =pump= delivers queued frames.

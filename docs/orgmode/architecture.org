@@ -91,15 +91,11 @@ Both are valid encodings of a list of structs, and both sides read either of the
 
 * Security
 
-Defensive defaults: 8 Mi word traversal limit, depth 64, segment caps,
-=CapnpError= on bounds/framing/pack failures. Not a trust-the-peer model.
-=JsonCodec= stops at 64 nested arrays or objects.
-In 0.2.5 =decodeText= does not apply that limit.
-From 0.2.6 the text lexer stops at 64 nested lists.
-64 empty () decode.
-A value inside 64 parentheses is a parse error, =64-64: Parse error.=
-64 [] into AddressBook fail with =expected expression.isTuple(); Input does not contain a struct.=
-That limit is available from 0.2.6.
+The reader defaults are an 8 Mi word traversal limit, depth 64, and segment caps.
+Bounds, framing, and pack failures throw =CapnpError=.
+Treat a network or IPC buffer as hostile.
+The [[file:usage.org][Usage]] page states the text and JSON nesting caps.
+0.2.6 rejects depth past 64.
 
 * Non-goals (v1)
 

@@ -10,13 +10,15 @@ const-map enums, and union `which()` helpers. UInt64/Int64 always use `getU64`
 
 ## Install
 
-In 0.2.5 the package is not on the npm registry. Every release has it as a tarball that
-npm and Bun install from its address, after the one of `@haozeke/capnp`: see
+In 0.2.5 the package is not on the npm registry. The v0.1.1 release publishes no tarball.
+The v0.1.0 release and the releases from v0.2.0 through v0.2.5 publish one.
+npm and Bun install a tarball from its address, after the one of `@haozeke/capnp`: see
 [In a project](../../README.md#in-a-project) for the commands.
 [From a GitHub checkout](../../README.md#from-a-github-checkout) is the install you can run today.
 That section runs `bun pm pack` after the build.
 This package depends on `@haozeke/capnp`, so the consumer `package.json` puts `haozeke-capnp-0.2.5.tgz` in `overrides`.
-`npm install @haozeke/capnp` is available from 0.2.6. You then install this package from the same release.
+`npm install @haozeke/capnp` returns 404. `npm install @haozeke/capnpc-ts` returns 404.
+The first npm publish is 0.2.6.
 
 ## Requirements
 

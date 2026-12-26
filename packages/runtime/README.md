@@ -9,12 +9,14 @@ start, install, and non-goals.
 
 ## Install
 
-In 0.2.5 the package is not on the npm registry. Every release has it as a tarball that
-npm and Bun install from its address: see
+In 0.2.5 the package is not on the npm registry. The v0.1.1 release publishes no tarball.
+The v0.1.0 release and the releases from v0.2.0 through v0.2.5 publish one.
+npm and Bun install a tarball from its address: see
 [In a project](../../README.md#in-a-project) for the commands.
 [From a GitHub checkout](../../README.md#from-a-github-checkout) is the install you can run today.
-That section runs `bun install`, `bun run build`, and `bun pm pack`, then `npm install` of `haozeke-capnp-0.2.5.tgz`.
-`npm install @haozeke/capnp` is available from 0.2.6.
+That section runs `bun install`, `bun run build`, and `bun pm pack`, then `npm install` of `haozeke-capnp-0.2.5.tgz` in another directory.
+`npm install @haozeke/capnp` returns 404.
+The first npm publish is 0.2.6.
 
 Node ≥ 18 or Bun. Pure ESM; no native addon.
 

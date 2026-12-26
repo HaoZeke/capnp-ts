@@ -104,8 +104,10 @@ That workflow checks the commit is on =main=. The release workflow builds the tr
 =scripts/try-install.ts= then runs the install commands of =README.md= in empty projects and loads the packages.
 npm publish runs when =NPM_TOKEN= is set.
 Without it the packages are not on the npm registry, and =README.md= names the tarballs of the release.
-The checkout section of =README.md= is how you install this tree before that release.
-From 0.2.6, =npm install @haozeke/capnp= is available. That command is not one of the commands =scripts/try-install.ts= runs.
+The checkout section of =README.md= packs this tree and installs the tarball in another directory.
+The first npm publish is 0.2.6.
+=npm install @haozeke/capnp= returns 404.
+That command is not one of the commands =scripts/try-install.ts= runs.
 =scripts/bump-version.sh= writes the version into those addresses.
 
 A run of that workflow started by hand rehearses the release of the version in the tree and publishes nothing.

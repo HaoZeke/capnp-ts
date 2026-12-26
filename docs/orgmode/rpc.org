@@ -29,26 +29,16 @@ $ bun run build
 =bun run build= writes =packages/runtime/dist= and =packages/rpc/dist=.
 The samples import those builds through the workspace.
 
-In another project you pack the checkout and install the tarballs.
+You pack the checkout, then another project installs the tarballs.
 The README section From a GitHub checkout runs =bun install=, =bun run build=, and =bun pm pack=.
 =@haozeke/capnpc-ts= and =@haozeke/capnp-rpc= depend on =@haozeke/capnp=.
 Put =haozeke-capnp-0.2.5.tgz= in =overrides=, because npm asks the registry for that dependency.
 The packages are ESM.
 Set ="type": "module"= in that project's =package.json=.
 Node is 18 or newer.
-
-From 0.2.6 the registry names work.
-This command is available from 0.2.6:
-
-#+begin_src console
-$ npm install @haozeke/capnp
-#+end_src
-
-The RPC package is the same release:
-
-#+begin_src console
-$ npm install @haozeke/capnp-rpc
-#+end_src
+=npm install @haozeke/capnp= returns 404.
+=npm install @haozeke/capnp-rpc= returns 404.
+The first npm publish is 0.2.6.
 
 When you type-check with =skipLibCheck: false=, put =esnext.disposable= or =es2025= or a later lib in =compilerOptions.lib=.
 =AbortSignal= comes from =DOM=, =@types/node=, or =@types/bun=.
@@ -119,7 +109,11 @@ You pass a function that writes bytes to the peer.
 =frameLength= returns the size of the frame at the start of a buffer, or 0 when the chunk is short.
 It throws when the segment table promises more than 8388608 words.
 That is the default traversal limit, 8 Mi words.
-The vat then aborts, because a frame it cannot read is a protocol error.
+=feed= throws that error.
+=disconnected= stays =undefined=, and the transport sends nothing.
+The connection stays up.
+A frame that =pump= has accepted, and then cannot read, is a protocol error.
+=pump= aborts the connection for that frame.
 
 #+begin_src console
 $ bun examples/guide/rpc-tcp.ts
@@ -191,7 +185,12 @@ The process prints =42=.
 =disconnected= is that =RpcError=, or =undefined= while the connection is up.
 On disconnect every outstanding question fails, every import becomes broken, and every export is released.
 An over-release and a protocol error send =Abort= first.
-A received =Abort= or a closed transport disconnects without a second =Abort=.
+A received =Abort= is sent back, and the connection then disconnects.
+The reply keeps the exception type.
+The sent reason gains the prefix =remote exception:= and a space when that prefix is absent.
+A reason that already has the prefix is sent back unchanged.
+A closed transport disconnects and does not send =Abort=.
+Cap'n Proto 1.4.0 =handleAbort= throws the received exception.
 
 * Pipelining
 
@@ -987,15 +986,8 @@ The struct reached after the far pointer costs one level.
 Text and Data stay at the caller's level.
 A deeper pointer throws =CapnpError= with code =DEPTH=, and the vat aborts the connection.
 
-=decodeJson= uses the same default.
-=JsonCodec= =maxNestingDepth= is =DEFAULT_DEPTH_LIMIT= unless you pass another number.
-A deeper array or object throws =CapnpError= with code =DEPTH= and the text =JSON message nested too deeply=.
-In 0.2.5 the text codec does not apply that cap while it parses parentheses.
-From 0.2.6 the text lexer stops at 64 nested lists.
-64 empty () decode.
-A value inside 64 parentheses is a parse error, =64-64: Parse error.=
-64 [] into AddressBook fail with =expected expression.isTuple(); Input does not contain a struct.=
-That limit is available from 0.2.6.
+The text and JSON nesting caps are on the [[file:usage.org][Usage]] page.
+0.2.6 rejects depth past 64.
 Pointer reads of a decoded message still stop at 64.
 
 The symbol list is the [[file:reference.org][API reference]].
