@@ -12,6 +12,9 @@ Pre-1.0 minor releases may include breaking API changes.
 
 ### Changed
 
+- Text encoding writes each byte of the output once. A large mixed message
+  encodes about 50 times as fast on Node and about 2.7 times as fast on Bun.
+  The text is unchanged.
 - JSON numbers are written as digits, and the finished text is encoded once.
   A large mixed message encodes about 49 times as fast on Node and about 9
   times as fast on Bun. The bytes match Cap'n Proto 1.4.0.

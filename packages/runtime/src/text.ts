@@ -25,7 +25,7 @@ import {
   Type,
   TypeKind,
 } from "./schema.ts";
-import { rawStringByteLength, rawStringToBytes, validUtf8SeqLen } from "./utf8.ts";
+import { validUtf8SeqLen } from "./utf8.ts";
 
 const UTF8_ENC = new TextEncoder();
 const UTF8_DEC = new TextDecoder("utf-8", { fatal: false, ignoreBOM: true });
@@ -195,12 +195,13 @@ function escapeByteC(b: number): string {
   }
 }
 
+/** One escape per byte, shared by the data printer and `encodeCEscapeData`. */
+const BYTE_ESC: readonly string[] = Array.from({ length: 256 }, (_, b) => escapeByteC(b));
+
 /** Escape Data bytes matching `kj::encodeCEscape(ArrayPtr<const byte>)`. */
 export function encodeCEscapeData(bytes: Uint8Array): string {
   let out = "";
-  for (let i = 0; i < bytes.length; i++) {
-    out += escapeByteC(bytes[i]!);
-  }
+  for (let i = 0; i < bytes.length; i++) out += BYTE_ESC[bytes[i]!]!;
   return out;
 }
 
@@ -227,38 +228,6 @@ export function encodeCEscapeTextBytes(bytes: Uint8Array): string {
     i = end;
   }
   return out;
-}
-
-/** Internal byte output uses low-surrogate sentinels until it is encoded. */
-function encodeCEscapeRawTextBytes(bytes: Uint8Array): string {
-  let out = "";
-  let i = 0;
-  while (i < bytes.length) {
-    const b = bytes[i]!;
-    if (b < 0x80) {
-      out += escapeByteC(b);
-      i++;
-      continue;
-    }
-    const seqLen = validUtf8SeqLen(bytes, i);
-    if (seqLen > 0) {
-      out += UTF8_DEC.decode(bytes.subarray(i, i + seqLen));
-      i += seqLen;
-      continue;
-    }
-    out += String.fromCharCode(0xdc00 + b);
-    i++;
-  }
-  return out;
-}
-
-/**
- * The string the printed bytes decode to as UTF-8, with U+FFFD for each
- * invalid sequence. Line breaks were chosen from the byte lengths, so
- * they fall where capnp breaks its lines.
- */
-function printedString(printed: string): string {
-  return UTF8_DEC.decode(rawStringToBytes(printed));
 }
 
 /** Escape UTF-8 Text matching `kj::encodeCEscape()` for a string. */
@@ -288,36 +257,182 @@ class Indent {
   next(): Indent {
     return new Indent(this.amount === 0 ? 0 : this.amount + 1, this.readCapabilities);
   }
+}
 
-  delimit(items: readonly string[], mode: PrintMode, kind: PrintKind): string {
-    if (this.amount === 0 || Indent.canPrintAllInline(items, kind)) {
-      return items.join(", ");
+/**
+ * Bytes capnp would print for one value. `nl` means a newline is in those
+ * bytes, which is the break capnp uses when it decides a value is not inline.
+ */
+class Buf {
+  private u8: Uint8Array;
+  private n = 0;
+  nl = false;
+
+  constructor(cap = 64) {
+    this.u8 = new Uint8Array(cap);
+  }
+
+  get length(): number {
+    return this.n;
+  }
+
+  /** The filled prefix. The caller must not keep it after this buffer grows. */
+  view(): Uint8Array {
+    return this.u8.subarray(0, this.n);
+  }
+
+  toUint8Array(): Uint8Array {
+    const out = new Uint8Array(this.n);
+    out.set(this.u8.subarray(0, this.n));
+    return out;
+  }
+
+  private grow(need: number): void {
+    let cap = this.u8.length;
+    while (cap < need) cap *= 2;
+    const next = new Uint8Array(cap);
+    next.set(this.u8.subarray(0, this.n));
+    this.u8 = next;
+  }
+
+  appendByte(b: number): void {
+    if (this.n >= this.u8.length) this.grow(this.n + 1);
+    this.u8[this.n++] = b;
+    if (b === 0x0a) this.nl = true;
+  }
+
+  appendAscii(s: string): void {
+    const len = s.length;
+    const need = this.n + len;
+    if (need > this.u8.length) this.grow(need);
+    const u = this.u8;
+    let n = this.n;
+    for (let i = 0; i < len; i++) {
+      const c = s.charCodeAt(i);
+      u[n++] = c;
+      if (c === 0x0a) this.nl = true;
     }
-    const spaces = " ".repeat(this.amount * 2);
-    const delim = `,\n${spaces}`;
-    const prefix = mode === "bare" ? " " : `\n${spaces}`;
-    return `${prefix}${items.join(delim)} `;
+    this.n = n;
   }
 
-  private static canPrintInline(item: string): boolean {
-    if (item.includes("\n")) return false;
-    return rawStringByteLength(item) <= MAX_INLINE_VALUE_SIZE;
-  }
-
-  private static canPrintAllInline(
-    items: readonly string[],
-    kind: PrintKind,
-  ): boolean {
-    let totalSize = 0;
-    for (const item of items) {
-      if (!Indent.canPrintInline(item)) return false;
-      if (kind === "record") {
-        totalSize += rawStringByteLength(item);
-        if (totalSize > MAX_INLINE_RECORD_SIZE) return false;
+  appendString(s: string): void {
+    for (let i = 0; i < s.length; i++) {
+      if (s.charCodeAt(i) >= 0x80) {
+        if (i > 0) this.appendAscii(s.slice(0, i));
+        const rest = UTF8_ENC.encode(s.slice(i));
+        this.appendRaw(rest, 0, rest.length);
+        return;
       }
     }
-    return true;
+    this.appendAscii(s);
   }
+
+  appendRaw(src: Uint8Array, start: number, end: number): void {
+    const len = end - start;
+    const need = this.n + len;
+    if (need > this.u8.length) this.grow(need);
+    this.u8.set(src.subarray(start, end), this.n);
+    this.n = need;
+  }
+
+  appendBuf(other: Buf): void {
+    this.appendRaw(other.u8, 0, other.n);
+    if (other.nl) this.nl = true;
+  }
+}
+
+function plainRunEnd(bytes: Uint8Array, i: number): number {
+  let j = i + 1;
+  const n = bytes.length;
+  while (j < n) {
+    const c = bytes[j]!;
+    if (c < 0x20 || c >= 0x7f || c === 0x22 || c === 0x27 || c === 0x5c) break;
+    j++;
+  }
+  return j;
+}
+
+function appendEscapedData(out: Buf, bytes: Uint8Array): void {
+  let i = 0;
+  while (i < bytes.length) {
+    const b = bytes[i]!;
+    if (b >= 0x20 && b < 0x7f && b !== 0x22 && b !== 0x27 && b !== 0x5c) {
+      const j = plainRunEnd(bytes, i);
+      out.appendRaw(bytes, i, j);
+      i = j;
+      continue;
+    }
+    out.appendAscii(BYTE_ESC[b]!);
+    i++;
+  }
+}
+
+/** Text escapes like data below 0x80, and copies every other byte through. */
+function appendEscapedText(out: Buf, bytes: Uint8Array): void {
+  let i = 0;
+  while (i < bytes.length) {
+    const b = bytes[i]!;
+    if (b >= 0x20 && b < 0x7f && b !== 0x22 && b !== 0x27 && b !== 0x5c) {
+      const j = plainRunEnd(bytes, i);
+      out.appendRaw(bytes, i, j);
+      i = j;
+      continue;
+    }
+    if (b < 0x80) {
+      out.appendAscii(BYTE_ESC[b]!);
+      i++;
+      continue;
+    }
+    const seqLen = validUtf8SeqLen(bytes, i);
+    if (seqLen > 0) {
+      out.appendRaw(bytes, i, i + seqLen);
+      i += seqLen;
+      continue;
+    }
+    out.appendByte(b);
+    i++;
+  }
+}
+
+function canPrintInline(item: Buf): boolean {
+  return !item.nl && item.length <= MAX_INLINE_VALUE_SIZE;
+}
+
+function canPrintAllInline(items: readonly Buf[], kind: PrintKind): boolean {
+  let totalSize = 0;
+  for (const item of items) {
+    if (!canPrintInline(item)) return false;
+    if (kind === "record") {
+      totalSize += item.length;
+      if (totalSize > MAX_INLINE_RECORD_SIZE) return false;
+    }
+  }
+  return true;
+}
+
+function delimitInto(
+  out: Buf,
+  indent: Indent,
+  items: readonly Buf[],
+  mode: PrintMode,
+  kind: PrintKind,
+): void {
+  if (indent.amount === 0 || canPrintAllInline(items, kind)) {
+    for (let i = 0; i < items.length; i++) {
+      if (i > 0) out.appendAscii(", ");
+      out.appendBuf(items[i]!);
+    }
+    return;
+  }
+  const spaces = " ".repeat(indent.amount * 2);
+  const delim = `,\n${spaces}`;
+  const prefix = mode === "bare" ? " " : `\n${spaces}`;
+  out.appendAscii(prefix);
+  for (let i = 0; i < items.length; i++) {
+    if (i > 0) out.appendAscii(delim);
+    out.appendBuf(items[i]!);
+  }
+  out.appendAscii(" ");
 }
 
 function whichFieldTypeCode(field: StructField): number {
@@ -325,91 +440,162 @@ function whichFieldTypeCode(field: StructField): number {
   return field.getType().whichCode;
 }
 
+function writeStructBody(
+  out: Buf,
+  st: DynamicStructReader,
+  indent: Indent,
+  mode: PrintMode,
+): void {
+  const nonUnionFields = st.getSchema().getNonUnionFields();
+  let activeUnion = st.which();
+  let unionPiece: Buf | null = null;
+  if (activeUnion) {
+    if (activeUnion.discriminantValue !== 0 || st.has(activeUnion)) {
+      unionPiece = new Buf();
+      writeNamedField(unionPiece, st, activeUnion.name, activeUnion, indent);
+    } else {
+      activeUnion = null;
+    }
+  }
+
+  if (indent.amount === 0) {
+    let first = true;
+    for (const field of nonUnionFields) {
+      if (activeUnion && unionPiece && activeUnion.index < field.index) {
+        if (!first) out.appendAscii(", ");
+        first = false;
+        out.appendBuf(unionPiece);
+        activeUnion = null;
+        unionPiece = null;
+      }
+      if (st.has(field)) {
+        if (!first) out.appendAscii(", ");
+        first = false;
+        writeNamedField(out, st, field.name, field, indent);
+      }
+    }
+    if (unionPiece) {
+      if (!first) out.appendAscii(", ");
+      out.appendBuf(unionPiece);
+    }
+    return;
+  }
+
+  const items: Buf[] = [];
+  for (const field of nonUnionFields) {
+    if (activeUnion && unionPiece && activeUnion.index < field.index) {
+      items.push(unionPiece);
+      activeUnion = null;
+      unionPiece = null;
+    }
+    if (st.has(field)) {
+      const child = new Buf();
+      writeNamedField(child, st, field.name, field, indent);
+      items.push(child);
+    }
+  }
+  if (unionPiece) items.push(unionPiece);
+  delimitInto(out, indent, items, mode, "record");
+}
+
+function writeNamedField(
+  out: Buf,
+  st: DynamicStructReader,
+  name: string,
+  field: StructField,
+  indent: Indent,
+): void {
+  out.appendString(name);
+  out.appendAscii(" = ");
+  printField(out, st, field, indent);
+}
+
 function printDynamicValue(
+  out: Buf,
   value: DynamicValueReader,
   typeCode: number,
   indent: Indent,
   mode: PrintMode,
-): string {
+): void {
   switch (value.getType()) {
     case DynamicValueType.UNKNOWN:
-      return "?";
+      out.appendAscii("?");
+      return;
     case DynamicValueType.VOID:
-      return "void";
+      out.appendAscii("void");
+      return;
     case DynamicValueType.BOOL:
-      return value.asBool() ? "true" : "false";
+      out.appendAscii(value.asBool() ? "true" : "false");
+      return;
     case DynamicValueType.INT:
-      return value.asInt64().toString(10);
+      out.appendAscii(value.asInt64().toString(10));
+      return;
     case DynamicValueType.UINT:
-      return value.asUInt64().toString(10);
+      out.appendAscii(value.asUInt64().toString(10));
+      return;
     case DynamicValueType.FLOAT:
-      if (typeCode === TypeKind.Float32) {
-        return formatKjFloat32(value.asFloat32());
-      }
-      return formatKjFloat64(value.asFloat64());
+      out.appendAscii(
+        typeCode === TypeKind.Float32
+          ? formatKjFloat32(value.asFloat32())
+          : formatKjFloat64(value.asFloat64()),
+      );
+      return;
     case DynamicValueType.TEXT:
-      return `"${encodeCEscapeRawTextBytes(value.asTextBytes())}"`;
+      out.appendByte(0x22);
+      appendEscapedText(out, value.asTextBytes());
+      out.appendByte(0x22);
+      return;
     case DynamicValueType.DATA:
-      return `"${encodeCEscapeData(value.asData())}"`;
+      out.appendByte(0x22);
+      appendEscapedData(out, value.asData());
+      out.appendByte(0x22);
+      return;
     case DynamicValueType.LIST: {
       const list = value.asList();
       const elemCode = list.getSchema().whichElementTypeCode();
       const nextIndent = indent.next();
-      const elements: string[] = [];
-      for (let i = 0; i < list.size(); i++) {
-        elements.push(
-          elemCode === TypeKind.AnyPointer
-            ? OPAQUE_POINTER
-            : printDynamicValue(list.get(i), elemCode, nextIndent, "bare"),
-        );
+      const n = list.size();
+      out.appendByte(0x5b);
+      if (indent.amount === 0) {
+        for (let i = 0; i < n; i++) {
+          if (i > 0) out.appendAscii(", ");
+          if (elemCode === TypeKind.AnyPointer) out.appendAscii(OPAQUE_POINTER);
+          else printDynamicValue(out, list.get(i), elemCode, nextIndent, "bare");
+        }
+      } else {
+        const items: Buf[] = [];
+        for (let i = 0; i < n; i++) {
+          const child = new Buf();
+          if (elemCode === TypeKind.AnyPointer) child.appendAscii(OPAQUE_POINTER);
+          else printDynamicValue(child, list.get(i), elemCode, nextIndent, "bare");
+          items.push(child);
+        }
+        delimitInto(out, indent, items, mode, "list");
       }
-      return `[${indent.delimit(elements, mode, "list")}]`;
+      out.appendByte(0x5d);
+      return;
     }
     case DynamicValueType.ENUM: {
       const e = value.asEnum();
       const enumerant = e.getEnumerant();
-      if (enumerant) return enumerant.name;
-      return `(${e.getRaw()})`;
+      if (enumerant) out.appendString(enumerant.name);
+      else out.appendAscii(`(${e.getRaw()})`);
+      return;
     }
     case DynamicValueType.STRUCT: {
       const st = value.asStruct();
-      const schema = st.getSchema();
-      const nonUnionFields = schema.getNonUnionFields();
-      const printed: string[] = [];
-
-      let activeUnion = st.which();
-      let unionRendered = "";
-      if (activeUnion) {
-        if (activeUnion.discriminantValue !== 0 || st.has(activeUnion)) {
-          unionRendered = `${activeUnion.name} = ${printField(st, activeUnion, indent)}`;
-        } else {
-          activeUnion = null;
-        }
-      }
-
-      for (const field of nonUnionFields) {
-        if (activeUnion && activeUnion.index < field.index) {
-          printed.push(unionRendered);
-          activeUnion = null;
-        }
-        if (st.has(field)) {
-          printed.push(`${field.name} = ${printField(st, field, indent)}`);
-        }
-      }
-      if (activeUnion) {
-        printed.push(unionRendered);
-      }
-
-      if (mode === "parenthesized") {
-        return indent.delimit(printed, mode, "record");
-      }
-      return `(${indent.delimit(printed, mode, "record")})`;
+      if (mode !== "parenthesized") out.appendByte(0x28);
+      writeStructBody(out, st, indent, mode);
+      if (mode !== "parenthesized") out.appendByte(0x29);
+      return;
     }
     case DynamicValueType.CAPABILITY:
       assertCapnp(indent.readCapabilities, "UNSUPPORTED", NO_CAPABILITY_CONTEXT);
-      return "<external capability>";
+      out.appendAscii("<external capability>");
+      return;
     case DynamicValueType.ANY_POINTER:
-      return OPAQUE_POINTER;
+      out.appendAscii(OPAQUE_POINTER);
+      return;
   }
 }
 
@@ -424,10 +610,13 @@ const NO_CAPABILITY_CONTEXT =
  * C++ reads an `AnyPointer` field without following it, so the printer
  * never touches the target of a corrupt pointer there.
  */
-function printField(st: DynamicStructReader, field: StructField, indent: Indent): string {
+function printField(out: Buf, st: DynamicStructReader, field: StructField, indent: Indent): void {
   const typeCode = whichFieldTypeCode(field);
-  if (typeCode === TypeKind.AnyPointer) return OPAQUE_POINTER;
-  return printDynamicValue(st.get(field), typeCode, indent.next(), "prefixed");
+  if (typeCode === TypeKind.AnyPointer) {
+    out.appendAscii(OPAQUE_POINTER);
+    return;
+  }
+  printDynamicValue(out, st.get(field), typeCode, indent.next(), "prefixed");
 }
 
 export type PrintableDynamic =
@@ -495,15 +684,23 @@ export function prettyPrint(
     | DynamicListBuilder,
 ): string {
   const { reader, defaultTypeCode } = normalizePrintable(value);
-  return printedString(printDynamicValue(reader, defaultTypeCode, Indent.root(true, true), "bare"));
+  const out = new Buf(256);
+  printDynamicValue(out, reader, defaultTypeCode, Indent.root(true, true), "bare");
+  return UTF8_DEC.decode(out.view());
 }
 
 /** Single-line Cap'n Proto text output matching `kj::str(DynamicValue::Reader)`. */
 export function stringify(value: PrintableDynamic, type?: Type): string {
   const { reader, defaultTypeCode } = normalizePrintable(value);
-  return printedString(
-    printDynamicValue(reader, type ? type.whichCode : defaultTypeCode, Indent.root(false, true), "bare"),
+  const out = new Buf(128);
+  printDynamicValue(
+    out,
+    reader,
+    type ? type.whichCode : defaultTypeCode,
+    Indent.root(false, true),
+    "bare",
   );
+  return UTF8_DEC.decode(out.view());
 }
 
 // ---------------------------------------------------------------------------
@@ -1453,20 +1650,17 @@ export class TextCodec {
     this.pretty = enabled;
   }
 
-  private render(value: PrintableDynamic, type: Type | undefined): string {
+  private render(value: PrintableDynamic, type: Type | undefined): Buf {
     const { reader, defaultTypeCode } = normalizePrintable(value);
     const code = type ? type.whichCode : defaultTypeCode;
     const caps = this.readCapabilities;
-    if (!this.pretty) {
-      return printDynamicValue(reader, code, Indent.root(false, caps), "bare");
-    }
-    if (
-      reader.getType() === DynamicValueType.STRUCT ||
-      reader.getType() === DynamicValueType.LIST
-    ) {
-      return printDynamicValue(reader, code, Indent.root(true, caps), "bare");
-    }
-    return printDynamicValue(reader, code, Indent.root(false, caps), "bare");
+    const out = new Buf(256);
+    const pretty =
+      this.pretty &&
+      (reader.getType() === DynamicValueType.STRUCT ||
+        reader.getType() === DynamicValueType.LIST);
+    printDynamicValue(out, reader, code, Indent.root(pretty, caps), "bare");
+    return out;
   }
 
   /**
@@ -1474,12 +1668,12 @@ export class TextCodec {
    * with U+FFFD for each invalid sequence, as encodeJson decodes Text.
    */
   encode(value: PrintableDynamic, type?: Type): string {
-    return printedString(this.render(value, type));
+    return UTF8_DEC.decode(this.render(value, type).view());
   }
 
   /** Encode to the exact bytes capnp prints, invalid UTF-8 in Text included. */
   encodeBytes(value: PrintableDynamic, type?: Type): Uint8Array {
-    return rawStringToBytes(this.render(value, type));
+    return this.render(value, type).toUint8Array();
   }
 
   /**
