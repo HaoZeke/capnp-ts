@@ -62,8 +62,8 @@ export function rawTextToString(bytes: Uint8Array): string {
 }
 
 /**
- * A lone U+DC00..U+DCFF. A trail surrogate of a real pair is not one: the
- * pair is visited at its high surrogate.
+ * A lone U+DC00..U+DCFF. A trail surrogate of a real pair is not one.
+ * The pair is read at its high surrogate.
  */
 function isLoneByteSentinel(text: string, i: number, code: number): boolean {
   if (code < 0xdc00 || code > 0xdcff) return false;

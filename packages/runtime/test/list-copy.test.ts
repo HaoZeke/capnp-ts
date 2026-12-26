@@ -1,5 +1,5 @@
 /**
- * Bulk primitive-list copy beside the per-element getters.
+ * Bulk primitive-list copy. The element rules match the per-element getters.
  */
 
 import { describe, expect, test } from "bun:test";

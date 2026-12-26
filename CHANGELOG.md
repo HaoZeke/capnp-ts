@@ -22,7 +22,7 @@ Pre-1.0 minor releases may include breaking API changes.
   to 6.4 times on Bun. The bytes match Cap'n Proto 1.4.0.
 - A primitive list can be copied into a typed array in one call. The
   per-element getters are unchanged.
-- On Node, `pack` reads each word as two halves, so a full word and an
+- On Node, `pack` reads each word as 2 halves, so a full word and an
   empty word skip the byte loop. Across 7 large shapes, the medians of 4
   paired rounds are 1.08 to 1.53 times. Bun keeps the byte loop. After a
   288 byte scalar message, the 229424 byte struct list had a median of

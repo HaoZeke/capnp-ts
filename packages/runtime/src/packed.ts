@@ -117,8 +117,8 @@ function hasZeroByte(u: number): boolean {
 
 /**
  * Pack the words from `start` to `end` into `out` from `at` on. Returns the end
- * of what it wrote. A word is read as two halves so a full or empty word is
- * one tag, not eight byte checks.
+ * of what it wrote. A word is read as 2 halves so a full or empty word is
+ * one tag, not 8 byte checks.
  */
 function packRangeHalves(
   source: Uint8Array,
@@ -226,7 +226,7 @@ function packRangeHalves(
 }
 
 /**
- * Copy a word that has fewer than two zero bytes. False at the second zero,
+ * Copy a word that has fewer than 2 zero bytes. False at the second zero,
  * which is where C++ ends a verbatim run.
  */
 function copyVerbatimWord(source: Uint8Array, from: number, out: Uint8Array, to: number): boolean {

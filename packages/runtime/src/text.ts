@@ -78,7 +78,7 @@ function scaleDecimal(mant: bigint, q: number, s: number): bigint {
   return divRoundHalfEven(mant, den << BigInt(-shift));
 }
 
-/** `mant * 2^q < 10^e`. `Math.log10` is off by one next to a power of ten. */
+/** `mant * 2^q < 10^e`. `Math.log10` is off by one next to a power of 10. */
 function belowPow10(mant: bigint, q: number, e: number): boolean {
   if (e >= 0) {
     const p5 = pow5(e);
@@ -92,9 +92,9 @@ function belowPow10(mant: bigint, q: number, e: number): boolean {
 }
 
 /**
- * `snprintf("%.*g", prec, v)` with KJ's exponent spelling (`e06`, `e-05`).
+ * `snprintf("%.*g", prec, v)` with KJ's exponent form (`e06`, `e-05`).
  * The digits are the exact binary value rounded half to even, written once.
- * A safe integer below `10^prec` is already that spelling.
+ * A safe integer below `10^prec` is already that form.
  */
 function formatCPrintfG(v: number, prec: number): string {
   const sign = v < 0 || Object.is(v, -0) ? "-" : "";
@@ -374,7 +374,7 @@ function appendEscapedData(out: Buf, bytes: Uint8Array): void {
   }
 }
 
-/** Text escapes like data below 0x80, and copies every other byte through. */
+/** Text uses the data escapes below 0x80, and copies every other byte through. */
 function appendEscapedText(out: Buf, bytes: Uint8Array): void {
   let i = 0;
   while (i < bytes.length) {
