@@ -5,7 +5,7 @@
 You import it from the package root.
 A connection with no =Vat= is two-party.
 You pass one shared =Vat= when a capability must move to a third connection.
-The protocol notes below match the code at 0.2.5.
+The protocol notes below match the code at 0.2.6.
 The rendered manual is at https://capnp-ts.rgoswami.me.
 
 The programs in this page are the files under =examples/guide/= whose names start with =rpc=.
@@ -16,7 +16,7 @@ A generated client, such as =AdderClient= in =interop/adder.capnp.ts=, fills in 
 
 * Install
 
-=@haozeke/capnp=, =@haozeke/capnpc-ts=, and =@haozeke/capnp-rpc= are not on the npm registry in 0.2.5.
+=@haozeke/capnp=, =@haozeke/capnpc-ts=, and =@haozeke/capnp-rpc= are not on the npm registry in 0.2.6.
 You install them from a checkout of https://github.com/HaoZeke/capnp-ts.
 
 #+begin_src console
@@ -32,7 +32,7 @@ The samples import those builds through the workspace.
 You pack the checkout, then another project installs the tarballs.
 The README section From a GitHub checkout runs =bun install=, =bun run build=, and =bun pm pack=.
 =@haozeke/capnpc-ts= and =@haozeke/capnp-rpc= depend on =@haozeke/capnp=.
-Put =haozeke-capnp-0.2.5.tgz= in =overrides=, because npm asks the registry for that dependency.
+Put =haozeke-capnp-0.2.6.tgz= in =overrides=, because npm asks the registry for that dependency.
 The packages are ESM.
 Set ="type": "module"= in that project's =package.json=.
 Node is 18 or newer.

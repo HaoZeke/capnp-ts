@@ -29,9 +29,9 @@ is tagged.
 **In scope:** decoding of Cap'n Proto messages (stream framing, pointer
 graphs, packed and canonical codecs), `capnpc-ts`, and `@haozeke/capnp-rpc`.
 
-**Out of scope:** an issue that appears only on an unreleased experimental
-branch, misconfiguration of a peer application, and a schema plugin other
-than `capnpc-ts`.
+**Out of scope (unless trivially fixed):** issues only in unreleased
+experimental branches; misconfiguration of peer applications; third-party
+schema plugins unrelated to `capnpc-ts`.
 
 ## Security boundary
 
@@ -39,26 +39,24 @@ This library parses Cap'n Proto messages. Treat every network or IPC buffer
 as hostile. A crafted message can attempt large allocations, deep pointer
 graphs, or RPC method invocations exposed by the application.
 
-Defensive defaults match Cap'n C++ readers:
+Defensive defaults match Cap'n C++ readers, not a trust-the-peer model:
 
 - Traversal limit: 8 Mi words (`DEFAULT_TRAVERSAL_WORDS`)
 - Nesting depth limit: 64 (`DEFAULT_DEPTH_LIMIT`). The root is depth 0.
   A far hop stays at the current level. The struct reached after the far pointer costs one level.
   A struct child and a list child use the next level.
-- JSON nesting limit: 64 (`JsonCodecOptions.maxNestingDepth`, default `DEFAULT_DEPTH_LIMIT`).
-  Depth 65 throws `CapnpError` code `DEPTH` with message `JSON message nested too deeply`.
-- Text lexer nesting. In 0.2.5 `decodeText` does not apply `DEFAULT_DEPTH_LIMIT`.
-  From 0.2.6 the text lexer rejects depth past 64.
-  64 empty () decode.
-  A value inside 64 parentheses is a parse error, `64-64: Parse error.`
-  64 [] into AddressBook fail with `expected expression.isTuple(); Input does not contain a struct.`
+- Text messages count parentheses and brackets together and stop at 64, as in
+  Cap'n Proto 1.6.1. Sixty-four empty parentheses still decode. A value inside
+  64 parentheses is `64-64: Parse error.` Sixty-four brackets into AddressBook
+  fail with `expected expression.isTuple(); Input does not contain a struct.`
+  One more parenthesis or bracket is `64-64: Parse error.`
 - Segment count cap (`MAX_SEGMENTS`)
 - Bounds, kind, depth, framing, and pack failures surface as `CapnpError`
 
-Keep the default limits unless a measured workload needs a higher cap.
-`Message.viewFlat` requires the caller buffer to outlive the message view.
-When the bytes come from the network or from another process, leave those
-limits at the defaults.
+Do not raise limits without a concrete need. Zero-copy views
+(`Message.viewFlat`) require the caller buffer to outlive the message view.
+Do not feed untrusted Cap'n streams into production without keeping those
+limits in place.
 
 Generated code from `capnpc-ts` relies on the same runtime checks; untrusted
 input is still untrusted after codegen.

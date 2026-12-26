@@ -98,6 +98,8 @@ Bounds, framing, and pack failures throw =CapnpError=.
 Treat a network or IPC buffer as hostile.
 The [[file:usage.org][Usage]] page states the text and JSON nesting caps.
 From 0.2.6 the text lexer rejects depth past 64.
+Parentheses and brackets share 1 counter.
+1 more parenthesis or bracket is =64-64: Parse error.=
 
 * Non-goals (v1)
 

@@ -50,16 +50,16 @@ Three ESM packages:
 | =@haozeke/capnp-rpc= | Cap'n Proto RPC vat (levels 1-3, streaming, membranes)             |
 
 They are not on the npm registry.
-This tree is 0.2.5.
+This tree is 0.2.6.
 You install it from a GitHub checkout: =bun install=, =bun run build=, then =bun pm pack=.
 [[https://github.com/HaoZeke/capnp-ts#from-a-github-checkout][From a GitHub checkout]] has those commands.
-Another project installs =haozeke-capnp-0.2.5.tgz= and puts that same tarball in =overrides= for =@haozeke/capnpc-ts= and =@haozeke/capnp-rpc=.
+Another project installs =haozeke-capnp-0.2.6.tgz= and puts that same tarball in =overrides= for =@haozeke/capnpc-ts= and =@haozeke/capnp-rpc=.
 =npm install @haozeke/capnp= returns 404.
 The first npm publish is 0.2.6.
 The v0.1.0 release and the releases from v0.2.0 through v0.2.5 publish the 3 tarballs.
 The v0.1.1 release publishes none.
-The v0.2.5 release publishes the tarball addresses in the README section
-[[https://github.com/HaoZeke/capnp-ts#in-a-project][In a project]].
+The README section [[https://github.com/HaoZeke/capnp-ts#in-a-project][In a project]] names the v0.2.6 release tarball addresses.
+The v0.2.6 release does not publish those files yet.
 
 From a repository checkout:
 

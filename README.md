@@ -80,9 +80,11 @@ Security: [SECURITY.md](SECURITY.md).
   64 nested parentheses still reach the type check.
   64 nested brackets do the same.
   From 0.2.6 the text lexer rejects depth past 64.
+  Parentheses and brackets share 1 counter and stop at 64, as in Cap'n Proto 1.6.1.
   64 empty () decode.
   A value inside 64 parentheses is a parse error, `64-64: Parse error.`
   64 [] into AddressBook fail with `expected expression.isTuple(); Input does not contain a struct.`
+  1 more parenthesis or bracket is `64-64: Parse error.`
 - Cap'n Proto compat JSON codec (`JsonCodec`, `encodeJson`, `decodeJson`,
   `splitJsonMessages`) matching `capnp/compat/json.h` defaults and `$Json`
   annotations (`name`, `flatten`, `discriminator`, `hex`, `base64`).
@@ -161,12 +163,12 @@ canonical form are the same.
 
 Runtime is pure TypeScript ESM (Node ≥ 18 or Bun).
 The packages are not on the npm registry.
-This tree is 0.2.5.
+This tree is 0.2.6.
 
 ### From a GitHub checkout
 
 Clone the repository and build the 3 packages.
-Use these commands for version 0.2.5.
+Use these commands for version 0.2.6.
 
 ```console
 $ git clone https://github.com/HaoZeke/capnp-ts.git
@@ -178,7 +180,7 @@ $ bun run build
 `bun run build` builds `@haozeke/capnp`, then `@haozeke/capnpc-ts`, then `@haozeke/capnp-rpc`.
 
 Pack the 3 packages from the checkout.
-`bun pm pack` writes `haozeke-capnp-0.2.5.tgz`, `haozeke-capnpc-ts-0.2.5.tgz`, and `haozeke-capnp-rpc-0.2.5.tgz`.
+`bun pm pack` writes `haozeke-capnp-0.2.6.tgz`, `haozeke-capnpc-ts-0.2.6.tgz`, and `haozeke-capnp-rpc-0.2.6.tgz`.
 
 ```console
 $ mkdir -p "$HOME/capnp-ts-packs"
@@ -193,7 +195,7 @@ Install the runtime tarball in another directory.
 ```console
 $ mkdir -p "$HOME/capnp-ts-app"
 $ cd "$HOME/capnp-ts-app"
-$ npm install "$HOME/capnp-ts-packs/haozeke-capnp-0.2.5.tgz"
+$ npm install "$HOME/capnp-ts-packs/haozeke-capnp-0.2.6.tgz"
 ```
 
 `@haozeke/capnpc-ts` and `@haozeke/capnp-rpc` depend on `@haozeke/capnp`.
@@ -204,14 +206,14 @@ Save this `package.json` in a second directory, and copy the 3 tarballs into `pa
 ```json
 {
   "dependencies": {
-    "@haozeke/capnp": "file:packs/haozeke-capnp-0.2.5.tgz",
-    "@haozeke/capnp-rpc": "file:packs/haozeke-capnp-rpc-0.2.5.tgz"
+    "@haozeke/capnp": "file:packs/haozeke-capnp-0.2.6.tgz",
+    "@haozeke/capnp-rpc": "file:packs/haozeke-capnp-rpc-0.2.6.tgz"
   },
   "devDependencies": {
-    "@haozeke/capnpc-ts": "file:packs/haozeke-capnpc-ts-0.2.5.tgz"
+    "@haozeke/capnpc-ts": "file:packs/haozeke-capnpc-ts-0.2.6.tgz"
   },
   "overrides": {
-    "@haozeke/capnp": "file:packs/haozeke-capnp-0.2.5.tgz"
+    "@haozeke/capnp": "file:packs/haozeke-capnp-0.2.6.tgz"
   }
 }
 ```
@@ -231,10 +233,11 @@ The first npm publish is 0.2.6.
 
 ### In a project
 
-The v0.2.5 GitHub release publishes these tarballs, with their SHA-256 sums.
+These commands name the v0.2.6 release tarballs.
 npm installs a tarball from its address.
 The v0.1.0 release and the releases from v0.2.0 through v0.2.5 publish the 3 tarballs.
 The v0.1.1 release publishes none.
+The v0.2.6 release does not publish those files yet.
 The packages are not on the npm registry.
 
 ```console
