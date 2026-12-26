@@ -10,18 +10,22 @@ Pre-1.0 minor releases may include breaking API changes.
 
 ## [0.2.6] - 2026-12-26
 
-### Fixed
+### Security
 
 - A text message follows the Cap'n Proto 1.6.1 nesting limit. Sixty-four
-  parentheses or brackets still decode. One more is `64-64: Parse error.`,
-  including a message of 100000 parentheses. Parentheses and brackets share
-  one counter.
+  parentheses still decode. Sixty-four brackets lex, then fail with
+  `Input does not contain a struct.`, the same text as Cap'n Proto 1.6.1.
+  One more parenthesis or bracket is `64-64: Parse error.`, including a
+  message of 100000 parentheses. Parentheses and brackets share one counter.
 - The schema loader measures a field offset and a union discriminant without
   truncating the product to 32 bits. A `UInt32` at offset `0x08000000` in a
   one-word struct is rejected, as in Cap'n Proto 1.6.1.
 - A group field is accepted only when its type is a group scoped to that
-  struct. The size of a nested group is applied to the struct that allocates
-  it, so the outer struct grows as it does in Cap'n Proto 1.6.1.
+  struct. A placeholder a dependency has already read is fully loaded, so it
+  is not exempt. A lazy placeholder records that scope on its encoded node,
+  and the struct that claims it grows to the placeholder's size. The size of
+  a nested group is applied to the struct that allocates it, so the outer
+  struct grows as it does in Cap'n Proto 1.6.1.
 
 
 ## [0.2.5] - 2026-12-25
