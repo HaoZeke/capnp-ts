@@ -986,8 +986,11 @@ A far hop stays at the current level.
 The struct reached after the far pointer costs one level.
 Text and Data stay at the caller's level.
 A deeper pointer throws =CapnpError= with code =DEPTH=.
-A throw inside =dispatch= is that call's exception, and the connection stays up.
-The echo of a =Join= that walks 61 structs aborts the connection.
+Reading that pointer inside =dispatch= is that call's exception, and the connection stays up.
+A throw while releasing a result capability aborts the connection.
+A =Join= of 61 structs that end in 1 data word is echoed, and the connection stays up.
+A pointer to a 1-word struct is echoed at 60 levels and aborts the connection at 61.
+62 structs that end in 1 data word abort the connection.
 
 The text and JSON nesting caps are on the [[file:usage.org][Usage]] page.
 From 0.2.6 the text lexer rejects depth past 64.
