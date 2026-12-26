@@ -112,4 +112,4 @@ This tree is a wire-first peer of =capnp-fortran=, =capnp-janet=, and =c-capnpro
 CLI goldens under =packages/runtime/test/golden/= are the primary oracle.
 The RPC package adds level 3 frames.
 The =capnp= CLI encodes them from =schema/rpc-threeparty.capnp=.
-All four ports carry that schema verbatim.
+All 4 ports carry that schema verbatim.
