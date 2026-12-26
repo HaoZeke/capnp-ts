@@ -1,114 +1,72 @@
 #+title: Getting started
 #+options: toc:2 num:nil
 
-The first example compiles a schema and reads a note back with generated
-accessors. The second writes a struct by field offset. You can run both
-from the repository root with Bun and Pixi.
+You compile one schema, write one =Note=, and read the same three fields back.
+You run the shell blocks from the repository root.
+The =npm install= block in the 0.2.6 section is the install command from that release.
+The page [[file:usage.org][Usage]] continues with lists, text, JSON, and RPC.
 
-#+begin_src sh
-bun install --frozen-lockfile
-bun run build
-pixi run bun examples/guide/roundtrip.ts
-bun examples/guide/struct.ts
-#+end_src
+* Install from a checkout
 
-The two examples print these lines.
-
-#+begin_example
-7 Hello A short note.
-123 Alice alice@example.com
-#+end_example
-
-If the compiler cannot start, check ~pixi run capnp --version~. The first
-example needs the Cap'n Proto compiler. If the plugin cannot load its
-module, build the packages again from the root. The second example uses
-the runtime alone and helps separate a compiler problem from a problem
-reading the message.
-
-* Install
-
-This repository holds three packages.
+This repository holds three ESM packages.
+Each one sets =engines.node= to 18 or newer.
+The plugin =packages/codegen/bin/capnpc-ts.mjs= starts with =#!/usr/bin/env node=, so =node= is on =PATH=.
+CI builds the packages with Bun 1.4.5.
 
 | Package | Role |
 | @haozeke/capnp | Wire runtime, reflection, text and JSON codecs, capnp-ts CLI |
 | @haozeke/capnpc-ts | capnp compile plugin |
 | @haozeke/capnp-rpc | RPC vat |
 
-Each package declares =engines.node= of =18= or newer.
-The packages are ESM.
-CI builds them with Bun 1.4.5. It then smoke-tests the packed tarballs on Node 18.12.1 and on Node 18.18.2. It also smoke-tests the Node 18 release line. It also smoke-tests Node 20 and Node 22. Each of those runs uses both Node and Bun.
-Node 22.18 and newer also runs the sources and the modules that =capnpc-ts= writes as they are, without a build step. CI checks that on Node 22.18.0 and on Node 24.
+Clone https://github.com/HaoZeke/capnp-ts and work in that directory.
+From the checkout:
 
-** Checkout
-
-From a checkout, the root =package.json= scripts build and test the workspace:
-
-#+begin_src console
-$ bun install
-$ bun run build
-$ bun run typecheck
-$ bun run test
+#+begin_src sh
+bun install --frozen-lockfile
+bun run build
 #+end_src
 
 =bun run build= runs the =build= script of =@haozeke/capnp=, then =@haozeke/capnpc-ts=, then =@haozeke/capnp-rpc=.
-Each of those scripts is =tsup= and writes =dist/=.
-=bun run test= builds first. It then runs =bun test --timeout 10000= on =packages/runtime= and =packages/codegen=. It also runs that command on =packages/rpc=.
-The CI test job runs =bun test --timeout 10000= with no path filter after the same build, so example tests run there too.
+Each script is =tsup= and writes =dist/=.
+Inside this workspace, =import { Message, MessageBuilder } from "@haozeke/capnp"= resolves through the workspace link.
+Bun does the same for =@haozeke/capnp-rpc=.
 
-A checkout can also build one package:
+The packages at this version, 0.2.5, are not on the npm registry.
+Another project packs the checkout and installs the tarballs.
+[[https://github.com/HaoZeke/capnp-ts#from-a-github-checkout][From a GitHub checkout]] runs =bun pm pack= and puts =haozeke-capnp-0.2.5.tgz= in =overrides= for =@haozeke/capnpc-ts= and =@haozeke/capnp-rpc=.
+[[https://github.com/HaoZeke/capnp-ts#in-a-project][In a project]] lists the 0.2.5 release tarball URLs.
 
-#+begin_src console
-$ bun run --filter @haozeke/capnp build
-$ bun run --filter @haozeke/capnpc-ts build
-$ bun run --filter @haozeke/capnp-rpc build
-#+end_src
+* Install from npm, from release 0.2.6
 
-** Pixi
-
-=pixi.toml= pins Cap'n Proto 1.4 and Node. It defines =build= and =test=.
-=pixi run test= depends on =build=.
-
-#+begin_src console
-$ pixi install
-$ pixi run build
-$ pixi run test
-#+end_src
-
-The docs environment is separate. =pixi run -e docs docs= exports =docs/orgmode/*.org= to RST and builds the HTML site.
-
-** Cap'n Proto compiler
-
-Schema compilation and golden checks need the Cap'n Proto 1.4.0 =capnp= binary.
-Pixi installs the =1.4.*= package.
-CI builds that release with =scripts/install-capnproto.sh= and puts its =bin= directory on =PATH=.
-The same script is the route on a machine that does not use Pixi.
-
-** Packed tarballs and a checkout
-
-The packages are not on the npm registry.
-This tree is 0.2.5.
-You install it from a GitHub checkout.
-[[https://github.com/HaoZeke/capnp-ts#from-a-github-checkout][From a GitHub checkout]] has the commands.
-=bun install= and =bun run build= come first.
-=bun pm pack= then writes =haozeke-capnp-0.2.5.tgz=, =haozeke-capnpc-ts-0.2.5.tgz=, and =haozeke-capnp-rpc-0.2.5.tgz=.
-=@haozeke/capnpc-ts= and =@haozeke/capnp-rpc= depend on =@haozeke/capnp=.
-Put that runtime tarball in =overrides=, because npm asks the registry for the dependency.
-From 0.2.6 this command is available:
+The first npm publish is 0.2.6.
+From that release you install the runtime with this command.
+The command is available from 0.2.6:
 
 #+begin_src console
 $ npm install @haozeke/capnp
 #+end_src
 
-The v0.2.5 release publishes tarball addresses.
-[[https://github.com/HaoZeke/capnp-ts#in-a-project][In a project]] names them, and the release workflow runs those commands in empty projects after the release exists.
-CI also packs each package with =npm pack= after =bun run build= and installs the tarballs into a fresh project.
-That job uses the packages it just built.
-Inside this workspace, import =@haozeke/capnp= and =@haozeke/capnp-rpc=.
-Bun resolves them through the workspace.
+* Cap'n Proto 1.4.0
 
-* A minimal schema
+Schema compilation needs the =capnp= binary from Cap'n Proto 1.4.0.
+=scripts/install-capnproto.sh= builds that release.
+A prefix that already contains =bin/capnp= is left in place.
+The default prefix is =~/.local/capnproto-1.4.0=.
+=pixi.toml= pins the same 1.4 line when you use Pixi.
 
-=examples/guide/note.capnp= is a struct with one integer and two text fields.
+#+begin_src sh
+bash scripts/install-capnproto.sh
+export PATH="$HOME/.local/capnproto-1.4.0/bin:$PATH"
+capnp --version
+#+end_src
+
+=capnp --version= prints =Cap'n Proto version 1.4.0=.
+
+* The schema
+
+=examples/guide/note.capnp= is one struct.
+=id= is a =UInt32= in the data section.
+=title= and =body= are =Text= pointers.
 
 #+begin_src capnp
 @0xa1b2c3d4e5f60718;
@@ -120,17 +78,113 @@ struct Note {
 }
 #+end_src
 
-* Generate code and round-trip
+* Compile the schema
 
-=examples/guide/roundtrip.ts= compiles that schema with =capnpc-ts= and reads the message back.
-Run it from the repository root after =bun run build=, with =capnp= 1.4.0 on =PATH=.
-The plugin binary is =packages/codegen/bin/capnpc-ts.mjs=.
-It writes =note.ts= in its working directory.
-The script then fills a =MessageBuilder= with the generated setters and reads the flat bytes with the generated getters.
+=capnp compile= runs the plugin and writes =note.ts= in the working directory.
+=--src-prefix= is the directory that contains the schema.
+=-o= is the plugin path, with no space after =-o=.
+The plugin reads a framed =CodeGeneratorRequest=.
+On this schema the first stderr line is:
 
-#+begin_src console
-$ bun examples/guide/roundtrip.ts
+#+begin_example
+capnpc-ts: CGR ok - nodes=2, requestedFiles=1 (note.capnp)
+#+end_example
+
+The next line is =capnpc-ts: wrote= and the absolute path of =note.ts=.
+If =dist/index.js= is missing, the plugin exits with =capnpc-ts: dist/index.js is missing; run `bun run build` first.=
+
+#+begin_src sh
+root=$PWD
+out=$(mktemp -d)
+(
+  cd "$out"
+  capnp compile \
+    --src-prefix="$root/examples/guide" \
+    -o"$root/packages/codegen/bin/capnpc-ts.mjs" \
+    "$root/examples/guide/note.capnp"
+  test -f note.ts
+)
 #+end_src
+
+The generated module exports =NOTE_DWORDS= and =NOTE_PWORDS=.
+=NOTE_DWORDS= is 1, because the =UInt32= occupies 1 data word.
+=NOTE_PWORDS= is 2, because the struct has 2 text pointers.
+It also exports =Note_setId=, =Note_setTitle=, =Note_setBody=, =Note_getId=, =Note_getTitle=, and =Note_getBody=.
+=Note_setId= writes data byte 0 with =setU32=.
+=Note_setTitle= writes pointer 0 with =setText=.
+=Note_setBody= writes pointer 1 with =setText=.
+The getters read those same slots.
+This is the module the command writes.
+
+#+begin_src typescript
+/**
+ * Generated by @haozeke/capnpc-ts. Do not hand-edit.
+ *
+ * Source schema: note.capnp
+ * CodeGeneratorRequest: nodes=2, requestedFiles=1
+ * File id: 0xa1b2c3d4e5f60718 (emitted 1 nested nodes)
+ *
+ * Enums are const maps (Bun strip-safe). UInt64/Int64 use getU64/bigint.
+ */
+
+import type { Ptr, StructBuilder } from "@haozeke/capnp";
+
+export const __capnpcTsMeta = {
+  schemaPath: "note.capnp",
+  nodeCount: 2,
+  requestedFileCount: 1,
+  fileId: 0xa1b2c3d4e5f60718n,
+  emittedNodes: 1,
+} as const;
+
+/** Struct note.capnp:Note. */
+export const NOTE_DWORDS = 1;
+export const NOTE_PWORDS = 2;
+export const Note_dataWordCount = 1;
+export const Note_pointerCount = 2;
+export type Note_Ptr = Ptr;
+
+export function Note_getId(ptr: Ptr, dflt = 0): number {
+  return ptr.getU32(0, dflt);
+}
+
+export function Note_setId(ptr: StructBuilder, value: number, dflt = 0): void {
+  ptr.setU32(0, value, dflt);
+}
+
+export function Note_getTitle(ptr: Ptr): string {
+  return ptr.getText(0);
+}
+
+export function Note_setTitle(ptr: StructBuilder, value: string): void {
+  ptr.setText(0, value);
+}
+
+export function Note_getBody(ptr: Ptr): string {
+  return ptr.getText(1);
+}
+
+export function Note_setBody(ptr: StructBuilder, value: string): void {
+  ptr.setText(1, value);
+}
+#+end_src
+
+* Write the message and read it back
+
+=examples/guide/roundtrip.ts= compiles that schema, fills a =MessageBuilder=, and reads the flat bytes back.
+=packages/runtime/test/guide.test.ts= runs this script when =capnp= is on =PATH=.
+
+#+begin_src sh
+bun examples/guide/roundtrip.ts
+#+end_src
+
+The process prints this line.
+
+#+begin_example
+7 Hello A short note.
+#+end_example
+
+If =capnp= is not on =PATH=, the script writes =capnp compile failed= and exits.
 
 #+begin_src typescript
 import { spawnSync } from "node:child_process";
@@ -170,40 +224,17 @@ if (id !== 7 || title !== "Hello" || body !== "A short note.") {
 console.log(`${id} ${title} ${body}`);
 #+end_src
 
-The process prints =7 Hello A short note.=
-=packages/runtime/test/guide.test.ts= runs this script when =capnp= is on =PATH=.
-The CI test job installs Cap'n Proto before =bun test=, so the script runs there.
+The script does five steps.
 
-* Write a struct with field offsets
+1. It runs =capnp compile= in a temporary directory. The plugin writes =note.ts= there.
+2. It imports that module.
+3. =new MessageBuilder()= owns the arena. =initRoot(NOTE_DWORDS, NOTE_PWORDS)= allocates the root struct, which is 1 data word and 2 pointer words.
+4. =Note_setId=, =Note_setTitle=, and =Note_setBody= write =7=, =Hello=, and =A short note.=
+5. =toFlat= returns a stream-framed copy. =Message.fromFlat= reads that frame. =root()= is the struct. =Note_getId=, =Note_getTitle=, and =Note_getBody= return the three values the setters wrote.
 
-The same round trip works with data and pointer offsets when you have no generated module.
-=initRoot= takes the struct's data-word count and pointer-word count.
-=UInt32= occupies the first data word.
-Text fields are pointer slots.
-
-#+begin_src console
-$ bun examples/guide/struct.ts
-#+end_src
-
-#+begin_src typescript
-import { Message, MessageBuilder } from "@haozeke/capnp";
-
-const builder = new MessageBuilder();
-const person = builder.initRoot(1, 2);
-person.setU32(0, 123);
-person.setText(0, "Alice");
-person.setText(1, "alice@example.com");
-
-const root = Message.fromFlat(builder.toFlat()).root();
-const id = root.getU32(0);
-const name = root.getText(0);
-const email = root.getText(1);
-if (id !== 123 || name !== "Alice" || email !== "alice@example.com") {
-  throw new Error("struct round trip failed");
-}
-console.log(`${id} ${name} ${email}`);
-#+end_src
-
-The process prints =123 Alice alice@example.com=.
 =Message.fromFlat= copies the frame.
-The builder buffer can be reused after =toFlat= returns.
+You can reuse the builder buffer after =toFlat= returns.
+
+The same round trip with field offsets, and no generated module, is =examples/guide/struct.ts= on the [[file:usage.org][Usage]] page.
+That page also has the RPC how-to.
+The [[file:reference.org][API reference]] lists the exports.

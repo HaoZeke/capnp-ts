@@ -14,11 +14,46 @@ A =MessageBuilder= owns an arena of segments.
 =Message.fromFlat= parses a frame into a reader.
 =Message.viewFlat= borrows the bytes you pass, so those bytes stay unmodified and alive while you hold the =Message= or any =Ptr= from it.
 
-The getting started page writes one struct.
+The getting started page writes one =Note= with the generated accessors.
+You write a struct with field offsets when you have no generated module.
+=initRoot= takes the data-word count and the pointer-word count.
+A =UInt32= occupies the first data word.
+Text fields are pointer slots.
 Integer and float setters take a byte offset.
 =setBool= takes a bit offset.
 Each setter takes an optional schema default.
 The stored word is =value XOR dflt=.
+
+#+begin_src console
+$ bun examples/guide/struct.ts
+#+end_src
+
+#+begin_src typescript
+import { Message, MessageBuilder } from "@haozeke/capnp";
+
+const builder = new MessageBuilder();
+const person = builder.initRoot(1, 2);
+person.setU32(0, 123);
+person.setText(0, "Alice");
+person.setText(1, "alice@example.com");
+
+const root = Message.fromFlat(builder.toFlat()).root();
+const id = root.getU32(0);
+const name = root.getText(0);
+const email = root.getText(1);
+if (id !== 123 || name !== "Alice" || email !== "alice@example.com") {
+  throw new Error("struct round trip failed");
+}
+console.log(`${id} ${name} ${email}`);
+#+end_src
+
+The process prints =123 Alice alice@example.com=.
+=initRoot(1, 2)= allocates 1 data word and 2 pointer words.
+=setU32(0, 123)= writes the =UInt32= at data byte 0.
+=setText(0, "Alice")= writes pointer 0.
+=setText(1, "alice@example.com")= writes pointer 1.
+=Message.fromFlat= copies the frame.
+The builder buffer can be reused after =toFlat= returns.
 
 * Lists
 
@@ -316,19 +351,29 @@ One more parenthesis or bracket is =64-64: Parse error.=
 The dynamic sample above calls both on the same =KitchenSink= builder.
 =encodeTextBytes= and =encodeJsonBytes= keep Text bytes that are not UTF-8.
 =splitTextMessages= and =splitJsonMessages= split a multi-message stream the way the =capnp= tool does.
-=decodeJson= and =JsonCodec= accept 64 nested objects or arrays.
-=maxNestingDepth= defaults to =DEFAULT_DEPTH_LIMIT=, which is 64.
-65 nested objects throw =CapnpError= with code =DEPTH=.
-The message is =JSON message nested too deeply=.
-You set another cap with =maxNestingDepth= on =JsonCodec= or on =decodeJson=.
-In 0.2.5 =decodeText= does not apply that limit.
+=decodeJson= and =JsonCodec= stop at =maxNestingDepth=.
+The default is =DEFAULT_DEPTH_LIMIT=, which is 64.
+Each object counts as one level.
+Each array counts as one level.
+The root value counts.
+A value of 64 nested objects parses.
+=decodeJson= of that value for =KitchenSink= returns, and unknown field names are ignored.
+A value of 65 nested objects throws =CapnpError= with code =DEPTH= and message =JSON message nested too deeply=.
+65 nested arrays throw that same =DEPTH= error before the codec asks for an object.
+64 nested arrays pass the depth check and then throw =CapnpError= with code =JSON= and message =expected JSON object=, because =decodeJson= expects a struct.
+Pass =maxNestingDepth= to =decodeJson=, or call =setMaxNestingDepth= on a =JsonCodec=, to change the cap.
+In 0.2.5 =decodeText= and =TextCodec= do not apply that cap.
 A parenthesis list nested 64 levels still reaches type checking.
 A bracket list nested 64 levels does the same.
+200 nested parentheses throw =CapnpError= with code =TEXT= and message =expected expression.isTuple(); Input does not contain a struct.=
+They do not throw code =DEPTH=.
+That measurement is 0.2.5, and it matches Cap'n Proto 1.4.0.
 From 0.2.6 the text lexer stops at 64 nested lists.
 64 empty () decode.
 A value inside 64 parentheses is a parse error, =64-64: Parse error.=
 64 [] into AddressBook fail with =expected expression.isTuple(); Input does not contain a struct.=
 That limit is available from 0.2.6.
+The =Message= that =decodeText= returns is still a wire message.
 Pointer reads of the decoded message still stop at 64.
 
 * RPC
