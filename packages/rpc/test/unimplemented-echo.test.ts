@@ -337,11 +337,16 @@ let port = 0;
 beforeAll(async () => {
   const bin = compileVat();
   const which = spawnSync("which", ["capnp"], { encoding: "utf8" });
-  const lib = join(dirname(dirname(which.stdout.trim())), "lib");
-  const ld = [lib, process.env.LD_LIBRARY_PATH].filter((part) => part && part.length > 0).join(":");
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  if (which.status === 0 && which.stdout.trim().length > 0) {
+    const lib = join(dirname(dirname(which.stdout.trim())), "lib");
+    env.LD_LIBRARY_PATH = [lib, process.env.LD_LIBRARY_PATH]
+      .filter((part) => part && part.length > 0)
+      .join(":");
+  }
   vatProc = spawn(bin, [], {
     stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, LD_LIBRARY_PATH: ld },
+    env,
   });
   port = await new Promise<number>((resolve, reject) => {
     let out = "";
