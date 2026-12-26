@@ -555,6 +555,8 @@ const EXTERNAL_CONSTANT = new TextFatalError(
 
 const KJ_WHITESPACE = " \f\n\r\t\v";
 const OPERATOR_CHARS = "!$%&*+-./:<=>?@^|~";
+/** Parentheses and brackets share one counter, as the compiler lexer does. */
+const MAX_LEXER_NESTING = 64;
 
 function isDigit(c: number): boolean {
   return c >= 0x30 && c <= 0x39;
@@ -591,6 +593,8 @@ class TextLexFailure extends Error {}
  */
 class TextLexer {
   private pos = 0;
+  /** Open parenthesis and bracket lists around the token being read. */
+  private nesting = 0;
   private readonly src: string;
   private readonly report: (error: TextInputError) => void;
 
@@ -641,8 +645,13 @@ class TextLexer {
     }
   }
 
-  /** `null` where a token sequence may end; any other failure fails the lex. */
+  /**
+   * `null` where a token sequence may end; any other failure fails the lex.
+   * At the nesting limit a further token is not read, so the caller's closing
+   * delimiter can still match and an extra opener is left in place.
+   */
   private token(): TextToken | null {
+    if (this.nesting >= MAX_LEXER_NESTING) return null;
     const start = this.pos;
     const c = this.code(start);
     if (Number.isNaN(c) || c === 0x2c || c === 0x29 || c === 0x5d) return null;
@@ -667,11 +676,16 @@ class TextLexer {
       return { kind: "op", start, end: this.pos, text: this.src.slice(start, this.pos) };
     }
     if (c === 0x28 || c === 0x5b) {
-      this.pos++;
-      const items = this.commaDelimitedList();
-      if (this.code(this.pos) !== (c === 0x28 ? 0x29 : 0x5d)) throw new TextLexFailure();
-      this.pos++;
-      return { kind: c === 0x28 ? "paren" : "bracket", start, end: this.pos, items };
+      this.nesting++;
+      try {
+        this.pos++;
+        const items = this.commaDelimitedList();
+        if (this.code(this.pos) !== (c === 0x28 ? 0x29 : 0x5d)) throw new TextLexFailure();
+        this.pos++;
+        return { kind: c === 0x28 ? "paren" : "bracket", start, end: this.pos, items };
+      } finally {
+        this.nesting--;
+      }
     }
     throw new TextLexFailure();
   }

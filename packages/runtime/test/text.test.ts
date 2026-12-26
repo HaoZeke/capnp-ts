@@ -884,4 +884,22 @@ describe("text input values follow capnp encode", () => {
       { description: "3-7: Struct has no field named 'nope'.", location: "(capnp text input):2" },
     ]);
   });
+
+  test("a text list nested past 64 levels is a parse error", () => {
+    const loader = SchemaLoader.fromCgr(readGolden("addressbook.cgr.bin"));
+    const book = loader.resolveStruct("AddressBook");
+    const nest = (open: string, close: string, n: number) => open.repeat(n) + close.repeat(n);
+    const empty = canonicalize(decodeText("()", book));
+    expect(canonicalize(decodeText(nest("(", ")", 30), book))).toEqual(empty);
+    expect(canonicalize(decodeText(nest("(", ")", 64), book))).toEqual(empty);
+    for (const n of [65, 100000]) {
+      expect(() => decodeText(nest("(", ")", n), book)).toThrow("64-64: Parse error.");
+    }
+    expect(() => decodeText(nest("[", "]", 64), book)).toThrow(/does not contain a struct/);
+    for (const n of [65, 100000]) {
+      expect(() => decodeText(nest("[", "]", n), book)).toThrow("64-64: Parse error.");
+    }
+    const mixed = `${"(".repeat(32)}${"[".repeat(33)}${"]".repeat(33)}${")".repeat(32)}`;
+    expect(() => decodeText(mixed, book)).toThrow("64-64: Parse error.");
+  });
 });
