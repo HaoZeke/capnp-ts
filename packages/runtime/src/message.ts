@@ -1575,7 +1575,9 @@ export class Ptr {
    * Copy primitive elements into `dest` at `destIndex`. The element rules
    * match the per-element getter of the same width, including a SCHEMA
    * mismatch. A short destination copies what fits. Returns the count copied.
-   * On a little-endian host a packed list is one byte copy.
+   * When the elements fit in the segment, each one is copied as bytes, so a
+   * Float64 NaN payload stays as it is on the wire. A little-endian host
+   * copies a packed list in one call.
    */
   listCopyU8(dest: Uint8Array, destIndex = 0): number {
     return this.copyElements(dest, destIndex, 8, 1, (buf, off) => buf[off]!);
@@ -1629,10 +1631,26 @@ export class Ptr {
       this.esize === ElemSize.Composite ? this.stepWords * WORD_BYTES : listDataBits(this.esize) / 8;
     const at = this.word * WORD_BYTES;
     const bytes = n * width;
-    if (step === width && (width === 1 || HOST_LE) && at >= 0 && at + bytes <= buf.length) {
-      new Uint8Array(dest.buffer, dest.byteOffset + destIndex * width, bytes).set(
-        buf.subarray(at, at + bytes),
-      );
+    const lastEnd = at + (n - 1) * step + width;
+    // A JavaScript number has one NaN. Assigning through the typed array
+    // would replace a wire payload with that canonical NaN.
+    if (at >= 0 && step >= width && lastEnd <= buf.length) {
+      const raw = new Uint8Array(dest.buffer, dest.byteOffset + destIndex * width, bytes);
+      if (width === 1 || HOST_LE) {
+        if (step === width) raw.set(buf.subarray(at, at + bytes));
+        else {
+          for (let i = 0; i < n; i++) {
+            const srcAt = at + i * step;
+            raw.set(buf.subarray(srcAt, srcAt + width), i * width);
+          }
+        }
+        return n;
+      }
+      for (let i = 0; i < n; i++) {
+        const srcAt = at + i * step;
+        const dstAt = i * width;
+        for (let b = 0; b < width; b++) raw[dstAt + b] = buf[srcAt + width - 1 - b]!;
+      }
       return n;
     }
     const out = dest as unknown as { [index: number]: number | bigint };

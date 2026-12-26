@@ -92,6 +92,40 @@ describe("primitive list bulk copy", () => {
     expect(bf[3]).toBe(Number.POSITIVE_INFINITY);
   });
 
+  test("a strided Float64 list keeps the wire NaN payload", () => {
+    const patterns = [0x7ff0000000000001n, 0xfff8000000000001n, 0x7ff7ffffffffffffn, 0x3ff0000000000000n];
+    const flat = flatOf((b) => {
+      const root = b.initRoot(0, 1);
+      let el = root.initCompositeList(0, patterns.length, 2, 0);
+      for (let i = 0; i < patterns.length; i++) {
+        el.setU64(0, patterns[i]!);
+        el.setU64(8, 1n);
+        if (i + 1 < patterns.length) el = el.nextElement();
+      }
+    });
+    const list = rootList(flat);
+    const dest = new Float64Array(patterns.length + 1);
+    expect(list.listCopyF64(dest.subarray(1))).toBe(patterns.length);
+    const raw = new BigUint64Array(dest.buffer, dest.byteOffset, dest.length);
+    expect(raw[0]).toBe(0n);
+    for (let i = 0; i < patterns.length; i++) {
+      expect(raw[i + 1]).toBe(patterns[i]!);
+      expect(Number.isNaN(list.listGetF64(i)) || list.listGetF64(i) === 1).toBe(true);
+    }
+
+    const packed = flatOf((b) => {
+      const root = b.initRoot(0, 1);
+      const slot = root.initPrimList(0, ElemSize.EightBytes, patterns.length, 8);
+      const data = b.segBytes(slot.seg);
+      for (let i = 0; i < patterns.length; i++) storeU64(data, slot.word * 8 + i * 8, patterns[i]!);
+    });
+    const prim = rootList(packed);
+    const got = new Float64Array(patterns.length);
+    expect(prim.listCopyF64(got)).toBe(patterns.length);
+    const primRaw = new BigUint64Array(got.buffer, got.byteOffset, got.length);
+    for (let i = 0; i < patterns.length; i++) expect(primRaw[i]).toBe(patterns[i]!);
+  });
+
   test("a wider struct list is strided, and a demotion keeps the low bytes", () => {
     const flat = flatOf((b) => {
       const root = b.initRoot(0, 1);
