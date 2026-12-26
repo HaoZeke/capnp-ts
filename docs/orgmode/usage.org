@@ -3,7 +3,6 @@
 
 These samples live in =examples/guide/= and run under =bun= from the repository root.
 =packages/runtime/test/guide.test.ts= runs each one.
-Field offsets below match the schema comments in the samples.
 The [[file:reference.org][API reference]] lists every public export.
 
 * Builders and readers
@@ -17,7 +16,7 @@ A =MessageBuilder= owns an arena of segments.
 The getting started page writes one =Note= with the generated accessors.
 You write a struct with field offsets when you have no generated module.
 =initRoot= takes the data-word count and the pointer-word count.
-A =UInt32= occupies the first data word.
+A =UInt32= occupies 4 bytes of a data word.
 Text fields are pointer slots.
 Integer and float setters take a byte offset.
 =setBool= takes a bit offset.
