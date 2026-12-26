@@ -366,7 +366,7 @@ In 0.2.5 =decodeText= and =TextCodec= do not apply that cap.
 =decodeText= of parentheses around a value into AddressBook throws =CapnpError= with code =TEXT= and message =expected expression.isTuple(); Input does not contain a struct.=
 These inputs do not throw code =DEPTH=.
 That parenthesis measurement is 0.2.5, and it matches Cap'n Proto 1.4.0.
-64 nested brackets reach the type check on this 0.2.5 tree.
+64 nested brackets reach the type check on that 0.2.5 tree.
 =decodeText= of 64 [] into AddressBook throws that same =TEXT= message.
 Cap'n Proto 1.4.0 =capnp convert text:binary= rejects those 64 brackets.
 The tool says the input is not in text format.
