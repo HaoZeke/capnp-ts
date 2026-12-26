@@ -1639,9 +1639,40 @@ export class Ptr {
       if (width === 1 || HOST_LE) {
         if (step === width) raw.set(buf.subarray(at, at + bytes));
         else {
-          for (let i = 0; i < n; i++) {
-            const srcAt = at + i * step;
-            raw.set(buf.subarray(srcAt, srcAt + width), i * width);
+          const dstOff = dest.byteOffset + destIndex * width;
+          const align = width === 2 ? 2 : 4;
+          const aligned =
+            (width === 2 || width === 4 || width === 8) &&
+            ((buf.byteOffset + at) & (align - 1)) === 0 &&
+            (dstOff & (align - 1)) === 0 &&
+            (step & (align - 1)) === 0;
+          // One set() per element is slower than the number assignment it
+          // replaces. An aligned word store keeps the same bytes.
+          if (aligned && width === 2) {
+            const src16 = new Uint16Array(buf.buffer, buf.byteOffset + at, (lastEnd - at) >> 1);
+            const dst16 = new Uint16Array(dest.buffer, dstOff, n);
+            const sStep = step >> 1;
+            for (let i = 0; i < n; i++) dst16[i] = src16[i * sStep]!;
+          } else if (aligned) {
+            const src32 = new Uint32Array(buf.buffer, buf.byteOffset + at, (lastEnd - at) >> 2);
+            const dst32 = new Uint32Array(dest.buffer, dstOff, bytes >> 2);
+            const sStep = step >> 2;
+            if (width === 8) {
+              for (let i = 0; i < n; i++) {
+                const s = i * sStep;
+                const d = i << 1;
+                dst32[d] = src32[s]!;
+                dst32[d + 1] = src32[s + 1]!;
+              }
+            } else {
+              for (let i = 0; i < n; i++) dst32[i] = src32[i * sStep]!;
+            }
+          } else {
+            for (let i = 0; i < n; i++) {
+              const srcAt = at + i * step;
+              const dstAt = i * width;
+              for (let b = 0; b < width; b++) raw[dstAt + b] = buf[srcAt + b]!;
+            }
           }
         }
         return n;
