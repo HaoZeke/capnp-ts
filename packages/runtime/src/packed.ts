@@ -1,11 +1,11 @@
 /**
  * Cap'n Proto packed encoding (encoding.html).
  * Encoder matches PackedOutputStream: after tag 0xff, following words with
- * fewer than two zero bytes stay in the verbatim run.
+ * fewer than 2 zero bytes stay in the verbatim run.
  *
- * A framed message is packed as separate chunks — the segment table, then
- * each segment — because the packed writer issues one write per chunk and a
- * zero or verbatim run does not cross those boundaries.
+ * A framed message is packed as separate chunks. The segment table is one
+ * chunk, and each segment is another, because the packed writer issues one
+ * write per chunk and a zero or verbatim run does not cross those boundaries.
  */
 
 import { loadI32, loadU32 } from "./endian.ts";
@@ -21,11 +21,12 @@ import { deepCopyPtrToSlot } from "./copy.ts";
 
 /**
  * Max words `unpack` may expand into (default matches reader traversal budget).
- * Blocks packed amplification bombs (e.g. repeated 0x00 0xff zero runs).
+ * Stops a packed message that expands past the traversal budget, such as
+ * repeated 0x00 0xff zero runs.
  */
 export const MAX_UNPACKED_WORDS = DEFAULT_TRAVERSAL_WORDS;
 
-/** Most bytes that a word packs into: the tag, its eight bytes and a run count. */
+/** Most bytes that a word packs into: the tag, its 8 bytes and a run count. */
 const MAX_PACKED_WORD_BYTES = 10;
 
 /** Most words of a zero or verbatim run behind the word that opens it. */
@@ -110,11 +111,166 @@ function framedPieceEnds(input: Uint8Array): number[] | null {
   return frames > 0 ? all : null;
 }
 
+/** True when a little-endian u32 holds a zero byte. */
+function hasZeroByte(u: number): boolean {
+  return ((u - 0x01010101) & ~u & 0x80808080) !== 0;
+}
+
 /**
  * Pack the words from `start` to `end` into `out` from `at` on. Returns the end
- * of what it wrote.
+ * of what it wrote. A word is read as 2 halves so a full or empty word is
+ * one tag, not 8 byte checks.
  */
-function packRange(
+function packRangeHalves(
+  source: Uint8Array,
+  start: number,
+  end: number,
+  out: Uint8Array,
+  at: number,
+): number {
+  let from = start;
+  let to = at;
+  while (from < end) {
+    const a0 = source[from]!;
+    const a1 = source[from + 1]!;
+    const a2 = source[from + 2]!;
+    const a3 = source[from + 3]!;
+    const b0 = source[from + 4]!;
+    const b1 = source[from + 5]!;
+    const b2 = source[from + 6]!;
+    const b3 = source[from + 7]!;
+    const w0 = (a0 | (a1 << 8) | (a2 << 16) | (a3 << 24)) >>> 0;
+    const w1 = (b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)) >>> 0;
+    if ((w0 | w1) === 0) {
+      out[to++] = 0;
+      from += WORD_BYTES;
+      const runStart = from;
+      const runEnd = Math.min(end, from + MAX_RUN_WORDS * WORD_BYTES);
+      const countAt = to++;
+      while (
+        from < runEnd &&
+        (source[from]! |
+          source[from + 1]! |
+          source[from + 2]! |
+          source[from + 3]! |
+          source[from + 4]! |
+          source[from + 5]! |
+          source[from + 6]! |
+          source[from + 7]!) ===
+          0
+      ) {
+        from += WORD_BYTES;
+      }
+      out[countAt] = (from - runStart) / WORD_BYTES;
+      continue;
+    }
+    if (!hasZeroByte(w0) && !hasZeroByte(w1)) {
+      out[to++] = 0xff;
+      out[to] = a0;
+      out[to + 1] = a1;
+      out[to + 2] = a2;
+      out[to + 3] = a3;
+      out[to + 4] = b0;
+      out[to + 5] = b1;
+      out[to + 6] = b2;
+      out[to + 7] = b3;
+      to += WORD_BYTES;
+      from += WORD_BYTES;
+      const runStart = from;
+      const runEnd = Math.min(end, from + MAX_RUN_WORDS * WORD_BYTES);
+      const countAt = to++;
+      while (from < runEnd && copyVerbatimWord(source, from, out, to)) {
+        from += WORD_BYTES;
+        to += WORD_BYTES;
+      }
+      out[countAt] = (from - runStart) / WORD_BYTES;
+      continue;
+    }
+    const tagAt = to++;
+    let tag = 0;
+    if (a0 !== 0) {
+      out[to++] = a0;
+      tag |= 1;
+    }
+    if (a1 !== 0) {
+      out[to++] = a1;
+      tag |= 2;
+    }
+    if (a2 !== 0) {
+      out[to++] = a2;
+      tag |= 4;
+    }
+    if (a3 !== 0) {
+      out[to++] = a3;
+      tag |= 8;
+    }
+    if (b0 !== 0) {
+      out[to++] = b0;
+      tag |= 16;
+    }
+    if (b1 !== 0) {
+      out[to++] = b1;
+      tag |= 32;
+    }
+    if (b2 !== 0) {
+      out[to++] = b2;
+      tag |= 64;
+    }
+    if (b3 !== 0) {
+      out[to++] = b3;
+      tag |= 128;
+    }
+    out[tagAt] = tag;
+    from += WORD_BYTES;
+  }
+  return to;
+}
+
+/**
+ * Copy a word that has fewer than 2 zero bytes. False at the second zero,
+ * which is where C++ ends a verbatim run.
+ */
+function copyVerbatimWord(source: Uint8Array, from: number, out: Uint8Array, to: number): boolean {
+  const c0 = source[from]!;
+  const c1 = source[from + 1]!;
+  const c2 = source[from + 2]!;
+  const c3 = source[from + 3]!;
+  const d0 = source[from + 4]!;
+  const d1 = source[from + 5]!;
+  const d2 = source[from + 6]!;
+  const d3 = source[from + 7]!;
+  const u = (c0 | (c1 << 8) | (c2 << 16) | (c3 << 24)) >>> 0;
+  const v = (d0 | (d1 << 8) | (d2 << 16) | (d3 << 24)) >>> 0;
+  let zeros = 0;
+  if (hasZeroByte(u)) {
+    zeros += (c0 === 0 ? 1 : 0) + (c1 === 0 ? 1 : 0) + (c2 === 0 ? 1 : 0) + (c3 === 0 ? 1 : 0);
+  }
+  if (zeros > 1) return false;
+  if (hasZeroByte(v)) {
+    zeros += (d0 === 0 ? 1 : 0) + (d1 === 0 ? 1 : 0) + (d2 === 0 ? 1 : 0) + (d3 === 0 ? 1 : 0);
+  }
+  if (zeros > 1) return false;
+  out[to] = c0;
+  out[to + 1] = c1;
+  out[to + 2] = c2;
+  out[to + 3] = c3;
+  out[to + 4] = d0;
+  out[to + 5] = d1;
+  out[to + 6] = d2;
+  out[to + 7] = d3;
+  return true;
+}
+
+/**
+ * Byte-by-byte packer. Bun uses this one.
+ * A small message left the half-word packer slow on Bun, and a later large
+ * struct list stayed near 2.4 ms on that packer. When pack runs every size
+ * and the 288 byte scalar message is first, 1 host measured this loop at a
+ * median of 0.369 ms on the 229424 byte struct list. 1 later measurement
+ * had a median of 0.401 ms. Those rounds were 0.408, 0.517, 0.386, and
+ * 0.394 ms.
+ */
+function packRangeBytes(
   source: Uint8Array,
   start: number,
   end: number,
@@ -140,7 +296,9 @@ function packRange(
     const runEnd = Math.min(end, from + MAX_RUN_WORDS * WORD_BYTES);
     const countAt = to++;
     if (tag === 0) {
-      while (from < runEnd && isZeroWord(source, from)) from += WORD_BYTES;
+      while (from < runEnd && (loadI32(source, from) | loadI32(source, from + 4)) === 0) {
+        from += WORD_BYTES;
+      }
     } else {
       while (from < runEnd && copyFullWord(source, from, out, to)) {
         from += WORD_BYTES;
@@ -152,14 +310,7 @@ function packRange(
   return to;
 }
 
-function isZeroWord(source: Uint8Array, at: number): boolean {
-  return (loadI32(source, at) | loadI32(source, at + 4)) === 0;
-}
-
-/**
- * Copy the word at `from`. False at its second zero byte, which is where C++
- * ends a verbatim run. What has been copied by then is written over.
- */
+/** False at the second zero byte, which is where C++ ends a verbatim run. */
 function copyFullWord(source: Uint8Array, from: number, out: Uint8Array, to: number): boolean {
   let zeros = 0;
   for (let k = 0; k < WORD_BYTES; k++) {
@@ -169,6 +320,9 @@ function copyFullWord(source: Uint8Array, from: number, out: Uint8Array, to: num
   }
   return true;
 }
+
+const packRange =
+  (globalThis as { Bun?: unknown }).Bun === undefined ? packRangeHalves : packRangeBytes;
 
 export function pack(input: Uint8Array, opts?: PackOptions): Uint8Array {
   if (input.length % WORD_BYTES !== 0) {

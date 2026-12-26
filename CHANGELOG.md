@@ -10,6 +10,59 @@ Pre-1.0 minor releases may include breaking API changes.
 
 ## [0.2.6] - 2026-12-26
 
+### Changed
+
+- Text encoding writes each byte of the output once. The named protocol is
+  large, encode only, with pack, text, and JSON in 1 process, 21 samples,
+  4 paired rounds, and 1 core. The median of 4 ratios is the mean of the 2
+  central ratios. 1 run of that protocol measured Node text at 44.88 times,
+  and those rounds were 53.46, 36.29, 24.74, and 60.00 times. It measured
+  Bun text at 2.10 times, and those rounds were 2.32, 1.88, 4.01, and 1.61
+  times. A later host can fall outside those runs. The text of that
+  large mixed message is unchanged.
+- JSON numbers are written as digits, and the finished text is encoded once.
+  On that same process, 1 run measured Node JSON at 37.79 times, and those
+  rounds were 43.31, 25.73, 39.24, and 36.35 times. It measured Bun JSON at
+  5.80 times, and those rounds were 5.49, 4.32, 6.25, and 6.11 times.
+  JSON alone on 1 host measured 32.24 times on Node, and those rounds were
+  31.03, 31.41, 35.70, and 33.08 times. It measured 5.05 times on Bun, and
+  those rounds were 4.82, 5.34, 5.28, and 4.33 times. Text and JSON without
+  pack on that host measured 31.55 times on Node, and those rounds were
+  32.32, 30.78, 38.28, and 26.19 times. It measured 6.31 times on Bun, and
+  those rounds were 6.27, 8.13, 5.59, and 6.35 times. A later host can fall
+  outside those runs. The bytes match Cap'n Proto 1.4.0.
+- A primitive list can be copied into a typed array in one call. The
+  per-element getters are unchanged.
+- On Node, `pack` reads each word as 2 halves, so a full word and an
+  empty word skip the byte loop. On that same protocol, 1 run measured the
+  7 large Node medians at scalars 1.36 times, structs 1.29 times, prims
+  1.32 times, texts 1.38 times, text 1.26 times, data 1.50 times, and mixed
+  1.58 times. 1 later run measured scalars at 1.421 times, and those rounds
+  were 1.345, 1.439, 1.458, and 1.403 times. It measured structs at 1.515
+  times, and those rounds were 1.476, 1.523, 1.573, and 1.507 times. It
+  measured prims at 1.315 times, and those rounds were 0.900, 1.365, 1.290,
+  and 1.340 times. It measured texts at 1.298 times, and those rounds were
+  1.113, 1.338, 1.321, and 1.275 times. It measured text at 1.335 times,
+  and those rounds were 1.469, 1.087, 1.201, and 1.566 times. It measured
+  data at 1.580 times, and those rounds were 2.041, 1.526, 1.324, and 1.634
+  times. It measured mixed at 1.733 times, and those rounds were 1.595,
+  1.794, 1.705, and 1.760 times. 1 of those rounds, prims at 0.900 times,
+  is below 1. Bun keeps the byte loop. On the first run the 229424 byte
+  struct list on Bun had a median of 0.273 ms, and the 4 rounds were 0.242,
+  0.304, 0.171, and 0.325 ms. On the later run that struct list had a
+  median of 0.168263 ms, and the 4 rounds were 0.1655, 0.1710, 0.1642, and
+  0.1761 ms. 1 other run measured that struct list at 0.185 ms, and the 4
+  rounds were 0.194, 0.183, 0.187, and 0.177 ms. A later host can fall
+  outside those runs. The bytes match Cap'n Proto 1.4.0.
+
+### Fixed
+
+- Pretty text breaks a line when a field or enumerant name contains a newline
+  after a non-ASCII character. That newline used to leave the field inline.
+- A strided Float64 list copy keeps the wire NaN payload. The copy used to
+  assign through a JavaScript number, which replaces that payload with the
+  canonical NaN.
+
 ### Security
 
 - A text message follows the Cap'n Proto 1.6.1 nesting limit. Sixty-four

@@ -1341,6 +1341,27 @@ class AnnotatedStructHandler implements JsonCustomHandler {
   }
 }
 
+/**
+ * True when `text` holds a surrogate that is not part of a pair.
+ * A lone U+DC00..U+DCFF sentinel is one. A trail after a high surrogate is not.
+ */
+function hasUnpairedSurrogate(text: string): boolean {
+  const n = text.length;
+  for (let i = 0; i < n; i++) {
+    const code = text.charCodeAt(i);
+    if (code < 0xd800 || code > 0xdfff) continue;
+    if (code <= 0xdbff && i + 1 < n) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        i++;
+        continue;
+      }
+    }
+    return true;
+  }
+  return false;
+}
+
 // ---------------------------------------------------------------------------
 // Public JsonCodec class
 // ---------------------------------------------------------------------------
@@ -1504,9 +1525,22 @@ export class JsonCodec {
   /**
    * The `encodeBytes` output decoded as UTF-8, so invalid bytes in Text
    * become U+FFFD only after line breaks are chosen on the raw bytes.
+   * 0 unpaired surrogates means the rendered text is already that decoding.
    */
   encode(value: PrintableDynamic, type?: Type): string {
-    return TEXT_DEC.decode(this.encodeBytes(value, type));
+    const saved = this.rawText;
+    this.rawText = true;
+    try {
+      const { reader, resolvedType } = coerceInputAndType(value, type);
+      const text = this.encodeRaw(this._encodeValueAst(reader, resolvedType));
+      // 1 unpaired surrogate, including a lone U+DC00..U+DCFF sentinel, is
+      // written by rawStringToBytes and then decoded. A well-formed pair and
+      // a code unit at or above U+E000 stay in `text`.
+      if (!hasUnpairedSurrogate(text)) return text;
+      return TEXT_DEC.decode(rawStringToBytes(text));
+    } finally {
+      this.rawText = saved;
+    }
   }
 
   /**
@@ -1983,15 +2017,15 @@ export class JsonCodec {
     indent: number,
     hasPrefix: boolean,
   ): { text: string; multiline: boolean } {
+    if (!this.prettyPrint) {
+      return { text: elements.join(","), multiline: false };
+    }
     let maxChildSize = 0;
     for (const e of elements) {
       const sz = rawStringByteLength(e);
       if (sz > maxChildSize) maxChildSize = sz;
     }
 
-    if (!this.prettyPrint) {
-      return { text: elements.join(","), multiline: false };
-    }
     if (elements.length > 1 && (hasMultilineElement || maxChildSize > 50)) {
       const indentSpace = " ".repeat((indent + 1) * 2);
       const delim = `,\n${indentSpace}`;

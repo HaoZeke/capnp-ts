@@ -10,10 +10,6 @@
 const UTF8_ENC = new TextEncoder();
 const UTF8_DEC = new TextDecoder("utf-8", { fatal: false, ignoreBOM: true });
 
-function isByteSentinel(code: number): boolean {
-  return code >= 0xdc00 && code <= 0xdcff;
-}
-
 /** Length of the shortest-form UTF-8 sequence at `i`, or 0 when it is invalid. */
 export function validUtf8SeqLen(bytes: Uint8Array, i: number): number {
   const b0 = bytes[i]!;
@@ -65,20 +61,74 @@ export function rawTextToString(bytes: Uint8Array): string {
   return out;
 }
 
-/** UTF-8 encode `text`, writing each sentinel back as its raw byte. */
+/**
+ * A lone U+DC00..U+DCFF. A trail surrogate of a real pair is not one.
+ * The pair is read at its high surrogate.
+ */
+function isLoneByteSentinel(text: string, i: number, code: number): boolean {
+  if (code < 0xdc00 || code > 0xdcff) return false;
+  if (i === 0) return true;
+  const prev = text.charCodeAt(i - 1);
+  return prev < 0xd800 || prev > 0xdbff;
+}
+
+/**
+ * UTF-8 encode `text`, writing each sentinel back as its raw byte.
+ * A string with no code unit in U+D800..U+DFFF is encoded once. An unpaired
+ * surrogate that is not a sentinel is written as U+FFFD, 3 bytes, as before.
+ */
 export function rawStringToBytes(text: string): Uint8Array {
+  const n = text.length;
+  let exotic = false;
+  for (let i = 0; i < n; i++) {
+    const code = text.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdfff) {
+      exotic = true;
+      break;
+    }
+  }
+  if (!exotic) return UTF8_ENC.encode(text);
+
   const chunks: Uint8Array[] = [];
   let total = 0;
-  for (let i = 0; i < text.length; i++) {
+  let start = 0;
+  for (let i = 0; i < n; i++) {
     const code = text.charCodeAt(i);
-    let chunk: Uint8Array;
-    if (isByteSentinel(code)) {
-      chunk = Uint8Array.of(code - 0xdc00);
-    } else {
-      const cp = text.codePointAt(i)!;
-      chunk = UTF8_ENC.encode(String.fromCodePoint(cp));
-      if (cp > 0xffff) i++;
+    if (code < 0xd800 || code > 0xdfff) continue;
+    if (isLoneByteSentinel(text, i, code)) {
+      if (i > start) {
+        const chunk = UTF8_ENC.encode(text.slice(start, i));
+        chunks.push(chunk);
+        total += chunk.byteLength;
+      }
+      chunks.push(Uint8Array.of(code - 0xdc00));
+      total += 1;
+      start = i + 1;
+      continue;
     }
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = i + 1 < n ? text.charCodeAt(i + 1) : 0;
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        i++;
+        continue;
+      }
+    }
+    // An unpaired surrogate is written by `TextEncoder` as U+FFFD, 3 bytes, as the old encoder did.
+    const cp = text.codePointAt(i)!;
+    const chunk = UTF8_ENC.encode(String.fromCodePoint(cp));
+    if (i > start) {
+      const prev = UTF8_ENC.encode(text.slice(start, i));
+      chunks.push(prev);
+      total += prev.byteLength;
+    }
+    chunks.push(chunk);
+    total += chunk.byteLength;
+    if (cp > 0xffff) i++;
+    start = i + 1;
+  }
+  if (chunks.length === 0) return UTF8_ENC.encode(text);
+  if (start < n) {
+    const chunk = UTF8_ENC.encode(text.slice(start));
     chunks.push(chunk);
     total += chunk.byteLength;
   }
@@ -96,13 +146,27 @@ export function rawStringByteLength(text: string): number {
   let size = 0;
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i);
-    if (isByteSentinel(code)) {
-      size++;
+    if (isLoneByteSentinel(text, i, code)) {
+      size += 1;
       continue;
     }
-    const cp = text.codePointAt(i)!;
-    size += UTF8_ENC.encode(String.fromCodePoint(cp)).byteLength;
-    if (cp > 0xffff) i++;
+    if (code < 0x80) {
+      size += 1;
+    } else if (code < 0x800) {
+      size += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff) {
+      const next = i + 1 < text.length ? text.charCodeAt(i + 1) : 0;
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        size += 4;
+        i++;
+      } else {
+        size += UTF8_ENC.encode(String.fromCodePoint(code)).byteLength;
+      }
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      size += UTF8_ENC.encode(String.fromCodePoint(code)).byteLength;
+    } else {
+      size += 3;
+    }
   }
   return size;
 }
