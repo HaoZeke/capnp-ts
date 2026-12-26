@@ -9,6 +9,7 @@ import {
   NO_DISCRIMINANT,
   SchemaLoader,
   TypeKind,
+  initDynamicRoot,
   type StructBuilder,
 } from "../src/index.ts";
 
@@ -84,6 +85,7 @@ interface SlotSpec {
   kind?: "void" | "u32" | "struct";
   structId?: bigint;
   brandBool?: boolean;
+  groupId?: bigint;
 }
 
 function writeFields(node: StructBuilder, specs: readonly SlotSpec[]): void {
@@ -96,12 +98,17 @@ function writeFields(node: StructBuilder, specs: readonly SlotSpec[]): void {
     field.setText(0, spec.name);
     field.setU16(0, spec.codeOrder);
     if (spec.disc !== undefined) field.setU16(2, spec.disc, NO_DISCRIMINANT);
-    field.setU16(8, 0);
-    field.setU32(4, spec.offset ?? 0);
     if (spec.ordinal !== undefined) {
       field.setU16(10, 1);
       field.setU16(12, spec.ordinal);
     }
+    if (spec.groupId !== undefined) {
+      field.setU16(8, 1);
+      field.setU64(16, spec.groupId);
+      continue;
+    }
+    field.setU16(8, 0);
+    field.setU32(4, spec.offset ?? 0);
     writeType(field, 2, kind, spec.structId ?? 0n, spec.brandBool ?? false);
     writeValue(field, 3, kind);
   }
@@ -155,8 +162,8 @@ function encodedCases(): EncodedCase[] {
   return [
     {
       name: "wrapped-u32-offset",
-      accept: true,
-      message: "",
+      accept: false,
+      message: "field offset out-of-bounds",
       parts: [
         structNode({
           id: 0x1001n,
@@ -298,6 +305,24 @@ function encodedCases(): EncodedCase[] {
       ],
     },
     {
+      name: "wrapped-discriminant-offset",
+      accept: false,
+      message: "union discriminant is out-of-bounds",
+      parts: [
+        structNode({
+          id: 0x1010n,
+          name: "disc.capnp:Disc",
+          dataWords: 1,
+          discCount: 2,
+          discOffset: 0xffffffff,
+          fields: [
+            { name: "a", codeOrder: 0, disc: 0, ordinal: 0 },
+            { name: "b", codeOrder: 1, disc: 1, ordinal: 1 },
+          ],
+        }),
+      ],
+    },
+    {
       name: "brand-non-pointer",
       accept: false,
       message: "generic type parameter must be a pointer type",
@@ -406,10 +431,6 @@ describe("SchemaLoader.loadNode validation", () => {
         expect(schema.which).toBe("struct");
         expect(loader.has(rootId)).toBe(true);
         const st = schema.asStruct();
-        if (item.name === "wrapped-u32-offset") {
-          expect(st.getFields()[0]!.offset).toBe(0x08000000);
-          expect(st.dataWordCount).toBe(1);
-        }
         if (item.name === "zero-discriminant-count") {
           expect(st.discriminantCount).toBe(0);
           expect(st.discriminantOffset).toBe(100);
@@ -431,4 +452,142 @@ describe("SchemaLoader.loadNode validation", () => {
       if (item.name === "type-id-kind") expect(loader.has(ENUM_ID)).toBe(true);
     });
   }
+});
+
+function loadParts(parts: readonly Uint8Array[]): SchemaLoader {
+  const loader = new SchemaLoader();
+  for (const part of parts) loader.loadNode(Message.fromFlat(part).root());
+  return loader;
+}
+
+describe("SchemaLoader group scope", () => {
+  const outer = 0x2100n;
+  const mid = 0x2101n;
+  const inner = 0x2102n;
+  const decoy = 0x2103n;
+
+  function nestedParts(): Uint8Array[] {
+    return [
+      structNode({
+        id: outer,
+        name: "nest.capnp:Outer",
+        dataWords: 1,
+        fields: [{ name: "mid", codeOrder: 0, ordinal: 0, groupId: mid }],
+      }),
+      structNode({
+        id: mid,
+        name: "nest.capnp:Outer.mid",
+        dataWords: 1,
+        scopeId: outer,
+        isGroup: true,
+        fields: [{ name: "inner", codeOrder: 0, ordinal: 0, groupId: inner }],
+      }),
+      structNode({
+        id: inner,
+        name: "nest.capnp:Outer.mid.inner",
+        dataWords: 3,
+        scopeId: mid,
+        isGroup: true,
+        fields: [{ name: "x", codeOrder: 0, ordinal: 0, kind: "u32", offset: 4 }],
+      }),
+    ];
+  }
+
+  test("a nested group grows the allocating struct", () => {
+    const parts = nestedParts();
+    for (const order of [
+      [0, 1, 2],
+      [2, 1, 0],
+      [0, 2, 1],
+    ]) {
+      const loader = loadParts(order.map((i) => parts[i]!));
+      expect(loader.get(outer).asStruct().dataWordCount).toBe(3);
+      expect(loader.get(mid).asStruct().dataWordCount).toBe(3);
+      expect(loader.get(inner).asStruct().dataWordCount).toBe(3);
+      const builder = new MessageBuilder();
+      const root = initDynamicRoot(builder, loader.get(outer).asStruct());
+      const leaf = root.init("mid").asStruct().init("inner").asStruct();
+      leaf.set("x", 7);
+      const read = root.asReader().get("mid").asStruct().get("inner").asStruct().get("x");
+      expect(read.asUInt32()).toBe(7);
+    }
+  });
+
+  test("a group field scoped to another struct is rejected", () => {
+    const loader = new SchemaLoader();
+    loader.loadNode(
+      Message.fromFlat(
+        structNode({ id: decoy, name: "miss.capnp:Decoy", dataWords: 1 }),
+      ).root(),
+    );
+    loader.loadNode(
+      Message.fromFlat(
+        structNode({
+          id: mid,
+          name: "miss.capnp:Group",
+          dataWords: 3,
+          scopeId: decoy,
+          isGroup: true,
+        }),
+      ).root(),
+    );
+    expect(loader.get(decoy).asStruct().dataWordCount).toBe(3);
+    let thrown: unknown;
+    try {
+      loader.loadNode(
+        Message.fromFlat(
+          structNode({
+            id: outer,
+            name: "miss.capnp:Root",
+            dataWords: 1,
+            fields: [{ name: "g", codeOrder: 0, ordinal: 0, groupId: mid }],
+          }),
+        ).root(),
+      );
+    } catch (err) {
+      thrown = err;
+    }
+    expect(thrown).toBeInstanceOf(CapnpError);
+    expect((thrown as CapnpError).message).toContain(
+      "group field's type is not a group scoped to this struct",
+    );
+    expect(loader.has(outer)).toBe(false);
+    expect(loader.get(decoy).asStruct().dataWordCount).toBe(3);
+  });
+
+  test("a group loaded after a different scope is rejected", () => {
+    const loader = new SchemaLoader();
+    loader.loadNode(
+      Message.fromFlat(
+        structNode({
+          id: outer,
+          name: "miss.capnp:Root",
+          dataWords: 1,
+          fields: [{ name: "g", codeOrder: 0, ordinal: 0, groupId: mid }],
+        }),
+      ).root(),
+    );
+    let thrown: unknown;
+    try {
+      loader.loadNode(
+        Message.fromFlat(
+          structNode({
+            id: mid,
+            name: "miss.capnp:Group",
+            dataWords: 3,
+            scopeId: decoy,
+            isGroup: true,
+          }),
+        ).root(),
+      );
+    } catch (err) {
+      thrown = err;
+    }
+    expect(thrown).toBeInstanceOf(CapnpError);
+    expect((thrown as CapnpError).message).toContain(
+      "group node does not belong to the struct that references it",
+    );
+    expect(loader.has(mid)).toBe(false);
+    expect(loader.has(outer)).toBe(true);
+  });
 });

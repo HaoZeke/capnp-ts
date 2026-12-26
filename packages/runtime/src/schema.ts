@@ -543,11 +543,6 @@ function decodeRawNode(n: Ptr): RawNodeRecord {
   };
 }
 
-/** Low 32 bits of a product, matching C++ uint32 multiply in SchemaLoader. */
-function u32mul(a: number, b: number): number {
-  return Math.imul(a, b) >>> 0;
-}
-
 function unionTag(p: Ptr | null): number {
   if (!p || p.kind !== PtrKind.Struct) return 0;
   return p.getU16(0);
@@ -775,6 +770,7 @@ function assertStructNode(
   loaded: LoadedNodes,
   onUnknown: UnknownKind,
   onGroup: GroupSizer,
+  groupReferenceOk: (groupId: bigint, parentId: bigint) => boolean,
 ): void {
   const fields = raw.fields;
   const dataSizeInBits = (raw.dataWordCount * 64) >>> 0;
@@ -791,7 +787,7 @@ function assertStructNode(
       "SCHEMA",
       "struct can't have more union fields than total fields",
     );
-    const discSpan = u32mul((raw.discriminantOffset + 1) >>> 0, 16);
+    const discSpan = (raw.discriminantOffset + 1) * 16;
     assertCapnp(
       discSpan <= dataSizeInBits,
       "SCHEMA",
@@ -852,14 +848,19 @@ function assertStructNode(
     if (fieldWhich === 0) {
       assertSchemaType(field.typePtr, loaded, onUnknown);
       const layout = assertValueMatches(field.typePtr, field.proto.getP(3));
-      const off1 = (field.offset + 1) >>> 0;
+      const offsetEnd = field.offset + 1;
       assertCapnp(
-        u32mul(layout.bits, off1) <= dataSizeInBits &&
-          u32mul(layout.pointer ? 1 : 0, off1) <= pointerCount,
+        layout.bits * offsetEnd <= dataSizeInBits &&
+          (layout.pointer ? offsetEnd : 0) <= pointerCount,
         "SCHEMA",
         "field offset out-of-bounds",
       );
     } else if (fieldWhich === 1) {
+      assertCapnp(
+        groupReferenceOk(field.groupTypeId, raw.id),
+        "SCHEMA",
+        "group field's type is not a group scoped to this struct",
+      );
       assertLoadedKind(loaded, field.groupTypeId, "struct", onUnknown);
     }
   }
@@ -939,14 +940,16 @@ function assertInterfaceNode(
 }
 
 /**
- * C++ 1.4.0 SchemaLoader::Validator checks. A failure throws before the node
- * is stored. Offset products wrap as uint32, matching the C++ uint multiply.
+ * SchemaLoader checks. A failure throws before the node is stored.
+ * Field and discriminant spans use the widened 1.6.1 product.
  */
 function validateLoadedNode(
   raw: RawNodeRecord,
   loaded: LoadedNodes,
   onGroup: GroupSizer,
   onUnknown: UnknownKind,
+  groupScopeOk: boolean,
+  groupReferenceOk: (groupId: bigint, parentId: bigint) => boolean,
 ): void {
   if (raw.parameters.length > 0) {
     assertCapnp(
@@ -956,9 +959,15 @@ function validateLoadedNode(
     );
   }
 
+  assertCapnp(
+    groupScopeOk,
+    "SCHEMA",
+    "group node does not belong to the struct that references it",
+  );
+
   switch (raw.which) {
     case "struct":
-      assertStructNode(raw, loaded, onUnknown, onGroup);
+      assertStructNode(raw, loaded, onUnknown, onGroup, groupReferenceOk);
       break;
     case "enum":
       assertEnumNode(raw);
@@ -2574,11 +2583,17 @@ function initZeroValue(field: StructBuilder, tag: number): void {
   field.initStruct(3, 2, 1).setU16(0, tag);
 }
 
+interface GroupRef {
+  groupId: bigint;
+  parentId: bigint;
+}
+
 interface LoaderSnap {
   records: Map<bigint, RawNodeRecord>;
   placeholders: Set<bigint>;
   initialized: Set<bigint>;
   sizes: Map<bigint, { dataWordCount: number; pointerCount: number }>;
+  groupScopes: Map<bigint, bigint>;
   instanceKeys: Set<string>;
 }
 
@@ -2594,6 +2609,8 @@ export class SchemaLoader {
     bigint,
     { dataWordCount: number; pointerCount: number }
   >();
+  /** Group id to the struct that references it as a group field. */
+  private readonly groupScopes = new Map<bigint, bigint>();
   /** Nodes created by a field upgrade before the real declaration is loaded. */
   private readonly placeholders = new Set<bigint>();
   /**
@@ -2619,8 +2636,8 @@ export class SchemaLoader {
     this.txDepth += 1;
     try {
       const raw = decodeRawNode(nodePtr);
-      this.prepareNode(raw);
-      this.adoptNode(raw, isPlaceholder);
+      const groupRefs = this.prepareNode(raw, isPlaceholder);
+      this.adoptNode(raw, isPlaceholder, groupRefs);
       return raw.id;
     } catch (err) {
       if (snap) this.restoreLoader(snap);
@@ -2642,6 +2659,7 @@ export class SchemaLoader {
       placeholders: new Set(this.placeholders),
       initialized: new Set(this.initialized),
       sizes,
+      groupScopes: new Map(this.groupScopes),
       instanceKeys: new Set(this.instances.keys()),
     };
   }
@@ -2666,6 +2684,10 @@ export class SchemaLoader {
         pointerCount: size.pointerCount,
       });
     }
+    this.groupScopes.clear();
+    for (const [groupId, parentId] of snap.groupScopes) {
+      this.groupScopes.set(groupId, parentId);
+    }
     for (const key of this.instances.keys()) {
       if (!snap.instanceKeys.has(key)) this.instances.delete(key);
     }
@@ -2681,13 +2703,19 @@ export class SchemaLoader {
    * A compatibility check can insert upgrade placeholders and grow structs
    * before it throws, and prepareNode can grow a parent before that throw.
    * The outermost ingest rolls those mutations back: node records,
-   * placeholder marks, size requirements, and instances added for the load.
+   * placeholder marks, size requirements, group scopes, and instances added
+   * for the load.
    */
-  private adoptNode(raw: RawNodeRecord, isPlaceholder: boolean): void {
+  private adoptNode(
+    raw: RawNodeRecord,
+    isPlaceholder: boolean,
+    groupRefs: readonly GroupRef[],
+  ): void {
     const existing = this.rawNodes.get(raw.id);
     if (!existing) {
       this.rawNodes.set(raw.id, raw);
       if (isPlaceholder) this.placeholders.add(raw.id);
+      this.commitGroupRefs(groupRefs);
       return;
     }
     const direction = new SchemaCompat(existing, raw, (ptr) => {
@@ -2697,11 +2725,53 @@ export class SchemaLoader {
     // Prefer the reload while no dependency read has published this placeholder.
     const preferReplacement = wasPlaceholder && !this.initialized.has(existing.id);
     const shouldReplace = preferReplacement ? direction !== "older" : direction === "newer";
-    if (shouldReplace) overwriteRaw(existing, raw);
+    if (shouldReplace) {
+      overwriteRaw(existing, raw);
+      this.commitGroupRefs(groupRefs);
+    }
     if (wasPlaceholder && !isPlaceholder) {
       this.placeholders.delete(existing.id);
       this.initialized.delete(existing.id);
     }
+  }
+
+  private commitGroupRefs(groupRefs: readonly GroupRef[]): void {
+    for (const ref of groupRefs) this.recordGroupReference(ref.groupId, ref.parentId);
+  }
+
+  /**
+   * A group field may name only a group scoped to this struct.
+   * A placeholder is exempt until its real definition loads.
+   */
+  private isGroupReferenceValid(groupId: bigint, parentId: bigint): boolean {
+    if (parentId === 0n || groupId === parentId) return false;
+    const recorded = this.groupScopes.get(groupId);
+    if (recorded !== undefined && recorded !== parentId) return false;
+    const existing = this.rawNodes.get(groupId);
+    if (!existing) return true;
+    if (existing.which !== "struct") return false;
+    if (this.placeholders.has(groupId)) return true;
+    return existing.isGroup && existing.scopeId === parentId;
+  }
+
+  /** A recorded group reference accepts only that group, scoped to that struct. */
+  private isGroupScopeConsistent(raw: RawNodeRecord): boolean {
+    const parentId = this.groupScopes.get(raw.id);
+    if (parentId === undefined) return true;
+    return raw.which === "struct" && raw.isGroup && raw.scopeId === parentId;
+  }
+
+  /** Mark a synthesized node so it matches the group reference already recorded. */
+  private applyGroupScope(raw: RawNodeRecord): void {
+    const parentId = this.groupScopes.get(raw.id);
+    if (parentId === undefined || raw.which !== "struct") return;
+    Object.assign(raw, { scopeId: parentId, isGroup: true });
+  }
+
+  private recordGroupReference(groupId: bigint, parentId: bigint): void {
+    if (!this.groupScopes.has(groupId)) this.groupScopes.set(groupId, parentId);
+    const existing = this.rawNodes.get(groupId);
+    if (existing && this.placeholders.has(groupId)) this.applyGroupScope(existing);
   }
 
   /** Hidden until a dependency read or a real node clears the placeholder. */
@@ -2712,6 +2782,7 @@ export class SchemaLoader {
   /**
    * C++ SchemaLoader::Impl::requireStructSize. A group may be wider than the
    * struct declared as its scope; that struct grows so the group can be used.
+   * Growing a group grows its scope too, so a nested group reaches the root.
    */
   private requireStructSize(
     id: bigint,
@@ -2728,7 +2799,16 @@ export class SchemaLoader {
       this.structSizeRequirements.set(id, { dataWordCount: dw, pointerCount: pw });
     }
     const loaded = this.rawNodes.get(id);
-    if (loaded && loaded.which === "struct") growStruct(loaded, dw, pw);
+    if (!loaded || loaded.which !== "struct") return;
+    const beforeData = loaded.dataWordCount;
+    const beforePointers = loaded.pointerCount;
+    growStruct(loaded, dw, pw);
+    if (
+      loaded.isGroup &&
+      (loaded.dataWordCount > beforeData || loaded.pointerCount > beforePointers)
+    ) {
+      this.requireStructSize(loaded.scopeId, loaded.dataWordCount, loaded.pointerCount);
+    }
   }
 
   /** Apply a recorded group size before the struct's own bounds checks. */
@@ -2739,8 +2819,10 @@ export class SchemaLoader {
     growStruct(raw, req.dataWordCount, req.pointerCount);
   }
 
-  private prepareNode(raw: RawNodeRecord): void {
+  private prepareNode(raw: RawNodeRecord, isPlaceholder: boolean): GroupRef[] {
     this.applyPendingStructSize(raw);
+    if (isPlaceholder) this.applyGroupScope(raw);
+    const groupRefs: GroupRef[] = [];
     validateLoadedNode(
       raw,
       this.rawNodes,
@@ -2754,7 +2836,14 @@ export class SchemaLoader {
           true,
         );
       },
+      this.isGroupScopeConsistent(raw),
+      (groupId, parentId) => {
+        if (!this.isGroupReferenceValid(groupId, parentId)) return false;
+        groupRefs.push({ groupId, parentId });
+        return true;
+      },
     );
+    return groupRefs;
   }
 
   loadCgr(input: Uint8Array | Message): void {

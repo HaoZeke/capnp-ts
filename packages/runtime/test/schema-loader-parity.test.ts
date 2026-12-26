@@ -688,12 +688,10 @@ describe("SchemaLoader upgrade bookkeeping", () => {
     ]);
   });
 
-  test("an upgrade constraint does not hide a loaded node", () => {
+  test("a group field aimed at a struct that is not its group is rejected", () => {
     const loader = new SchemaLoader();
     const groupId = 0x8201n;
     loadFlat(loader, declNode({ id: groupId, name: "Real", fields: [] }));
-    const fetched = loader.get(groupId).asStruct();
-    expect(fetched.getFields()).toHaveLength(0);
     loadFlat(
       loader,
       declNode({
@@ -703,27 +701,17 @@ describe("SchemaLoader upgrade bookkeeping", () => {
         fields: [{ name: "x", type: TypeKind.UInt64, def: 0n }],
       }),
     );
-    loadFlat(loader, groupNode(0x8200n, "Parent", groupId, 1));
-    const parent = loader.get(0x8200n).asStruct();
-    expect(parent.displayName).toBe("Parent");
-    expect(parent.getFields()[0]!.kind).toBe("slot");
-    expect(parent.getFields()[0]!.name).toBe("x");
-    expect(loader.has(groupId)).toBe(true);
-    expect(loader.allNodes().map((n) => n.id)).toContain(groupId);
-    expect(fetched.displayName).toBe("(unknown type used in Parent)");
-    expect(fetched.getFields()).toHaveLength(1);
-    expect(loader.get(groupId).displayName).toBe(fetched.displayName);
-    loadFlat(
-      loader,
-      declNode({
-        id: groupId,
-        name: "Second",
-        dataWords: 1,
-        fields: [{ name: "z", type: TypeKind.UInt64, def: 0n }],
-      }),
+    const thrown = capture(() => {
+      loadFlat(loader, groupNode(0x8200n, "Parent", groupId, 1));
+    });
+    expect(thrown).toBeInstanceOf(CapnpError);
+    expect((thrown as CapnpError).message).toContain(
+      "group field's type is not a group scoped to this struct",
     );
-    expect(loader.get(groupId).displayName).toBe("(unknown type used in Parent)");
-    expect(fetched.getFields()).toHaveLength(1);
+    expect(loader.get(0x8200n).displayName).toBe("Parent");
+    expect(loader.get(0x8200n).asStruct().getFields()[0]!.kind).toBe("slot");
+    expect(loader.get(groupId).displayName).toBe("Real");
+    expect(loader.has(groupId)).toBe(true);
   });
 
   test("a placeholder stays hidden when brand resolution throws", () => {
@@ -799,6 +787,8 @@ describe("SchemaLoader upgrade bookkeeping", () => {
       declNode({
         id: groupId,
         name: "G",
+        scopeId: 0x8230n,
+        isGroup: true,
         dataWords: 1,
         fields: [{ name: "x", type: TypeKind.UInt64, def: 1n }],
       }),
@@ -1467,6 +1457,8 @@ describe("SchemaLoader upgrade bookkeeping", () => {
       declNode({
         id: kept,
         name: "G",
+        scopeId: 0xac10n,
+        isGroup: true,
         dataWords: 1,
         fields: [{ name: "x", type: TypeKind.UInt64, def: 4n }],
       }),
