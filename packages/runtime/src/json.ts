@@ -32,7 +32,12 @@ import {
   TypeKind,
 } from "./schema.ts";
 import { formatKjFloat64, type PrintableDynamic } from "./text.ts";
-import { rawStringByteLength, rawStringToBytes, rawTextToString } from "./utf8.ts";
+import {
+  rawStringByteLength,
+  rawStringHasByteSentinel,
+  rawStringToBytes,
+  rawTextToString,
+} from "./utf8.ts";
 
 export const JSON_NAME_ANNOTATION_ID = 0xfa5b1fd61c2e7c3dn;
 export const JSON_FLATTEN_ANNOTATION_ID = 0x82d3e852af0336bfn;
@@ -1506,7 +1511,18 @@ export class JsonCodec {
    * become U+FFFD only after line breaks are chosen on the raw bytes.
    */
   encode(value: PrintableDynamic, type?: Type): string {
-    return TEXT_DEC.decode(this.encodeBytes(value, type));
+    const saved = this.rawText;
+    this.rawText = true;
+    try {
+      const { reader, resolvedType } = coerceInputAndType(value, type);
+      const text = this.encodeRaw(this._encodeValueAst(reader, resolvedType));
+      // Valid text is already the UTF-8 decoding of its bytes. A sentinel
+      // is an invalid byte and becomes U+FFFD only after that one encode.
+      if (!rawStringHasByteSentinel(text)) return text;
+      return TEXT_DEC.decode(rawStringToBytes(text));
+    } finally {
+      this.rawText = saved;
+    }
   }
 
   /**
@@ -1983,15 +1999,15 @@ export class JsonCodec {
     indent: number,
     hasPrefix: boolean,
   ): { text: string; multiline: boolean } {
+    if (!this.prettyPrint) {
+      return { text: elements.join(","), multiline: false };
+    }
     let maxChildSize = 0;
     for (const e of elements) {
       const sz = rawStringByteLength(e);
       if (sz > maxChildSize) maxChildSize = sz;
     }
 
-    if (!this.prettyPrint) {
-      return { text: elements.join(","), multiline: false };
-    }
     if (elements.length > 1 && (hasMultilineElement || maxChildSize > 50)) {
       const indentSpace = " ".repeat((indent + 1) * 2);
       const delim = `,\n${indentSpace}`;

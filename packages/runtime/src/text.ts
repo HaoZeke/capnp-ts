@@ -30,72 +30,109 @@ import { rawStringByteLength, rawStringToBytes, validUtf8SeqLen } from "./utf8.t
 const UTF8_ENC = new TextEncoder();
 const UTF8_DEC = new TextDecoder("utf-8", { fatal: false, ignoreBOM: true });
 
-/**
- * `Number.prototype.toExponential` rounds exact ties up, but glibc `printf`
- * rounds them to even. Detect a tie with exact integer arithmetic and round
- * it down when the kept digit is even.
- */
-function toExponentialHalfEven(abs: number, fractionDigits: number): string {
-  const rounded = abs.toExponential(fractionDigits);
-  if (fractionDigits >= 100) return rounded;
-  const longer = abs.toExponential(fractionDigits + 1);
-  const eIdx = longer.indexOf("e");
-  if (longer[eIdx - 1] !== "5") return rounded;
+const FLOAT_BITS = new DataView(new ArrayBuffer(8));
+const POW5: bigint[] = [1n];
 
-  const bits = new DataView(new ArrayBuffer(8));
-  bits.setFloat64(0, abs);
-  const hi = bits.getUint32(0);
-  const lo = bits.getUint32(4);
+function pow5(n: number): bigint {
+  let v = POW5[POW5.length - 1]!;
+  for (let i = POW5.length - 1; i < n; i++) {
+    v *= 5n;
+    POW5.push(v);
+  }
+  return POW5[n]!;
+}
+
+/** `abs = mant * 2^q`, with `mant` an integer and the implicit bit included. */
+function decomposeBinary(abs: number): { mant: bigint; q: number } {
+  FLOAT_BITS.setFloat64(0, abs);
+  const hi = FLOAT_BITS.getUint32(0);
+  const lo = FLOAT_BITS.getUint32(4);
   const biased = (hi >>> 20) & 0x7ff;
   let mant = (BigInt(hi & 0xfffff) << 32n) | BigInt(lo);
-  if (biased !== 0) mant |= 1n << 52n;
-  const q = (biased === 0 ? 1 : biased) - 1075;
+  if (biased === 0) return { mant, q: -1074 };
+  mant |= 1n << 52n;
+  return { mant, q: biased - 1075 };
+}
 
-  const exp10 = Number.parseInt(longer.slice(eIdx + 1), 10);
-  const digits = BigInt(longer.slice(0, eIdx).replace(".", ""));
-  const s = exp10 - (fractionDigits + 1);
-  const lhs = mant * 2n ** BigInt(Math.max(q, 0)) * 10n ** BigInt(Math.max(-s, 0));
-  const rhs = digits * 10n ** BigInt(Math.max(s, 0)) * 2n ** BigInt(Math.max(-q, 0));
-  if (lhs !== rhs) return rounded;
+/** Round `num / den` half to even. Both arguments are positive. */
+function divRoundHalfEven(num: bigint, den: bigint): bigint {
+  const q = num / den;
+  const r = num - q * den;
+  if (r === 0n) return q;
+  const twice = r << 1n;
+  if (twice > den || (twice === den && (q & 1n) === 1n)) return q + 1n;
+  return q;
+}
 
-  const kept = digits / 10n;
-  if (kept % 2n !== 0n) return rounded;
-  const keptStr = kept.toString();
-  const mantissa =
-    fractionDigits === 0 ? keptStr : `${keptStr[0]}.${keptStr.slice(1)}`;
-  return `${mantissa}e${exp10 < 0 ? "-" : "+"}${Math.abs(exp10)}`;
+/** Round `mant * 2^q * 10^s` half to even. */
+function scaleDecimal(mant: bigint, q: number, s: number): bigint {
+  if (s >= 0) {
+    const shift = q + s;
+    const factor = mant * pow5(s);
+    if (shift >= 0) return factor << BigInt(shift);
+    return divRoundHalfEven(factor, 1n << BigInt(-shift));
+  }
+  const shift = q + s;
+  const den = pow5(-s);
+  if (shift >= 0) return divRoundHalfEven(mant << BigInt(shift), den);
+  return divRoundHalfEven(mant, den << BigInt(-shift));
+}
+
+/** `mant * 2^q < 10^e`. `Math.log10` is off by one next to a power of ten. */
+function belowPow10(mant: bigint, q: number, e: number): boolean {
+  if (e >= 0) {
+    const p5 = pow5(e);
+    if (q >= e) return (mant << BigInt(q - e)) < p5;
+    return mant < p5 << BigInt(e - q);
+  }
+  const shift = q - e;
+  const p5 = pow5(-e);
+  if (shift >= 0) return (mant * p5 << BigInt(shift)) < 1n;
+  return mant * p5 < 1n << BigInt(-shift);
 }
 
 /**
- * Format a positive/negative finite number using C `snprintf("%.*g", prec, v)`
- * rules with KJ exponent normalization (`e+06` -> `e06`, `e-05` -> `e-05`).
+ * `snprintf("%.*g", prec, v)` with KJ's exponent spelling (`e06`, `e-05`).
+ * The digits are the exact binary value rounded half to even, written once.
+ * A safe integer below `10^prec` is already that spelling.
  */
 function formatCPrintfG(v: number, prec: number): string {
   const sign = v < 0 || Object.is(v, -0) ? "-" : "";
   const abs = Math.abs(v);
   if (abs === 0) return `${sign}0`;
+  if (Number.isSafeInteger(abs) && abs < 10 ** prec) return sign + String(abs);
 
-  const expStr = toExponentialHalfEven(abs, prec - 1);
-  const eIdx = expStr.indexOf("e");
-  const mant = expStr.slice(0, eIdx);
-  const exp = Number.parseInt(expStr.slice(eIdx + 1), 10);
-  const digits = mant.replace(".", "");
-  const sig = digits.replace(/0+$/, "") || "0";
+  const { mant, q } = decomposeBinary(abs);
+  const minSig = 10n ** BigInt(prec - 1);
+  const maxSig = minSig * 10n;
+  let exp = Math.floor(Math.log10(abs));
+  if (belowPow10(mant, q, exp)) exp -= 1;
+  else if (!belowPow10(mant, q, exp + 1)) exp += 1;
+  let sig = scaleDecimal(mant, q, prec - 1 - exp);
+  for (let guard = 0; guard < 4 && (sig >= maxSig || sig < minSig); guard++) {
+    if (sig >= maxSig) {
+      sig /= 10n;
+      exp += 1;
+    } else {
+      exp -= 1;
+      sig = scaleDecimal(mant, q, prec - 1 - exp);
+    }
+  }
+
+  let digits = sig.toString();
+  let end = digits.length;
+  while (end > 1 && digits.charCodeAt(end - 1) === 0x30) end--;
+  if (end !== digits.length) digits = digits.slice(0, end);
 
   if (exp < -4 || exp >= prec) {
-    const m = sig.length === 1 ? sig : `${sig[0]}.${sig.slice(1)}`;
+    const body = digits.length === 1 ? digits : `${digits[0]}.${digits.slice(1)}`;
     const eSign = exp < 0 ? "-" : "";
     const eAbs = Math.abs(exp).toString().padStart(2, "0");
-    return `${sign}${m}e${eSign}${eAbs}`;
+    return `${sign}${body}e${eSign}${eAbs}`;
   }
-
-  if (exp < 0) {
-    return `${sign}0.${"0".repeat(-exp - 1)}${sig}`;
-  }
-  if (exp + 1 >= sig.length) {
-    return `${sign}${sig}${"0".repeat(exp + 1 - sig.length)}`;
-  }
-  return `${sign}${sig.slice(0, exp + 1)}.${sig.slice(exp + 1)}`;
+  if (exp < 0) return `${sign}0.${"0".repeat(-exp - 1)}${digits}`;
+  if (exp + 1 >= digits.length) return `${sign}${digits}${"0".repeat(exp + 1 - digits.length)}`;
+  return `${sign}${digits.slice(0, exp + 1)}.${digits.slice(exp + 1)}`;
 }
 
 /** Format a Float32 matching `kj::str(float)`. */

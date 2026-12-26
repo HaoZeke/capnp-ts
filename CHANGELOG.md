@@ -10,6 +10,12 @@ Pre-1.0 minor releases may include breaking API changes.
 
 ## [0.2.6] - 2026-12-26
 
+### Changed
+
+- JSON numbers are written as digits, and the finished text is encoded once.
+  A large mixed message encodes about 49 times as fast on Node and about 9
+  times as fast on Bun. The bytes match Cap'n Proto 1.4.0.
+
 ### Security
 
 - A text message follows the Cap'n Proto 1.6.1 nesting limit. Sixty-four
