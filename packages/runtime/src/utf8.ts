@@ -72,14 +72,6 @@ function isLoneByteSentinel(text: string, i: number, code: number): boolean {
   return prev < 0xd800 || prev > 0xdbff;
 }
 
-/** True when `rawStringToBytes` must keep a raw byte that is not UTF-8. */
-export function rawStringHasByteSentinel(text: string): boolean {
-  for (let i = 0; i < text.length; i++) {
-    if (isLoneByteSentinel(text, i, text.charCodeAt(i))) return true;
-  }
-  return false;
-}
-
 /**
  * UTF-8 encode `text`, writing each sentinel back as its raw byte.
  * A string with no code unit in U+D800..U+DFFF is encoded once. An unpaired
