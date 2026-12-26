@@ -66,8 +66,17 @@ From a repository checkout:
 #+begin_src console
 $ bun install
 $ bun run build
+$ bash scripts/install-capnproto.sh
+$ export PATH="$HOME/.local/capnproto-1.4.0/bin:$PATH"
+$ export PKG_CONFIG_PATH="$HOME/.local/capnproto-1.4.0/lib/pkgconfig"
+$ export LD_LIBRARY_PATH="$HOME/.local/capnproto-1.4.0/lib"
 $ bun run test
 #+end_src
+
+The rpc suite compiles 2 Cap'n Proto 1.4.0 peers.
+=pkg-config= does not see =capnp-rpc= from =PATH= alone.
+That peer exits 127 until =LD_LIBRARY_PATH= includes the prefix =lib=.
+Without those 2 variables, =bun run test= exits 1.
 
 The toolchain (=capnp= 1.4, node) is configured in =pixi.toml=:
 

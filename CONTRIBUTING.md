@@ -21,12 +21,19 @@ git clone https://github.com/HaoZeke/capnp-ts.git
 cd capnp-ts
 bun install
 bun run build
+bash scripts/install-capnproto.sh
+export PATH="$HOME/.local/capnproto-1.4.0/bin:$PATH"
+export PKG_CONFIG_PATH="$HOME/.local/capnproto-1.4.0/lib/pkgconfig"
+export LD_LIBRARY_PATH="$HOME/.local/capnproto-1.4.0/lib"
 bun run test
 ```
 
 `bun run test` builds `dist/` first (`bun run build`) and covers the core
 runtime/codegen/RPC suites; bare `bun test` at the workspace root also
-preloads `scripts/test-preload.ts` when `dist/` is missing. Run `bun run build`
+preloads `scripts/test-preload.ts` when `dist/` is missing. The rpc suite
+compiles 2 Cap'n Proto 1.4.0 peers. `pkg-config` does not see `capnp-rpc` from
+`PATH` alone, and that peer exits 127 until `LD_LIBRARY_PATH` includes the
+prefix `lib`. Without those 2 variables, `bun run test` exits 1. Run `bun run build`
 before invoking `./packages/runtime/bin/capnp-ts.mjs` or
 `./packages/codegen/bin/capnpc-ts.mjs` directly. To run the optional
 pycapnp bidirectional interop suite locally, provision the venv and fixtures:

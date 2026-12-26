@@ -26,12 +26,21 @@ It is not a file the repository commits as the library.
 $ bun install
 $ bun run build
 $ bun run typecheck
+$ bash scripts/install-capnproto.sh
+$ export PATH="$HOME/.local/capnproto-1.4.0/bin:$PATH"
+$ export PKG_CONFIG_PATH="$HOME/.local/capnproto-1.4.0/lib/pkgconfig"
+$ export LD_LIBRARY_PATH="$HOME/.local/capnproto-1.4.0/lib"
 $ bun run test
 #+end_src
 
 =bun run test= is the local suite: build, then =bun test --timeout 10000= on the three packages.
+The rpc suite compiles 2 Cap'n Proto 1.4.0 peers.
+=pkg-config= does not see =capnp-rpc= from =PATH= alone.
+That peer exits 127 until =LD_LIBRARY_PATH= includes the prefix =lib=.
+Without those 2 variables, =bun run test= exits 1.
 The CI workflow =.github/workflows/ci.yml= also runs =bun test --timeout 10000= with no path filter, so =packages/runtime/test/guide.test.ts= runs there.
-That workflow installs Cap'n Proto 1.4.0. The CI workflow builds a pycapnp 2.2.4 virtualenv. It sets =CAPNP_REQUIRE_PYCAPNP=1=.
+That workflow installs Cap'n Proto 1.4.0 and sets the same 2 variables.
+The CI workflow builds a pycapnp 2.2.4 virtualenv. It sets =CAPNP_REQUIRE_PYCAPNP=1=.
 
 Golden bytes stay aligned with the compiler:
 
