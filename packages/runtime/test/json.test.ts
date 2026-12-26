@@ -218,6 +218,50 @@ describe("Cap'n Proto compat JSON codec", () => {
     ]);
   });
 
+  test("64 nested objects decode and 64 nested arrays are not an object", () => {
+    const schema = SchemaLoader.fromCgr(readGolden("dynamic-kitchen.cgr.bin")).resolveStruct(
+      "KitchenSink",
+    );
+    const objects = (depth: number) => '{"a":'.repeat(depth) + "1" + "}".repeat(depth);
+    const arrays = (depth: number) => "[".repeat(depth) + "1" + "]".repeat(depth);
+    const codec = new JsonCodec();
+    const capnpError = (fn: () => unknown): CapnpError => {
+      let caught: unknown;
+      try {
+        fn();
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(CapnpError);
+      return caught as CapnpError;
+    };
+
+    expect(decodeJson(objects(64), schema)).toBeInstanceOf(Message);
+    expect(codec.decode(objects(64), schema)).toBeDefined();
+    expect(codec.decodeRaw(objects(64)).which).toBe("object");
+    expect(codec.decodeRaw(arrays(64)).which).toBe("array");
+
+    const decodedArrays = capnpError(() => decodeJson(arrays(64), schema));
+    expect(decodedArrays.code).toBe("JSON");
+    expect(decodedArrays.message).toBe("expected JSON object");
+    const codecArrays = capnpError(() => codec.decode(arrays(64), schema));
+    expect(codecArrays.code).toBe("JSON");
+    expect(codecArrays.message).toBe("expected JSON object");
+
+    for (const fn of [
+      () => decodeJson(objects(65), schema),
+      () => codec.decode(objects(65), schema),
+      () => decodeJson(arrays(65), schema),
+      () => codec.decode(arrays(65), schema),
+      () => codec.decodeRaw(objects(65)),
+      () => codec.decodeRaw(arrays(65)),
+    ]) {
+      const error = capnpError(fn);
+      expect(error.code).toBe("DEPTH");
+      expect(error.message).toBe("JSON message nested too deeply");
+    }
+  });
+
   test.skipIf(!hasCapnp)("JSON streams split and parse like capnp convert json", () => {
     const tmpDir = mkdtempSync(join(tmpdir(), "capnp-json-split-"));
     try {
