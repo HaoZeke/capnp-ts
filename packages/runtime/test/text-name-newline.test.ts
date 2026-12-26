@@ -72,4 +72,10 @@ describe("pretty text and a newline in a field name", () => {
     expect(got.flat).toBe("(aéb\n = 1)");
     expect(got.pretty).toBe("( aéb\n = 1 )");
   });
+
+  test("a non-ASCII name with no newline stays on one line", () => {
+    const got = printed("éx");
+    expect(got.flat).toBe("(éx = 1)");
+    expect(got.pretty).toBe("(éx = 1)");
+  });
 });
