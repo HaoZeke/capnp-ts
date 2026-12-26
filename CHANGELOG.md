@@ -12,22 +12,32 @@ Pre-1.0 minor releases may include breaking API changes.
 
 ### Changed
 
-- Text encoding writes each byte of the output once. A large mixed message
-  encodes about 45 times as fast on Node and about 2.7 times as fast on Bun
-  in the large encode-only run that also packs. 4 paired rounds of that run
-  were 25 to 73 times on Node and 2.3 to 5.3 times on Bun. The text of that
+- Text encoding writes each byte of the output once. The named protocol is
+  large, encode only, with pack, text, and JSON in 1 process, 21 samples,
+  4 paired rounds, and 1 core. The median of 4 ratios is the mean of the 2
+  central ratios. 1 run measured Node text at 44.88, and those rounds were
+  53.46, 36.29, 24.74, and 60.00. It measured Bun text at 2.10, and those
+  rounds were 2.32, 1.88, 4.01, and 1.61. Host medians of that protocol run
+  from 31.16 to 44.88 on Node and from 2.10 to 2.92 on Bun. The text of that
   large mixed message is unchanged.
 - JSON numbers are written as digits, and the finished text is encoded once.
-  A large mixed message encodes about 37 times as fast on Node and about 6.3
-  times as fast on Bun in that same run. 4 paired rounds were 25 to 62 times
-  on Node and 6.1 to 10.8 times on Bun. The bytes match Cap'n Proto 1.4.0.
+  On that same process, 1 run measured Node JSON at 37.79, and those rounds
+  were 43.31, 25.73, 39.24, and 36.35. It measured Bun JSON at 5.80, and
+  those rounds were 5.49, 4.32, 6.25, and 6.11. Host medians of that process
+  run from 24.86 to 37.79 on Node and from 5.54 to 6.32 on Bun. JSON alone
+  on 1 host measured 32.24 on Node and 5.05 on Bun. Text and JSON without
+  pack on that host measured 31.55 on Node and 6.31 on Bun. The bytes match
+  Cap'n Proto 1.4.0.
 - A primitive list can be copied into a typed array in one call. The
   per-element getters are unchanged.
 - On Node, `pack` reads each word as 2 halves, so a full word and an
-  empty word skip the byte loop. Across 7 large shapes, the medians of 4
-  paired rounds are 1.17 to 2.29 times. Bun keeps the byte loop. In that
-  run the 229424 byte struct list had a median of 0.232 ms. The bytes match
-  Cap'n Proto 1.4.0.
+  empty word skip the byte loop. On the named protocol above, 1 run measured
+  the 7 large Node medians from 1.26 to 1.58. Other runs of that protocol
+  measured 1.14 to 1.62, 1.15 to 1.67, 1.17 to 2.29, and 1.22 to 1.56.
+  Bun keeps the byte loop. On that run the 229424 byte struct list on Bun
+  had a median of 0.273 ms, and the 4 rounds were 0.242, 0.304, 0.171, and
+  0.325 ms. Other runs measured 0.171, 0.181, 0.190, 0.232, 0.392, and
+  0.413 ms. The bytes match Cap'n Proto 1.4.0.
 
 ### Fixed
 
