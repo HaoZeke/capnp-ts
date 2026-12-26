@@ -367,7 +367,8 @@ When the promise resolves to a capability the receiver hosts, and calls were alr
 
 A capability written into a message is shortened to its most resolved hook first.
 A resolved promise goes out as its target.
-A promise that resolves to another promise exports the second.
+A promise that resolves to another local promise sends no =Resolve= while that promise is unsettled and not yet exported.
+One =Resolve= names the final target once the chain settles.
 
 =ctx.tailCall= forwards this call.
 When the target lives on the same connection the call arrived on, the vat sends =sendResultsTo.yourself= and answers at once with =takeFromOtherQuestion=.
@@ -984,7 +985,9 @@ The root starts at depth 0.
 A far hop stays at the current level.
 The struct reached after the far pointer costs one level.
 Text and Data stay at the caller's level.
-A deeper pointer throws =CapnpError= with code =DEPTH=, and the vat aborts the connection.
+A deeper pointer throws =CapnpError= with code =DEPTH=.
+A throw inside =dispatch= is that call's exception, and the connection stays up.
+The echo of a =Join= that walks 61 structs aborts the connection.
 
 The text and JSON nesting caps are on the [[file:usage.org][Usage]] page.
 0.2.6 rejects depth past 64.
