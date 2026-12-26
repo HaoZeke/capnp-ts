@@ -15,6 +15,8 @@ Pre-1.0 minor releases may include breaking API changes.
 - JSON numbers are written as digits, and the finished text is encoded once.
   A large mixed message encodes about 49 times as fast on Node and about 9
   times as fast on Bun. The bytes match Cap'n Proto 1.4.0.
+- A primitive list can be copied into a typed array in one call. The
+  per-element getters are unchanged.
 
 ### Security
 

@@ -48,6 +48,8 @@ import {
 import { decodeUtf8 } from "./wire-text.ts";
 
 const EMPTY_DATA = new Uint8Array(0);
+/** Typed-array views store multi-byte values in host order. The wire is little-endian. */
+const HOST_LE = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
 
 /** Byte that holds bit `bit`. A shift would wrap an index from 2^32 on into a live byte. */
 function byteOfBit(bit: number): number {
@@ -1567,6 +1569,75 @@ export class Ptr {
     // first `count` packed bits of the data area.
     const at = this.word * WORD_BYTES + byteOfBit(index);
     return (this.bytes()[at]! & (1 << (index % 8))) !== 0;
+  }
+
+  /**
+   * Copy primitive elements into `dest` at `destIndex`. The element rules
+   * match the per-element getter of the same width, including a SCHEMA
+   * mismatch. A short destination copies what fits. Returns the count copied.
+   * On a little-endian host a packed list is one byte copy.
+   */
+  listCopyU8(dest: Uint8Array, destIndex = 0): number {
+    return this.copyElements(dest, destIndex, 8, 1, (buf, off) => buf[off]!);
+  }
+
+  listCopyU16(dest: Uint16Array, destIndex = 0): number {
+    return this.copyElements(dest, destIndex, 16, 2, loadU16);
+  }
+
+  listCopyU32(dest: Uint32Array, destIndex = 0): number {
+    return this.copyElements(dest, destIndex, 32, 4, loadU32);
+  }
+
+  listCopyU64(dest: BigUint64Array, destIndex = 0): number {
+    return this.copyElements(dest, destIndex, 64, 8, loadU64);
+  }
+
+  listCopyF64(dest: Float64Array, destIndex = 0): number {
+    return this.copyElements(dest, destIndex, 64, 8, loadF64);
+  }
+
+  /** Writes 1 or 0. Same bits as `listGetBool`, packed on the wire. */
+  listCopyBool(dest: Uint8Array, destIndex = 0): number {
+    if (this.kind !== PtrKind.List) return 0;
+    assertCapnp(Number.isInteger(destIndex) && destIndex >= 0 && destIndex <= dest.length, "BOUNDS");
+    this.assertListCompat(1, 0);
+    const n = Math.min(this.count, dest.length - destIndex);
+    const buf = this.bytes();
+    const base = this.word * WORD_BYTES;
+    for (let i = 0; i < n; i++) {
+      const at = base + byteOfBit(i);
+      dest[destIndex + i] = (buf[at]! & (1 << (i % 8))) !== 0 ? 1 : 0;
+    }
+    return n;
+  }
+
+  private copyElements(
+    dest: ArrayBufferView & { readonly length: number },
+    destIndex: number,
+    expectedBits: number,
+    width: number,
+    load: (buf: Uint8Array, off: number) => number | bigint,
+  ): number {
+    if (this.kind !== PtrKind.List) return 0;
+    assertCapnp(Number.isInteger(destIndex) && destIndex >= 0 && destIndex <= dest.length, "BOUNDS");
+    this.assertListCompat(expectedBits, 0);
+    const n = Math.min(this.count, dest.length - destIndex);
+    if (n === 0) return 0;
+    const buf = this.bytes();
+    const step =
+      this.esize === ElemSize.Composite ? this.stepWords * WORD_BYTES : listDataBits(this.esize) / 8;
+    const at = this.word * WORD_BYTES;
+    const bytes = n * width;
+    if (step === width && (width === 1 || HOST_LE) && at >= 0 && at + bytes <= buf.length) {
+      new Uint8Array(dest.buffer, dest.byteOffset + destIndex * width, bytes).set(
+        buf.subarray(at, at + bytes),
+      );
+      return n;
+    }
+    const out = dest as unknown as { [index: number]: number | bigint };
+    for (let i = 0; i < n; i++) out[destIndex + i] = load(buf, at + i * step);
+    return n;
   }
 }
 

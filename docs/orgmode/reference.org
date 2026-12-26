@@ -822,6 +822,36 @@ listGetF64(index: number, dflt?: number): number
 listGetBool(index: number, dflt?: boolean): boolean
 #+end_src
 
+***** capnp.Ptr.listCopyU8
+#+begin_src text
+listCopyU8(dest: Uint8Array, destIndex?: number): number
+#+end_src
+
+***** capnp.Ptr.listCopyU16
+#+begin_src text
+listCopyU16(dest: Uint16Array, destIndex?: number): number
+#+end_src
+
+***** capnp.Ptr.listCopyU32
+#+begin_src text
+listCopyU32(dest: Uint32Array, destIndex?: number): number
+#+end_src
+
+***** capnp.Ptr.listCopyU64
+#+begin_src text
+listCopyU64(dest: BigUint64Array, destIndex?: number): number
+#+end_src
+
+***** capnp.Ptr.listCopyF64
+#+begin_src text
+listCopyF64(dest: Float64Array, destIndex?: number): number
+#+end_src
+
+***** capnp.Ptr.listCopyBool
+#+begin_src text
+listCopyBool(dest: Uint8Array, destIndex?: number): number
+#+end_src
+
 **** capnp.CapnpPointer
 #+begin_src text
 class CapnpPointer
@@ -1062,6 +1092,36 @@ listGetF64(index: number, dflt?: number): number
 listGetBool(index: number, dflt?: boolean): boolean
 #+end_src
 
+***** capnp.CapnpPointer.listCopyU8
+#+begin_src text
+listCopyU8(dest: Uint8Array, destIndex?: number): number
+#+end_src
+
+***** capnp.CapnpPointer.listCopyU16
+#+begin_src text
+listCopyU16(dest: Uint16Array, destIndex?: number): number
+#+end_src
+
+***** capnp.CapnpPointer.listCopyU32
+#+begin_src text
+listCopyU32(dest: Uint32Array, destIndex?: number): number
+#+end_src
+
+***** capnp.CapnpPointer.listCopyU64
+#+begin_src text
+listCopyU64(dest: BigUint64Array, destIndex?: number): number
+#+end_src
+
+***** capnp.CapnpPointer.listCopyF64
+#+begin_src text
+listCopyF64(dest: Float64Array, destIndex?: number): number
+#+end_src
+
+***** capnp.CapnpPointer.listCopyBool
+#+begin_src text
+listCopyBool(dest: Uint8Array, destIndex?: number): number
+#+end_src
+
 ** capnp list-evolution.ts
 
 Free functions that forward to =Ptr= list readers. A bit list read as a struct throws =KIND=. A primitive promotion throws =SCHEMA=. A Bool list read as a wider data list throws =SCHEMA=. A demotion reads the low-order bytes.
@@ -1104,6 +1164,36 @@ listGetF64(list: Ptr, index: number, dflt?: number): number
 **** capnp.listGetBool
 #+begin_src text
 listGetBool(list: Ptr, index: number, dflt?: boolean): boolean
+#+end_src
+
+**** capnp.listCopyU8
+#+begin_src text
+listCopyU8(list: Ptr, dest: Uint8Array, destIndex?: number): number
+#+end_src
+
+**** capnp.listCopyU16
+#+begin_src text
+listCopyU16(list: Ptr, dest: Uint16Array, destIndex?: number): number
+#+end_src
+
+**** capnp.listCopyU32
+#+begin_src text
+listCopyU32(list: Ptr, dest: Uint32Array, destIndex?: number): number
+#+end_src
+
+**** capnp.listCopyU64
+#+begin_src text
+listCopyU64(list: Ptr, dest: BigUint64Array, destIndex?: number): number
+#+end_src
+
+**** capnp.listCopyF64
+#+begin_src text
+listCopyF64(list: Ptr, dest: Float64Array, destIndex?: number): number
+#+end_src
+
+**** capnp.listCopyBool
+#+begin_src text
+listCopyBool(list: Ptr, dest: Uint8Array, destIndex?: number): number
 #+end_src
 
 ** capnp serialize.ts

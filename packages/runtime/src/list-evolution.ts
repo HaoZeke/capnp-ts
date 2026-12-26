@@ -70,3 +70,28 @@ export function listGetF64(list: Ptr, index: number, dflt = 0): number {
 export function listGetBool(list: Ptr, index: number, dflt = false): boolean {
   return list.listGetBool(index, dflt);
 }
+
+/** Copy primitive elements into `dest`. Same rules as the getter of that width. */
+export function listCopyU8(list: Ptr, dest: Uint8Array, destIndex = 0): number {
+  return list.listCopyU8(dest, destIndex);
+}
+
+export function listCopyU16(list: Ptr, dest: Uint16Array, destIndex = 0): number {
+  return list.listCopyU16(dest, destIndex);
+}
+
+export function listCopyU32(list: Ptr, dest: Uint32Array, destIndex = 0): number {
+  return list.listCopyU32(dest, destIndex);
+}
+
+export function listCopyU64(list: Ptr, dest: BigUint64Array, destIndex = 0): number {
+  return list.listCopyU64(dest, destIndex);
+}
+
+export function listCopyF64(list: Ptr, dest: Float64Array, destIndex = 0): number {
+  return list.listCopyF64(dest, destIndex);
+}
+
+export function listCopyBool(list: Ptr, dest: Uint8Array, destIndex = 0): number {
+  return list.listCopyBool(dest, destIndex);
+}
