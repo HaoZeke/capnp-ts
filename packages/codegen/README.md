@@ -10,9 +10,12 @@ const-map enums, and union `which()` helpers. UInt64/Int64 always use `getU64`
 
 ## Install
 
-The package is not on the npm registry. Every release has it as a tarball that
+In 0.2.5 the package is not on the npm registry. Every release has it as a tarball that
 npm and Bun install from its address, after the one of `@haozeke/capnp`: see
 [In a project](../../README.md#in-a-project) for the commands.
+[From a GitHub checkout](../../README.md#from-a-github-checkout) is the install you can run today.
+That section uses `file:` paths and `overrides`.
+`npm install @haozeke/capnp` is available from 0.2.6. You then install this package from the same release.
 
 ## Requirements
 

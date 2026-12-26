@@ -83,13 +83,23 @@ Pixi installs the =1.4.*= package.
 CI builds that release with =scripts/install-capnproto.sh= and puts its =bin= directory on =PATH=.
 The same script is the route on a machine that does not use Pixi.
 
-** Packed tarballs
+** Packed tarballs and a checkout
 
 The packages are not on the npm registry.
-Every release has them as tarballs, which npm and Bun install from their addresses.
-[[https://github.com/HaoZeke/capnp-ts#in-a-project][The README]] has the commands, and the release workflow runs them in empty projects.
+This tree is 0.2.5.
+You install it from a GitHub checkout.
+[[https://github.com/HaoZeke/capnp-ts#from-a-github-checkout][The README]] has the clone, the build, and the =package.json= that points npm at the built packages.
+=overrides= keeps =@haozeke/capnp= on that path.
+From 0.2.6 this command is available:
+
+#+begin_src console
+$ npm install @haozeke/capnp
+#+end_src
+
+The v0.2.5 release publishes tarball addresses.
+[[https://github.com/HaoZeke/capnp-ts#in-a-project][In a project]] names them, and the release workflow runs those commands in empty projects after the release exists.
 CI also packs each package with =npm pack= after =bun run build= and installs the tarballs into a fresh project.
-That is the install path for a consumer that is not inside this workspace.
+That job uses the packages it just built.
 Inside this workspace, import =@haozeke/capnp= and =@haozeke/capnp-rpc=.
 Bun resolves them through the workspace.
 

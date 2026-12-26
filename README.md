@@ -12,8 +12,8 @@ where claimed.
 framing, multi-segment builder, packed codec, canonical form, orphans,
 deep-copy, and list upgrade/downgrade views. Packed and canonical match
 Cap'n C++ 1.4.0 AddressBook goldens **byte-for-byte** (see
-[`packages/runtime/test/golden/`](packages/runtime/test/golden/):
-`addressbook.bin` 288 B → `addressbook.packed.bin` 151 B,
+[`addressbook.bin`](packages/runtime/test/golden/addressbook.bin),
+288 B, then `addressbook.packed.bin` 151 B,
 `addressbook.canonical.bin` 272 B; proven by `packed.test.ts` and
 `canonical.test.ts`). `capnpc-ts` walks a framed `CodeGeneratorRequest` and
 emits typed ESM readers and builders (structs, const-map enums, unions/`which`,
@@ -24,9 +24,9 @@ Packages:
 
 | Package | Role |
 |---------|------|
-| [`@haozeke/capnp`](packages/runtime) | Wire runtime, dynamic reflection, text/JSON codecs, `capnp-ts` CLI |
-| [`@haozeke/capnpc-ts`](packages/codegen) | `capnp compile -o` plugin (typed struct/enum/union emit) |
-| [`@haozeke/capnp-rpc`](packages/rpc) | Cap'n Proto RPC vat (levels 1 through 3, streaming, membranes) |
+| [`@haozeke/capnp`](packages/runtime/README.md) | Wire runtime, dynamic reflection, text/JSON codecs, `capnp-ts` CLI |
+| [`@haozeke/capnpc-ts`](packages/codegen/README.md) | `capnp compile -o` plugin (typed struct/enum/union emit) |
+| [`@haozeke/capnp-rpc`](packages/rpc/README.md) | Cap'n Proto RPC vat (levels 1 through 3, streaming, membranes) |
 
 Not a soft fork of `jdiaz5513/capnp-ts`, not a libcapnp / node-capnp FFI
 wrapper, and not Cap'n Web.
@@ -37,7 +37,8 @@ wrapper, and not Cap'n Web.
 [API reference](https://capnp-ts.rgoswami.me/reference) |
 [Cap'n Proto 1.4.0 parity](https://capnp-ts.rgoswami.me/parity) |
 [Contributing](https://capnp-ts.rgoswami.me/contributing) |
-[Org sources](docs/orgmode/)
+[RPC](https://capnp-ts.rgoswami.me/rpc) |
+[Org sources](docs/orgmode/index.org)
 Security: [SECURITY.md](SECURITY.md).
 
 ## Features (current)
@@ -74,10 +75,22 @@ Security: [SECURITY.md](SECURITY.md).
   (`canonicalizeFlat(addressbook.bin) == addressbook.canonical.bin`, 272 B)
 - Cap'n Proto text-format encoder and decoder (`TextCodec`, `prettyPrint`,
   `stringify`, `encodeText`, `decodeText`, `splitTextMessages`) matching
-  `capnp decode` pretty/short output and `capnp encode` literal syntax
+  `capnp decode` pretty/short output and `capnp encode` literal syntax.
+  In 0.2.5 `decodeText` does not apply `DEFAULT_DEPTH_LIMIT`.
+  A parenthesis list nested 64 levels still reaches type checking.
+  A bracket list nested 64 levels does the same.
+  From 0.2.6 the text lexer stops at 64 nested lists.
+  64 empty () decode.
+  A value inside 64 parentheses is a parse error, `64-64: Parse error.`
+  64 [] into AddressBook fail with `expected expression.isTuple(); Input does not contain a struct.`
+  That limit is available from 0.2.6.
 - Cap'n Proto compat JSON codec (`JsonCodec`, `encodeJson`, `decodeJson`,
   `splitJsonMessages`) matching `capnp/compat/json.h` defaults and `$Json`
-  annotations (`name`, `flatten`, `discriminator`, `hex`, `base64`)
+  annotations (`name`, `flatten`, `discriminator`, `hex`, `base64`).
+  `decodeJson` and `JsonCodec` accept 64 nested objects or arrays.
+  `maxNestingDepth` defaults to `DEFAULT_DEPTH_LIMIT`, which is 64.
+  65 nested objects throw `CapnpError` with code `DEPTH` and the message
+  `JSON message nested too deeply`.
 - `capnp-ts` CLI (`packages/runtime/bin/capnp-ts.mjs`, `@haozeke/capnp/cli`)
   implementing `encode`, `decode`, `convert` across `binary`, `packed`, `flat`,
   `flat-packed`, `canonical`, `text`, and `json`, plus `eval` for schema
@@ -146,12 +159,63 @@ canonical form are the same.
 ## Install
 
 Runtime is pure TypeScript ESM (Node ≥ 18 or Bun).
+The packages are not on the npm registry.
+This tree is 0.2.5.
+
+### From a GitHub checkout
+
+You install this tree from a clone.
+`git clone` gets the sources.
+`bun install` links the workspace.
+`bun run build` writes `dist/` in each package.
+
+```console
+$ git clone https://github.com/HaoZeke/capnp-ts.git
+$ cd capnp-ts
+$ bun install
+$ bun run build
+```
+
+In another project, npm installs those built packages by path.
+`@haozeke/capnpc-ts` and `@haozeke/capnp-rpc` depend on `@haozeke/capnp`.
+npm asks the registry for that dependency, so `overrides` names the same path.
+The paths below are relative to the other project.
+A checkout next to that project uses `../capnp-ts`.
+
+```json
+{
+  "dependencies": {
+    "@haozeke/capnp": "file:../capnp-ts/packages/runtime",
+    "@haozeke/capnpc-ts": "file:../capnp-ts/packages/codegen",
+    "@haozeke/capnp-rpc": "file:../capnp-ts/packages/rpc"
+  },
+  "overrides": {
+    "@haozeke/capnp": "file:../capnp-ts/packages/runtime"
+  }
+}
+```
+
+```console
+$ npm install
+```
+
+From 0.2.6 the registry name works:
+
+```console
+$ npm install @haozeke/capnp
+```
+
+That command is available from 0.2.6.
 
 ### In a project
 
+The v0.2.5 GitHub release publishes these tarballs, with their SHA-256 sums.
+npm installs a tarball from its address.
+Those files are present once that release exists.
+Until then, use the checkout section above.
 The packages are not on the npm registry. Every
-[release](https://github.com/HaoZeke/capnp-ts/releases) has them as tarballs,
-with their SHA-256 sums, and npm installs a tarball from its address:
+[release](https://github.com/HaoZeke/capnp-ts/releases) that is already
+published has the tarballs for its own version:
 
 ```console
 $ npm install https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.6/haozeke-capnp-0.2.6.tgz
@@ -406,7 +470,7 @@ See [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).
 
 ## Ready when
 

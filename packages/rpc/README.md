@@ -18,13 +18,10 @@ $ bun run build
 $ bun examples/guide/rpc.ts
 ```
 
-In another project, after that build, install the two directories together.
+In another project, after that build, install the built packages with the `package.json` in the README section [From a GitHub checkout](../../README.md#from-a-github-checkout).
+That file uses `file:` paths and `overrides`, so npm does not ask the registry for `@haozeke/capnp`.
 The packages are ESM. Set `"type": "module"` in that project's `package.json`.
 Node is 18 or newer.
-
-```console
-$ npm install /path/to/capnp-ts/packages/runtime /path/to/capnp-ts/packages/rpc
-```
 
 From 0.2.6 the registry names work.
 This command is available from 0.2.6:

@@ -29,15 +29,11 @@ $ bun run build
 =bun run build= writes =packages/runtime/dist= and =packages/rpc/dist=.
 The samples import those builds through the workspace.
 
-In another project you install the two built directories together.
-=@haozeke/capnp-rpc= depends on =@haozeke/capnp=.
+In another project you install the built packages with the =package.json= in the README section From a GitHub checkout.
+That file uses =file:= paths and =overrides=, so npm does not ask the registry for =@haozeke/capnp=.
 The packages are ESM.
 Set ="type": "module"= in that project's =package.json=.
 Node is 18 or newer.
-
-#+begin_src console
-$ npm install /path/to/capnp-ts/packages/runtime /path/to/capnp-ts/packages/rpc
-#+end_src
 
 From 0.2.6 the registry names work.
 This command is available from 0.2.6:
