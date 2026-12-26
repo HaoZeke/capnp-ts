@@ -321,6 +321,13 @@ class Buf {
         if (i > 0) this.appendAscii(s.slice(0, i));
         const rest = UTF8_ENC.encode(s.slice(i));
         this.appendRaw(rest, 0, rest.length);
+        // appendRaw does not record 0x0a. A newline in this tail is that byte.
+        for (let j = 0; j < rest.length; j++) {
+          if (rest[j] === 0x0a) {
+            this.nl = true;
+            break;
+          }
+        }
         return;
       }
     }

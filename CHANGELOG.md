@@ -28,6 +28,8 @@ Pre-1.0 minor releases may include breaking API changes.
 
 ### Security
 
+- Pretty text breaks a line when a field or enumerant name contains a newline
+  after a non-ASCII character. That newline used to leave the field inline.
 - A text message follows the Cap'n Proto 1.6.1 nesting limit. Sixty-four
   empty parentheses still decode. A value inside 64 parentheses is
   `64-64: Parse error.` Sixty-four brackets into AddressBook fail with
