@@ -364,12 +364,15 @@ A value of 65 nested objects throws =CapnpError= with code =DEPTH= and message =
 Pass =maxNestingDepth= to =decodeJson=, or call =setMaxNestingDepth= on a =JsonCodec=, to change the cap.
 In 0.2.5 =decodeText= and =TextCodec= do not apply that cap.
 64 nested parentheses still reach the type check.
-64 nested brackets do the same.
 200 empty () decode.
 200 parentheses around an Int32 decode to that integer.
 =decodeText= of parentheses around a value into AddressBook throws =CapnpError= with code =TEXT= and message =expected expression.isTuple(); Input does not contain a struct.=
 These inputs do not throw code =DEPTH=.
-That measurement is 0.2.5, and it matches Cap'n Proto 1.4.0.
+That parenthesis measurement is 0.2.5, and it matches Cap'n Proto 1.4.0.
+64 nested brackets reach the type check on this 0.2.5 tree.
+=decodeText= of 64 [] into AddressBook throws that same =TEXT= message.
+Cap'n Proto 1.4.0 =capnp convert text:binary= rejects those 64 brackets.
+The tool says the input is not in text format.
 0.2.6 rejects depth past 64.
 From 0.2.6 the text lexer stops at 64 nested lists.
 64 empty () decode.
