@@ -266,7 +266,8 @@ function copyVerbatimWord(source: Uint8Array, from: number, out: Uint8Array, to:
  * A small message left the half-word packer slow on Bun, and a later large
  * struct list stayed near 2.4 ms on that packer. When pack runs every size
  * and the 288 byte scalar message is first, 1 host measured this loop at
- * 0.369 ms on the 229424 byte struct list.
+ * 0.369 ms on the 229424 byte struct list. 1 later measurement was 0.401 ms,
+ * and those 4 rounds ran from 0.386 ms to 0.517 ms.
  */
 function packRangeBytes(
   source: Uint8Array,
