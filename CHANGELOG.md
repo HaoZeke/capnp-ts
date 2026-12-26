@@ -50,7 +50,7 @@ Pre-1.0 minor releases may include breaking API changes.
   is below 1. Bun keeps the byte loop. On the first run the 229424 byte
   struct list on Bun had a median of 0.273 ms, and the 4 rounds were 0.242,
   0.304, 0.171, and 0.325 ms. On the later run that struct list had a
-  median of 0.1683 ms, and the 4 rounds were 0.1655, 0.1710, 0.1642, and
+  median of 0.168263 ms, and the 4 rounds were 0.1655, 0.1710, 0.1642, and
   0.1761 ms. 1 other run measured that struct list at 0.185 ms, and the 4
   rounds were 0.194, 0.183, 0.187, and 0.177 ms. A later host can fall
   outside those runs. The bytes match Cap'n Proto 1.4.0.
