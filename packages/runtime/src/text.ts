@@ -143,7 +143,7 @@ export function formatKjFloat32(v: number): string {
   if (f === -Infinity) return "-inf";
   if (f === 0) return Object.is(f, -0) ? "-0" : "0";
 
-  // KJ retains eight significant digits for Float32 subnormals even when
+  // KJ retains 8 significant digits for Float32 subnormals even when
   // fewer digits would round-trip in JavaScript.
   if (Math.abs(f) < 1.1754943508222875e-38) return formatCPrintfG(f, 8);
 

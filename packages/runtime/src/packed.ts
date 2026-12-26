@@ -1,11 +1,11 @@
 /**
  * Cap'n Proto packed encoding (encoding.html).
  * Encoder matches PackedOutputStream: after tag 0xff, following words with
- * fewer than two zero bytes stay in the verbatim run.
+ * fewer than 2 zero bytes stay in the verbatim run.
  *
- * A framed message is packed as separate chunks — the segment table, then
- * each segment — because the packed writer issues one write per chunk and a
- * zero or verbatim run does not cross those boundaries.
+ * A framed message is packed as separate chunks. The segment table is one
+ * chunk, and each segment is another, because the packed writer issues one
+ * write per chunk and a zero or verbatim run does not cross those boundaries.
  */
 
 import { loadI32, loadU32 } from "./endian.ts";
@@ -21,11 +21,12 @@ import { deepCopyPtrToSlot } from "./copy.ts";
 
 /**
  * Max words `unpack` may expand into (default matches reader traversal budget).
- * Blocks packed amplification bombs (e.g. repeated 0x00 0xff zero runs).
+ * Stops a packed message that expands past the traversal budget, such as
+ * repeated 0x00 0xff zero runs.
  */
 export const MAX_UNPACKED_WORDS = DEFAULT_TRAVERSAL_WORDS;
 
-/** Most bytes that a word packs into: the tag, its eight bytes and a run count. */
+/** Most bytes that a word packs into: the tag, its 8 bytes and a run count. */
 const MAX_PACKED_WORD_BYTES = 10;
 
 /** Most words of a zero or verbatim run behind the word that opens it. */
@@ -263,7 +264,9 @@ function copyVerbatimWord(source: Uint8Array, from: number, out: Uint8Array, to:
 /**
  * Byte-by-byte packer. Bun uses this one.
  * A small message left the half-word packer slow on Bun, and a later large
- * struct list stayed near 2.4 ms. This loop stays near 0.36 ms.
+ * struct list stayed near 2.4 ms on that packer. When pack runs every size
+ * and the 288 byte scalar message is first, 1 host measured this loop at
+ * 0.369 ms on the 229424 byte struct list.
  */
 function packRangeBytes(
   source: Uint8Array,
