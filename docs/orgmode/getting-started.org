@@ -227,5 +227,5 @@ The script does five steps.
 You can reuse the builder buffer after =toFlat= returns.
 
 The same round trip with field offsets, and no generated module, is =examples/guide/struct.ts= on the [[file:usage.org][Usage]] page.
-That page also has the RPC how-to.
+The [[file:rpc.org][RPC]] page is the RPC how-to.
 The [[file:reference.org][API reference]] lists the exports.
