@@ -38,6 +38,7 @@ The echo vat sets =LD_LIBRARY_PATH= from that prefix.
 The unix peer sets =PKG_CONFIG_PATH= and =LD_LIBRARY_PATH= from that prefix.
 =bun run test= passes when =PATH= contains that =bin= directory and those 2 variables are unset.
 When =capnp= is missing and the echo vat binary is not already built, the echo vat test throws =capnp is not on PATH=.
+When =capnp= is missing and the echo vat binary is already built, the echo vat test leaves =LD_LIBRARY_PATH= as it is.
 The CI workflow =.github/workflows/ci.yml= also runs =bun test --timeout 10000= with no path filter, so =packages/runtime/test/guide.test.ts= runs there.
 That workflow installs Cap'n Proto 1.4.0.
 The CI workflow builds a pycapnp 2.2.4 virtualenv. It sets =CAPNP_REQUIRE_PYCAPNP=1=.

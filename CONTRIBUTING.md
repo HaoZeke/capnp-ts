@@ -37,6 +37,7 @@ The echo vat sets `LD_LIBRARY_PATH` from that prefix.
 The unix peer sets `PKG_CONFIG_PATH` and `LD_LIBRARY_PATH` from that prefix.
 `bun run test` passes when `PATH` contains that `bin` directory and those 2 variables are unset.
 When `capnp` is missing and the echo vat binary is not already built, `packages/rpc/test/unimplemented-echo.test.ts` throws `capnp is not on PATH`.
+When `capnp` is missing and the echo vat binary is already built, the echo vat test leaves `LD_LIBRARY_PATH` as it is.
 To run the optional
 pycapnp bidirectional interop suite locally, provision the venv and fixtures:
 
