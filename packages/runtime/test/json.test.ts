@@ -1099,6 +1099,75 @@ describe("pretty JSON line breaks on raw Text bytes", () => {
   });
 });
 
+describe("JSON encode fallback for an unpaired surrogate", () => {
+  const book = SchemaLoader.fromCgr(readGolden("addressbook.cgr.bin")).resolveStruct("AddressBook");
+  const dec = new TextDecoder("utf-8", { fatal: false, ignoreBOM: true });
+
+  function encoded(ast: {
+    which: "raw";
+    value: string;
+  } | {
+    which: "call";
+    fn: string;
+    params: readonly [];
+  } | {
+    which: "string";
+    value: string;
+  }): { text: string; bytes: string } {
+    const codec = new JsonCodec();
+    codec.addTypeHandler(book, { encode: () => ast });
+    const root = initDynamicRoot(new MessageBuilder(), book).asReader();
+    return {
+      text: codec.encode(root),
+      bytes: dec.decode(codec.encodeBytes(root)),
+    };
+  }
+
+  test("a raw unpaired surrogate is U+FFFD, like encodeBytes", () => {
+    for (const value of ["\uD800", "a\uD800b", "\uDBFF", "\uDD00", "\uDFFF"]) {
+      const got = encoded({ which: "raw", value });
+      const want = value.replace(/[\uD800-\uDFFF]/g, "\uFFFD");
+      expect(got.text).toBe(want);
+      expect(got.bytes).toBe(want);
+    }
+  });
+
+  test("a call name with an unpaired surrogate is U+FFFD", () => {
+    const got = encoded({ which: "call", fn: "\uD800", params: [] });
+    expect(got.text).toBe("\uFFFD()");
+    expect(got.bytes).toBe("\uFFFD()");
+  });
+
+  test("a raw pair, U+E000, and a lone sentinel stay byte-exact", () => {
+    const pair = "\uD800\uDC41";
+    expect(encoded({ which: "raw", value: "A\uE000" })).toEqual({
+      text: "A\uE000",
+      bytes: "A\uE000",
+    });
+    expect(encoded({ which: "raw", value: "\uE000\uE000" })).toEqual({
+      text: "\uE000\uE000",
+      bytes: "\uE000\uE000",
+    });
+    expect(encoded({ which: "raw", value: pair })).toEqual({ text: pair, bytes: pair });
+    expect(encoded({ which: "raw", value: "\uDC41" })).toEqual({ text: "A", bytes: "A" });
+    expect(encoded({ which: "raw", value: "\uDC41\uD800" })).toEqual({
+      text: "A\uFFFD",
+      bytes: "A\uFFFD",
+    });
+  });
+
+  test("a string node already replaces an unpaired surrogate with U+FFFD", () => {
+    expect(encoded({ which: "string", value: "\uD800" })).toEqual({
+      text: '"\uFFFD"',
+      bytes: '"\uFFFD"',
+    });
+    expect(encoded({ which: "string", value: "A\uE000" })).toEqual({
+      text: '"A\uE000"',
+      bytes: '"A\uE000"',
+    });
+  });
+});
+
 describe("JSON enum ordinals", () => {
   const loader = SchemaLoader.fromCgr(readGolden("dynamic-kitchen.cgr.bin"));
   const sinkSchema = loader.resolveStruct("KitchenSink");

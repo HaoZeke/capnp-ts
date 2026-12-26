@@ -32,12 +32,7 @@ import {
   TypeKind,
 } from "./schema.ts";
 import { formatKjFloat64, type PrintableDynamic } from "./text.ts";
-import {
-  rawStringByteLength,
-  rawStringHasByteSentinel,
-  rawStringToBytes,
-  rawTextToString,
-} from "./utf8.ts";
+import { rawStringByteLength, rawStringToBytes, rawTextToString } from "./utf8.ts";
 
 export const JSON_NAME_ANNOTATION_ID = 0xfa5b1fd61c2e7c3dn;
 export const JSON_FLATTEN_ANNOTATION_ID = 0x82d3e852af0336bfn;
@@ -1346,6 +1341,27 @@ class AnnotatedStructHandler implements JsonCustomHandler {
   }
 }
 
+/**
+ * True when `text` holds a surrogate that is not part of a pair.
+ * A lone U+DC00..U+DCFF sentinel is one. A trail after a high surrogate is not.
+ */
+function hasUnpairedSurrogate(text: string): boolean {
+  const n = text.length;
+  for (let i = 0; i < n; i++) {
+    const code = text.charCodeAt(i);
+    if (code < 0xd800 || code > 0xdfff) continue;
+    if (code <= 0xdbff && i + 1 < n) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        i++;
+        continue;
+      }
+    }
+    return true;
+  }
+  return false;
+}
+
 // ---------------------------------------------------------------------------
 // Public JsonCodec class
 // ---------------------------------------------------------------------------
@@ -1509,6 +1525,7 @@ export class JsonCodec {
   /**
    * The `encodeBytes` output decoded as UTF-8, so invalid bytes in Text
    * become U+FFFD only after line breaks are chosen on the raw bytes.
+   * 0 unpaired surrogates means the rendered text is already that decoding.
    */
   encode(value: PrintableDynamic, type?: Type): string {
     const saved = this.rawText;
@@ -1516,9 +1533,10 @@ export class JsonCodec {
     try {
       const { reader, resolvedType } = coerceInputAndType(value, type);
       const text = this.encodeRaw(this._encodeValueAst(reader, resolvedType));
-      // Valid text is already the UTF-8 decoding of its bytes. A sentinel
-      // is an invalid byte and becomes U+FFFD only after that one encode.
-      if (!rawStringHasByteSentinel(text)) return text;
+      // 1 unpaired surrogate, including a lone U+DC00..U+DCFF sentinel, is
+      // written by rawStringToBytes and then decoded. A well-formed pair and
+      // a code unit at or above U+E000 stay in `text`.
+      if (!hasUnpairedSurrogate(text)) return text;
       return TEXT_DEC.decode(rawStringToBytes(text));
     } finally {
       this.rawText = saved;
