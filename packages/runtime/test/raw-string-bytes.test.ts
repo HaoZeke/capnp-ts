@@ -1,6 +1,7 @@
 /**
  * `rawStringToBytes` writes a lone U+DC00..U+DCFF back as its raw byte.
  * Any other unpaired surrogate is written as U+FFFD and does not throw.
+ * A code unit at or above U+E000 is written as itself.
  */
 import { describe, expect, test } from "bun:test";
 import { rawStringByteLength, rawStringToBytes } from "../src/utf8.ts";
@@ -28,6 +29,20 @@ describe("raw string bytes", () => {
       ["\udcff", [0xff]],
       ["\ud83d\ude00", [0xf0, 0x9f, 0x98, 0x80]],
       ["\ud800\udc41", [0xf0, 0x90, 0x81, 0x81]],
+    ];
+    for (const [text, bytes] of cases) {
+      expect([...rawStringToBytes(text)]).toEqual(bytes);
+      expect(rawStringByteLength(text)).toBe(bytes.length);
+    }
+  });
+
+  test("a code unit at or above U+E000 is itself", () => {
+    const cases: [string, number[]][] = [
+      ["\ue000", [0xee, 0x80, 0x80]],
+      ["A\ue000", [0x41, 0xee, 0x80, 0x80]],
+      ["\ue000\ue000", [0xee, 0x80, 0x80, 0xee, 0x80, 0x80]],
+      ["\uffff", [0xef, 0xbf, 0xbf]],
+      ["A\uffffB", [0x41, 0xef, 0xbf, 0xbf, 0x42]],
     ];
     for (const [text, bytes] of cases) {
       expect([...rawStringToBytes(text)]).toEqual(bytes);
