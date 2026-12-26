@@ -8,7 +8,7 @@
  * zero or verbatim run does not cross those boundaries.
  */
 
-import { loadI32, loadU32 } from "./endian.ts";
+import { loadU32 } from "./endian.ts";
 import {
   CapnpError,
   DEFAULT_TRAVERSAL_WORDS,
@@ -110,9 +110,15 @@ function framedPieceEnds(input: Uint8Array): number[] | null {
   return frames > 0 ? all : null;
 }
 
+/** True when a little-endian u32 holds a zero byte. */
+function hasZeroByte(u: number): boolean {
+  return ((u - 0x01010101) & ~u & 0x80808080) !== 0;
+}
+
 /**
  * Pack the words from `start` to `end` into `out` from `at` on. Returns the end
- * of what it wrote.
+ * of what it wrote. A word is read as two halves so a full or empty word is
+ * one tag, not eight byte checks.
  */
 function packRange(
   source: Uint8Array,
@@ -124,49 +130,133 @@ function packRange(
   let from = start;
   let to = at;
   while (from < end) {
-    const tagAt = to++;
-    let tag = 0;
-    for (let k = 0; k < WORD_BYTES; k++) {
-      const byte = source[from + k]!;
-      if (byte === 0) continue;
-      out[to++] = byte;
-      tag |= 1 << k;
+    const a0 = source[from]!;
+    const a1 = source[from + 1]!;
+    const a2 = source[from + 2]!;
+    const a3 = source[from + 3]!;
+    const b0 = source[from + 4]!;
+    const b1 = source[from + 5]!;
+    const b2 = source[from + 6]!;
+    const b3 = source[from + 7]!;
+    const w0 = (a0 | (a1 << 8) | (a2 << 16) | (a3 << 24)) >>> 0;
+    const w1 = (b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)) >>> 0;
+    if ((w0 | w1) === 0) {
+      out[to++] = 0;
+      from += WORD_BYTES;
+      const runStart = from;
+      const runEnd = Math.min(end, from + MAX_RUN_WORDS * WORD_BYTES);
+      const countAt = to++;
+      while (
+        from < runEnd &&
+        (source[from]! |
+          source[from + 1]! |
+          source[from + 2]! |
+          source[from + 3]! |
+          source[from + 4]! |
+          source[from + 5]! |
+          source[from + 6]! |
+          source[from + 7]!) ===
+          0
+      ) {
+        from += WORD_BYTES;
+      }
+      out[countAt] = (from - runStart) / WORD_BYTES;
+      continue;
     }
-    out[tagAt] = tag;
-    from += WORD_BYTES;
-    if (tag !== 0 && tag !== 0xff) continue;
-
-    const runStart = from;
-    const runEnd = Math.min(end, from + MAX_RUN_WORDS * WORD_BYTES);
-    const countAt = to++;
-    if (tag === 0) {
-      while (from < runEnd && isZeroWord(source, from)) from += WORD_BYTES;
-    } else {
-      while (from < runEnd && copyFullWord(source, from, out, to)) {
+    if (!hasZeroByte(w0) && !hasZeroByte(w1)) {
+      out[to++] = 0xff;
+      out[to] = a0;
+      out[to + 1] = a1;
+      out[to + 2] = a2;
+      out[to + 3] = a3;
+      out[to + 4] = b0;
+      out[to + 5] = b1;
+      out[to + 6] = b2;
+      out[to + 7] = b3;
+      to += WORD_BYTES;
+      from += WORD_BYTES;
+      const runStart = from;
+      const runEnd = Math.min(end, from + MAX_RUN_WORDS * WORD_BYTES);
+      const countAt = to++;
+      while (from < runEnd && copyVerbatimWord(source, from, out, to)) {
         from += WORD_BYTES;
         to += WORD_BYTES;
       }
+      out[countAt] = (from - runStart) / WORD_BYTES;
+      continue;
     }
-    out[countAt] = (from - runStart) / WORD_BYTES;
+    const tagAt = to++;
+    let tag = 0;
+    if (a0 !== 0) {
+      out[to++] = a0;
+      tag |= 1;
+    }
+    if (a1 !== 0) {
+      out[to++] = a1;
+      tag |= 2;
+    }
+    if (a2 !== 0) {
+      out[to++] = a2;
+      tag |= 4;
+    }
+    if (a3 !== 0) {
+      out[to++] = a3;
+      tag |= 8;
+    }
+    if (b0 !== 0) {
+      out[to++] = b0;
+      tag |= 16;
+    }
+    if (b1 !== 0) {
+      out[to++] = b1;
+      tag |= 32;
+    }
+    if (b2 !== 0) {
+      out[to++] = b2;
+      tag |= 64;
+    }
+    if (b3 !== 0) {
+      out[to++] = b3;
+      tag |= 128;
+    }
+    out[tagAt] = tag;
+    from += WORD_BYTES;
   }
   return to;
 }
 
-function isZeroWord(source: Uint8Array, at: number): boolean {
-  return (loadI32(source, at) | loadI32(source, at + 4)) === 0;
-}
-
 /**
- * Copy the word at `from`. False at its second zero byte, which is where C++
- * ends a verbatim run. What has been copied by then is written over.
+ * Copy a word that has fewer than two zero bytes. False at the second zero,
+ * which is where C++ ends a verbatim run.
  */
-function copyFullWord(source: Uint8Array, from: number, out: Uint8Array, to: number): boolean {
+function copyVerbatimWord(source: Uint8Array, from: number, out: Uint8Array, to: number): boolean {
+  const c0 = source[from]!;
+  const c1 = source[from + 1]!;
+  const c2 = source[from + 2]!;
+  const c3 = source[from + 3]!;
+  const d0 = source[from + 4]!;
+  const d1 = source[from + 5]!;
+  const d2 = source[from + 6]!;
+  const d3 = source[from + 7]!;
+  const u = (c0 | (c1 << 8) | (c2 << 16) | (c3 << 24)) >>> 0;
+  const v = (d0 | (d1 << 8) | (d2 << 16) | (d3 << 24)) >>> 0;
   let zeros = 0;
-  for (let k = 0; k < WORD_BYTES; k++) {
-    const byte = source[from + k]!;
-    if (byte === 0 && ++zeros > 1) return false;
-    out[to + k] = byte;
+  if (hasZeroByte(u)) {
+    zeros += (c0 === 0 ? 1 : 0) + (c1 === 0 ? 1 : 0) + (c2 === 0 ? 1 : 0) + (c3 === 0 ? 1 : 0);
   }
+  if (zeros > 1) return false;
+  if (hasZeroByte(v)) {
+    zeros += (d0 === 0 ? 1 : 0) + (d1 === 0 ? 1 : 0) + (d2 === 0 ? 1 : 0) + (d3 === 0 ? 1 : 0);
+  }
+  if (zeros > 1) return false;
+  out[to] = c0;
+  out[to + 1] = c1;
+  out[to + 2] = c2;
+  out[to + 3] = c3;
+  out[to + 4] = d0;
+  out[to + 5] = d1;
+  out[to + 6] = d2;
+  out[to + 7] = d3;
   return true;
 }
 
