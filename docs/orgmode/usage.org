@@ -316,6 +316,11 @@ One more parenthesis or bracket is =64-64: Parse error.=
 The dynamic sample above calls both on the same =KitchenSink= builder.
 =encodeTextBytes= and =encodeJsonBytes= keep Text bytes that are not UTF-8.
 =splitTextMessages= and =splitJsonMessages= split a multi-message stream the way the =capnp= tool does.
+=decodeJson= stops at =maxNestingDepth=.
+The default is =DEFAULT_DEPTH_LIMIT=, which is 64.
+A deeper array or object throws =CapnpError= with code =DEPTH= and the text =JSON message nested too deeply=.
+In 0.2.5 the text codec parses parentheses with no depth cap.
+Pointer reads of the decoded message still stop at 64.
 
 * RPC
 
@@ -370,5 +375,6 @@ console.log(value);
 The process prints =42=.
 A two-party connection is the default.
 Pass a =Vat= when the connection should participate in three-party handoff.
-The [[file:rpc.org][RPC]] page describes pipelining and cancellation. It also describes streaming and membranes. Levels 2 through 4 are on that page.
+The [[file:rpc.org][RPC]] page is the how-to for pipelining, cancellation, streaming, membranes, persistence, and three-party handoff.
+Its samples are =examples/guide/rpc-pipeline.ts=, =rpc-cancel.ts=, =rpc-stream.ts=, =rpc-membrane.ts=, =rpc-save.ts=, =rpc-restore.ts=, =rpc-tail.ts=, =rpc-tcp.ts=, =rpc-handoff.ts=, and =rpc-join.ts=.
 Live calls against a Cap'n Proto C++ 1.4.0 peer run from =interop/run_rpc_interop.sh= after =pixi run build-peer=.

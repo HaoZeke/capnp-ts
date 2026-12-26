@@ -1,55 +1,87 @@
 # `@haozeke/capnp-rpc`
 
-Cap'n Proto RPC vat for the pure TypeScript runtime (`@haozeke/capnp`),
-covering levels 1 through 3 over pluggable transports.
+Cap'n Proto RPC vat for the pure TypeScript runtime (`@haozeke/capnp`).
+Levels 1 through 3, over a transport you supply.
 
 Part of the [HaoZeke/capnp-ts](https://github.com/HaoZeke/capnp-ts) monorepo.
-See [docs/orgmode/rpc.org](../../docs/orgmode/rpc.org) for protocol design
-notes and [README.md](../../README.md) for the family parity table.
+The how-to is [docs/orgmode/rpc.org](../../docs/orgmode/rpc.org).
+The rendered manual is [capnp-ts.rgoswami.me](https://capnp-ts.rgoswami.me).
 
 ## Install
 
-The package is not on the npm registry. Every release has it as a tarball that
-npm and Bun install from its address, after the one of `@haozeke/capnp`: see
-[In a project](../../README.md#in-a-project) for the commands.
+`@haozeke/capnp` and `@haozeke/capnp-rpc` are not on the npm registry in 0.2.5.
+From a checkout of this repository:
 
-Node >= 18 or Bun. Pure ESM; no native addon.
+```console
+$ bun install
+$ bun run build
+$ bun examples/guide/rpc.ts
+```
 
-### TypeScript consumer settings
+In another project, after that build, install the two directories together.
+The packages are ESM. Set `"type": "module"` in that project's `package.json`.
+Node is 18 or newer.
 
-The published declarations reference `Symbol.dispose` and `AbortSignal`. When
-type-checking with `skipLibCheck: false`, include `esnext.disposable` (or
-`es2025`+) in `tsconfig.json` `compilerOptions.lib` and ensure `AbortSignal`
-is available via `DOM`, `@types/node`, or `@types/bun`.
+```console
+$ npm install /path/to/capnp-ts/packages/runtime /path/to/capnp-ts/packages/rpc
+```
 
-## Capabilities and levels
+From 0.2.6 the registry names work.
+This command is available from 0.2.6:
 
-- **Level 1**: `Vat`, `RpcConnection`, `Client`, `RpcPromise`, explicit
-  reference counting, promise pipelining, bidirectional `Resolve` and
-  `Disembargo`, call cancellation (`Finish`, `allowCancellation`,
-  `CallContext.signal`), outgoing and incoming tail calls
-  (`CallContext.tailCall`), abort/disconnect handling, streaming flow control
-  (`RpcStream`, fixed 64 KiB or transport send-buffer window, opt-in
-  `AdaptiveStreamWindow`), and membranes (`membrane`, `reverseMembrane`,
-  `MembranePolicy`, `RevocablePolicy`).
-- **Level 2**: `Persistent` interface (`savePersistent`, `servePersistent`),
-  matching Cap'n Proto C++ (no built-in SturdyRef registry).
-- **Level 3**: three-party handoff (`Provide`, `Accept` with embargo,
-  `thirdPartyHosted` introductions over `rpc-threeparty.capnp`) across vats.
-- **Level 4**: incoming `Join` is echoed as `unimplemented`, matching
-  Cap'n Proto C++ 1.4.0.
+```console
+$ npm install @haozeke/capnp
+$ npm install @haozeke/capnp-rpc
+```
+
+When you type-check with `skipLibCheck: false`, include `esnext.disposable` (or `es2025` or a later lib) in `compilerOptions.lib`.
+`AbortSignal` comes from `DOM`, `@types/node`, or `@types/bun`.
+
+## One call
+
+`examples/guide/rpc.ts` doubles a `UInt32` across `MemoryTransportPair`.
+You serve an `RpcServer` on one `RpcConnection`, take `bootstrap()` on the other, and `pump()` both ends.
+`Client.call` sends the method.
+`release` drops the capability.
+
+Further samples in `examples/guide/`:
+
+| File | What it prints |
+| --- | --- |
+| `rpc-pipeline.ts` | `7` |
+| `rpc-cancel.ts` | `1 canceled` |
+| `rpc-stream.ts` | `6` |
+| `rpc-tail.ts` | `41` |
+| `rpc-membrane.ts` | `42 revoked` |
+| `rpc-save.ts` | `ref-for-alice 42` |
+| `rpc-restore.ts` | `5` |
+| `rpc-tcp.ts` | `42` |
+| `rpc-handoff.ts` | `42` |
+| `rpc-join.ts` | `unimplemented` |
+
+## Levels
+
+- **Level 1.** `Vat`, `RpcConnection`, `Client`, `RpcPromise`, explicit reference counts, promise pipelining, `Resolve`, `Disembargo`, cancellation (`Finish`, `allowCancellation`, `CallContext.signal`), tail calls (`CallContext.tailCall`), abort and disconnect, streaming (`RpcStream`, 65536 byte window or `Transport.getSendBufferSize()`, opt-in `AdaptiveStreamWindow`), membranes (`membrane`, `reverseMembrane`, `MembranePolicy`, `RevocablePolicy`).
+- **Level 2.** `Persistent` (`savePersistent`, `servePersistent`, interface id `0xc8cb212fcd9f5691`). You keep SturdyRefs yourself. `ObsoleteSave` and `ObsoleteDelete` are answered `Unimplemented`.
+- **Level 3.** `Provide` and `Accept`, including `Accept.embargo`, over `rpc-threeparty.capnp`, when you pass a `Vat`. A connection with no `Vat` echoes those messages as `Unimplemented`.
+- **Level 4.** Incoming `Join` is echoed as `Unimplemented`, with or without a `Vat`, matching Cap'n Proto C++ 1.4.0.
 
 ## Tests
 
-From the monorepo root (after `bun run build`):
+From the repository root, after `bun run build`:
 
 ```console
 $ bun test packages/rpc
 ```
 
-Live bidirectional interop against a Cap'n Proto C++ 1.4.0 peer runs via
-`interop/run_rpc_interop.sh`.
+Live calls against Cap'n Proto C++ 1.4.0:
+
+```console
+$ pixi run rpc-interop
+```
+
+The commands and the scenario list are in [interop/README.md](../../interop/README.md).
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).

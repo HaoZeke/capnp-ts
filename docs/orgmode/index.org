@@ -35,7 +35,7 @@ three fields back from the flat message. A successful run prints
 - [[file:usage.org][Usage]] covers lists, codecs and builders.
 - [[file:reference.org][API reference]] lists the exports of all three packages.
 - [[file:architecture.org][Architecture]] traces a message through the wire format.
-- [[file:rpc.org][RPC]] describes calls between vats.
+- [[file:rpc.org][RPC]] is the how-to for calls, streaming, and the capnp-C++ peer.
 - [[file:parity.org][Cap'n Proto 1.4.0 parity]] lists the checks against the C++ implementation.
 - [[file:contributing.org][Contributing]] covers local checks and releases.
 
