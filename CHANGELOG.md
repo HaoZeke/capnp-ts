@@ -13,20 +13,21 @@ Pre-1.0 minor releases may include breaking API changes.
 ### Changed
 
 - Text encoding writes each byte of the output once. A large mixed message
-  encodes about 42 times as fast on Node and about 2.2 times as fast on Bun.
-  4 paired rounds were 22 to 47 times on Node and 1.9 to 2.7 times on Bun.
-  The text of that large mixed message is unchanged.
+  encodes about 45 times as fast on Node and about 2.7 times as fast on Bun
+  in the large encode-only run that also packs. 4 paired rounds of that run
+  were 25 to 73 times on Node and 2.3 to 5.3 times on Bun. The text of that
+  large mixed message is unchanged.
 - JSON numbers are written as digits, and the finished text is encoded once.
-  A large mixed message encodes about 35 times as fast on Node and about 5.6
-  times as fast on Bun. 4 paired rounds were 24 to 40 times on Node and 5.0
-  to 6.4 times on Bun. The bytes match Cap'n Proto 1.4.0.
+  A large mixed message encodes about 37 times as fast on Node and about 6.3
+  times as fast on Bun in that same run. 4 paired rounds were 25 to 62 times
+  on Node and 6.1 to 10.8 times on Bun. The bytes match Cap'n Proto 1.4.0.
 - A primitive list can be copied into a typed array in one call. The
   per-element getters are unchanged.
 - On Node, `pack` reads each word as 2 halves, so a full word and an
   empty word skip the byte loop. Across 7 large shapes, the medians of 4
-  paired rounds are 1.08 to 1.53 times. Bun keeps the byte loop. After a
-  288 byte scalar message, the 229424 byte struct list had a median of
-  0.388 ms. The bytes match Cap'n Proto 1.4.0.
+  paired rounds are 1.17 to 2.29 times. Bun keeps the byte loop. In that
+  run the 229424 byte struct list had a median of 0.232 ms. The bytes match
+  Cap'n Proto 1.4.0.
 
 ### Fixed
 
