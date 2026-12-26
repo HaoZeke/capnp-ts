@@ -651,6 +651,21 @@ function rewriteStructCounts(
   return Message.fromFlat(builder.toFlat()).root();
 }
 
+/** Record a bound group's scope on the encoded node, as C++ applyGroupScope does. */
+function rewriteGroupScope(proto: Ptr, scopeId: bigint): Ptr {
+  const dwords = proto.dwords < 4 ? 4 : proto.dwords;
+  const builder = new MessageBuilder();
+  const node = builder.initRoot(dwords, proto.pwords);
+  for (let i = 0; i < proto.dwords; i++) node.setU64(i * 8, proto.getU64(i * 8));
+  for (let k = 0; k < proto.pwords; k++) {
+    const child = proto.getP(k);
+    if (child.kind !== PtrKind.Null) node.setP(k, child);
+  }
+  node.setU64(16, scopeId);
+  node.setBool(224, true);
+  return Message.fromFlat(builder.toFlat()).root();
+}
+
 /**
  * Pointer-ness of a Type tag, matching Validator's brand check. A tag the
  * C++ switch does not name stays a pointer, so the binding is allowed.
@@ -2741,7 +2756,8 @@ export class SchemaLoader {
 
   /**
    * A group field may name only a group scoped to this struct.
-   * A placeholder is exempt until its real definition loads.
+   * A lazy placeholder may still become that group. A placeholder a
+   * dependency has already read is fully loaded, so it is not exempt.
    */
   private isGroupReferenceValid(groupId: bigint, parentId: bigint): boolean {
     if (parentId === 0n || groupId === parentId) return false;
@@ -2750,7 +2766,7 @@ export class SchemaLoader {
     const existing = this.rawNodes.get(groupId);
     if (!existing) return true;
     if (existing.which !== "struct") return false;
-    if (this.placeholders.has(groupId)) return true;
+    if (this.placeholderHidden(groupId)) return true;
     return existing.isGroup && existing.scopeId === parentId;
   }
 
@@ -2765,13 +2781,32 @@ export class SchemaLoader {
   private applyGroupScope(raw: RawNodeRecord): void {
     const parentId = this.groupScopes.get(raw.id);
     if (parentId === undefined || raw.which !== "struct") return;
-    Object.assign(raw, { scopeId: parentId, isGroup: true });
+    const slot = raw as { scopeId: bigint; isGroup: boolean; proto: Ptr };
+    const protoMatches =
+      slot.isGroup &&
+      slot.scopeId === parentId &&
+      slot.proto.kind === PtrKind.Struct &&
+      slot.proto.getBool(224) &&
+      slot.proto.getU64(16) === parentId;
+    slot.scopeId = parentId;
+    slot.isGroup = true;
+    if (!protoMatches && slot.proto.kind === PtrKind.Struct) {
+      slot.proto = rewriteGroupScope(slot.proto, parentId);
+    }
   }
 
   private recordGroupReference(groupId: bigint, parentId: bigint): void {
     if (!this.groupScopes.has(groupId)) this.groupScopes.set(groupId, parentId);
+    // C++ rewrites only a lazy placeholder. Doing so makes it a group, and the
+    // following load of that group then requires the new scope to fit it.
+    if (!this.placeholderHidden(groupId)) return;
     const existing = this.rawNodes.get(groupId);
-    if (existing && this.placeholders.has(groupId)) this.applyGroupScope(existing);
+    if (!existing || existing.which !== "struct") return;
+    this.applyGroupScope(existing);
+    const req = this.structSizeRequirements.get(groupId);
+    const dw = Math.max(existing.dataWordCount, req?.dataWordCount ?? 0);
+    const pw = Math.max(existing.pointerCount, req?.pointerCount ?? 0);
+    this.requireStructSize(parentId, dw, pw);
   }
 
   /** Hidden until a dependency read or a real node clears the placeholder. */

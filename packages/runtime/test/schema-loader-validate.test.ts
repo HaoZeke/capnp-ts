@@ -590,4 +590,166 @@ describe("SchemaLoader group scope", () => {
     expect(loader.has(mid)).toBe(false);
     expect(loader.has(outer)).toBe(true);
   });
+
+  test("a published placeholder is not claimed as a group", () => {
+    const ph = 0x3100n;
+    const host = 0x3101n;
+    const claim = 0x3102n;
+    const loader = new SchemaLoader();
+    loader.loadNode(
+      Message.fromFlat(
+        structNode({
+          id: host,
+          name: "host.capnp:Host",
+          pointers: 1,
+          fields: [
+            {
+              name: "p",
+              codeOrder: 0,
+              ordinal: 0,
+              kind: "struct",
+              structId: ph,
+              offset: 0,
+            },
+          ],
+        }),
+      ).root(),
+    );
+    loader.get(host).asStruct().getFields()[0]!.getType();
+    let thrown: unknown;
+    try {
+      loader.loadNode(
+        Message.fromFlat(
+          structNode({
+            id: claim,
+            name: "host.capnp:Claim",
+            dataWords: 1,
+            fields: [{ name: "g", codeOrder: 0, ordinal: 0, groupId: ph }],
+          }),
+        ).root(),
+      );
+    } catch (err) {
+      thrown = err;
+    }
+    expect(thrown).toBeInstanceOf(CapnpError);
+    expect((thrown as CapnpError).message).toContain(
+      "group field's type is not a group scoped to this struct",
+    );
+    expect(loader.has(claim)).toBe(false);
+    const placeholder = loader.get(ph).asStruct();
+    expect(placeholder.isGroup).toBe(false);
+    expect(placeholder.scopeId).toBe(0n);
+    expect(placeholder.getProto().getBool(224)).toBe(false);
+  });
+
+  test("a lazy wide placeholder grows the struct that claims it", () => {
+    const parent = 0x4100n;
+    const slot = 0x4101n;
+    const wide = 0x4102n;
+    const loader = new SchemaLoader();
+    loader.loadNode(
+      Message.fromFlat(
+        structNode({
+          id: wide,
+          name: "lazy.capnp:Wide",
+          dataWords: 3,
+          scopeId: slot,
+          isGroup: true,
+          fields: [{ name: "x", codeOrder: 0, ordinal: 0, kind: "u32", offset: 4 }],
+        }),
+      ).root(),
+    );
+    expect(loader.has(slot)).toBe(false);
+    loader.loadNode(
+      Message.fromFlat(
+        structNode({
+          id: parent,
+          name: "lazy.capnp:Claim",
+          dataWords: 1,
+          fields: [{ name: "g", codeOrder: 0, ordinal: 0, groupId: slot }],
+        }),
+      ).root(),
+    );
+    const claimed = loader.get(parent).asStruct();
+    expect(claimed.dataWordCount).toBe(3);
+    expect(claimed.getProto().getU16(14)).toBe(3);
+    const group = claimed.getFields()[0]!.getType().asStruct();
+    expect(group.dataWordCount).toBe(3);
+    expect(group.isGroup).toBe(true);
+    expect(group.scopeId).toBe(parent);
+    expect(group.getProto().getBool(224)).toBe(true);
+    expect(group.getProto().getU64(16)).toBe(parent);
+  });
+
+  test("a published placeholder is not rewritten into a group", () => {
+    const loader = new SchemaLoader();
+    const holder = 0x2200n;
+    const groupId = 0x2201n;
+    const parent = 0x2202n;
+    loader.loadNode(
+      Message.fromFlat(
+        structNode({
+          id: holder,
+          name: "pub.capnp:Holder",
+          pointers: 1,
+          fields: [
+            {
+              name: "s",
+              codeOrder: 0,
+              ordinal: 0,
+              kind: "struct",
+              structId: groupId,
+            },
+          ],
+        }),
+      ).root(),
+    );
+    const published = loader.get(holder).asStruct().getFields()[0]!.getType().asStruct();
+    expect(published.isGroup).toBe(false);
+    expect(published.scopeId).toBe(0n);
+    let thrown: unknown;
+    try {
+      loader.loadNode(
+        Message.fromFlat(
+          structNode({
+            id: parent,
+            name: "pub.capnp:Parent",
+            dataWords: 0,
+            fields: [{ name: "g", codeOrder: 0, ordinal: 0, groupId }],
+          }),
+        ).root(),
+      );
+    } catch (err) {
+      thrown = err;
+    }
+    expect(thrown).toBeInstanceOf(CapnpError);
+    expect((thrown as CapnpError).message).toContain(
+      "group field's type is not a group scoped to this struct",
+    );
+    expect(loader.has(parent)).toBe(false);
+    expect(published.isGroup).toBe(false);
+    expect(published.scopeId).toBe(0n);
+    expect(loader.get(groupId).asStruct()).toBe(published);
+  });
+
+  test("a lazy group placeholder records its scope on the encoded node", () => {
+    const loader = new SchemaLoader();
+    const parent = 0x2210n;
+    const groupId = 0x2211n;
+    loader.loadNode(
+      Message.fromFlat(
+        structNode({
+          id: parent,
+          name: "lazy.capnp:Parent",
+          dataWords: 1,
+          fields: [{ name: "g", codeOrder: 0, ordinal: 0, groupId }],
+        }),
+      ).root(),
+    );
+    const group = loader.dependency(groupId, null, new Map()).asStruct();
+    expect(group.isGroup).toBe(true);
+    expect(group.scopeId).toBe(parent);
+    expect(group.getProto().getBool(224)).toBe(true);
+    expect(group.getProto().getU64(16)).toBe(parent);
+  });
 });
