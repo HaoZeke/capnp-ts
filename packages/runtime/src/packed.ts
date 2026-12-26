@@ -8,7 +8,7 @@
  * zero or verbatim run does not cross those boundaries.
  */
 
-import { loadU32 } from "./endian.ts";
+import { loadI32, loadU32 } from "./endian.ts";
 import {
   CapnpError,
   DEFAULT_TRAVERSAL_WORDS,
@@ -120,7 +120,7 @@ function hasZeroByte(u: number): boolean {
  * of what it wrote. A word is read as two halves so a full or empty word is
  * one tag, not eight byte checks.
  */
-function packRange(
+function packRangeHalves(
   source: Uint8Array,
   start: number,
   end: number,
@@ -259,6 +259,65 @@ function copyVerbatimWord(source: Uint8Array, from: number, out: Uint8Array, to:
   out[to + 7] = d3;
   return true;
 }
+
+/**
+ * Byte-by-byte packer. Bun uses this one.
+ * A small message left the half-word packer slow on Bun, and a later large
+ * struct list stayed near 2.4 ms. This loop stays near 0.36 ms.
+ */
+function packRangeBytes(
+  source: Uint8Array,
+  start: number,
+  end: number,
+  out: Uint8Array,
+  at: number,
+): number {
+  let from = start;
+  let to = at;
+  while (from < end) {
+    const tagAt = to++;
+    let tag = 0;
+    for (let k = 0; k < WORD_BYTES; k++) {
+      const byte = source[from + k]!;
+      if (byte === 0) continue;
+      out[to++] = byte;
+      tag |= 1 << k;
+    }
+    out[tagAt] = tag;
+    from += WORD_BYTES;
+    if (tag !== 0 && tag !== 0xff) continue;
+
+    const runStart = from;
+    const runEnd = Math.min(end, from + MAX_RUN_WORDS * WORD_BYTES);
+    const countAt = to++;
+    if (tag === 0) {
+      while (from < runEnd && (loadI32(source, from) | loadI32(source, from + 4)) === 0) {
+        from += WORD_BYTES;
+      }
+    } else {
+      while (from < runEnd && copyFullWord(source, from, out, to)) {
+        from += WORD_BYTES;
+        to += WORD_BYTES;
+      }
+    }
+    out[countAt] = (from - runStart) / WORD_BYTES;
+  }
+  return to;
+}
+
+/** False at the second zero byte, which is where C++ ends a verbatim run. */
+function copyFullWord(source: Uint8Array, from: number, out: Uint8Array, to: number): boolean {
+  let zeros = 0;
+  for (let k = 0; k < WORD_BYTES; k++) {
+    const byte = source[from + k]!;
+    if (byte === 0 && ++zeros > 1) return false;
+    out[to + k] = byte;
+  }
+  return true;
+}
+
+const packRange =
+  (globalThis as { Bun?: unknown }).Bun === undefined ? packRangeHalves : packRangeBytes;
 
 export function pack(input: Uint8Array, opts?: PackOptions): Uint8Array {
   if (input.length % WORD_BYTES !== 0) {

@@ -20,9 +20,11 @@ Pre-1.0 minor releases may include breaking API changes.
   times as fast on Bun. The bytes match Cap'n Proto 1.4.0.
 - A primitive list can be copied into a typed array in one call. The
   per-element getters are unchanged.
-- `pack` reads each word as two halves, so a full word and an empty word
-  skip the byte loop. Large packs are about 1.2 to 2.2 times as fast on
-  Node. The bytes match Cap'n Proto 1.4.0.
+- On Node, `pack` reads each word as two halves, so a full word and an
+  empty word skip the byte loop. Large packs are about 1.2 to 2.2 times
+  as fast. Bun keeps the byte loop. A small message left the half-word
+  packer slow for a later large struct list. The bytes match Cap'n Proto
+  1.4.0.
 
 ### Security
 
