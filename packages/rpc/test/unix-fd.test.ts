@@ -23,7 +23,22 @@ function compileSo(): string | undefined {
   return so;
 }
 
-function buildPeer(): { so: string; peer: string } | undefined {
+function capnpPrefixEnv(): NodeJS.ProcessEnv {
+  const which = spawnSync("which", ["capnp"], { encoding: "utf8" });
+  if (which.status !== 0 || which.stdout.trim().length === 0) return { ...process.env };
+  const prefix = dirname(dirname(which.stdout.trim()));
+  const lib = join(prefix, "lib");
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  env.PKG_CONFIG_PATH = [join(lib, "pkgconfig"), process.env.PKG_CONFIG_PATH]
+    .filter((part) => part && part.length > 0)
+    .join(":");
+  env.LD_LIBRARY_PATH = [lib, process.env.LD_LIBRARY_PATH]
+    .filter((part) => part && part.length > 0)
+    .join(":");
+  return env;
+}
+
+function buildPeer(): { so: string; peer: string; env: NodeJS.ProcessEnv } | undefined {
   const so = compileSo();
   if (so === undefined) return undefined;
   const dir = mkdtempSync(join(tmpdir(), "fd-peer-"));
@@ -35,6 +50,12 @@ function buildPeer(): { so: string; peer: string } | undefined {
     { encoding: "utf8" },
   );
   if (gen.status !== 0) return undefined;
+  const env = capnpPrefixEnv();
+  const flags = spawnSync("pkg-config", ["--cflags", "--libs", "capnp-rpc"], {
+    encoding: "utf8",
+    env,
+  });
+  if (flags.status !== 0) return undefined;
   const cxx = spawnSync(
     "g++",
     [
@@ -45,11 +66,12 @@ function buildPeer(): { so: string; peer: string } | undefined {
       join(dir, "fdcap.capnp.c++"),
       "-I",
       dir,
-      ...spawnSync("pkg-config", ["--cflags", "--libs", "capnp-rpc"], { encoding: "utf8" }).stdout.trim().split(/\s+/),
+      ...flags.stdout.trim().split(/\s+/).filter((part) => part.length > 0),
     ],
+    { env },
   );
   if (cxx.status !== 0) return undefined;
-  return { so, peer };
+  return { so, peer, env };
 }
 
 describe("unix socket attached fd", () => {
@@ -57,7 +79,11 @@ describe("unix socket attached fd", () => {
     const built = buildPeer();
     expect(built).toBeDefined();
     const sock = join(mkdtempSync(join(tmpdir(), "fd-sock-")), "peer.sock");
-    const child = Bun.spawn([built!.peer, sock], { stdout: "pipe", stderr: "pipe" });
+    const child = Bun.spawn([built!.peer, sock], {
+      stdout: "pipe",
+      stderr: "pipe",
+      env: built!.env,
+    });
     const reader = child.stdout.getReader();
     const { value } = await reader.read();
     expect(new TextDecoder().decode(value)).toContain("ready");

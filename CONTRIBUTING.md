@@ -21,6 +21,8 @@ git clone https://github.com/HaoZeke/capnp-ts.git
 cd capnp-ts
 bun install
 bun run build
+bash scripts/install-capnproto.sh
+export PATH="$HOME/.local/capnproto-1.4.0/bin:$PATH"
 bun run test
 ```
 
@@ -28,7 +30,15 @@ bun run test
 runtime/codegen/RPC suites; bare `bun test` at the workspace root also
 preloads `scripts/test-preload.ts` when `dist/` is missing. Run `bun run build`
 before invoking `./packages/runtime/bin/capnp-ts.mjs` or
-`./packages/codegen/bin/capnpc-ts.mjs` directly. To run the optional
+`./packages/codegen/bin/capnpc-ts.mjs` directly.
+The rpc suite compiles 2 Cap'n Proto 1.4.0 peers.
+Those tests take the library prefix from `which capnp`.
+The echo vat sets `LD_LIBRARY_PATH` from that prefix.
+The unix peer sets `PKG_CONFIG_PATH` and `LD_LIBRARY_PATH` from that prefix.
+`bun run test` passes when `PATH` contains that `bin` directory and those 2 variables are unset.
+When `capnp` is missing and the echo vat binary is not already built, `packages/rpc/test/unimplemented-echo.test.ts` throws `capnp is not on PATH`.
+When `capnp` is missing and the echo vat binary is already built, the echo vat test leaves `LD_LIBRARY_PATH` as it is.
+To run the optional
 pycapnp bidirectional interop suite locally, provision the venv and fixtures:
 
 ```console

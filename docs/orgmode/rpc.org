@@ -1,120 +1,1000 @@
 #+title: RPC
 #+options: toc:2 num:nil
 
-=@haozeke/capnp-rpc= is the vat. It follows the reference implementation,
-capnp-C++, closely enough that the same interaction gives the same result
-on either side; =interop/run_rpc_interop.sh= runs a C++ peer against this
-vat in both directions to keep that true.
+=@haozeke/capnp-rpc= is the Cap'n Proto RPC vat for =@haozeke/capnp=.
+You import it from the package root.
+A connection with no =Vat= is two-party.
+You pass one shared =Vat= when a capability must move to a third connection.
+The protocol notes below match the code at 0.2.6.
+The rendered manual is at https://capnp-ts.rgoswami.me.
 
-* The capability layer
+The programs in this page are the files under =examples/guide/= whose names start with =rpc=.
+You run each one with =bun= from the repository root, after =bun run build=.
+Field numbers in the samples are the offsets the server reads.
+Interface id =0x1234n= and method 0 are the ids the sample agrees on.
+A generated client, such as =AdderClient= in =interop/adder.capnp.ts=, fills in the ids from the schema.
 
-A capability is a =ClientHook=. Whatever it is (an object in this process,
-an import from the peer, a promise, a call's pipelined result, a membrane's
-wrapper, a broken stub) a caller sees the same operations: =call=,
-=getResolved=, =whenMoreResolved=, =addRef= and =release=. =Client= and
-=RpcPromise= are the handles applications hold.
+* Install
 
-Reference counts are explicit because JavaScript cannot run code when a
-value goes unreachable. Whoever receives a hook owns one reference and
-calls =release()=; keeping one longer takes =addRef()=. A call keeps its
-target alive until it returns.
+=@haozeke/capnp=, =@haozeke/capnpc-ts=, and =@haozeke/capnp-rpc= are not on the npm registry in 0.2.6.
+You install them from a checkout of https://github.com/HaoZeke/capnp-ts.
 
-* Calls, pipelining, cancellation
+#+begin_src console
+$ git clone https://github.com/HaoZeke/capnp-ts.git
+$ cd capnp-ts
+$ bun install
+$ bun run build
+#+end_src
 
-=RpcConnection.bootstrap()= returns the peer's bootstrap capability at
-once; a call on it, or on a capability inside an unreturned answer
-(=RpcPromise.pipeline(...)=), goes out as a =promisedAnswer= before the
-answer is back.
+=bun run build= writes =packages/runtime/dist= and =packages/rpc/dist=.
+The samples import those builds through the workspace.
 
-Dropping the last interest in a call (=RpcPromise.release()=) sends
-=Finish=. If the answer had not returned, =releaseResultCaps= is set and
-the callee may cancel; if it had, the results are held as imports of our
-own and are released with =Release= when they are dropped. This is
-capnp-C++'s rule.
+You pack the checkout, then another project installs the tarballs.
+The README section From a GitHub checkout runs =bun install=, =bun run build=, and =bun pm pack=.
+=@haozeke/capnpc-ts= and =@haozeke/capnp-rpc= depend on =@haozeke/capnp=.
+Put =haozeke-capnp-0.2.6.tgz= in =overrides=, because npm asks the registry for that dependency.
+The packages are ESM.
+Set ="type": "module"= in that project's =package.json=.
+Node is 18 or newer.
+=npm install @haozeke/capnp= returns 404.
+=npm install @haozeke/capnp-rpc= returns 404.
+The first npm publish is 0.2.6.
 
-A server opts in to cancellation per call with =ctx.allowCancellation()=;
-a canceled call's =ctx.signal= then aborts and the vat answers with
-=Return.canceled= so the caller can drop the question table entry.
-Without it a canceled call runs to completion and its results are
-discarded, which is also what capnp-C++ does by default.
+When you type-check with =skipLibCheck: false=, put =esnext.disposable= or =es2025= or a later lib in =compilerOptions.lib=.
+=AbortSignal= comes from =DOM=, =@types/node=, or =@types/bun=.
 
-* Promises, Resolve, embargo, shortening
+* One call
 
-A capability the server cannot yet name is exported as =senderPromise=
-and later announced with =Resolve=. Calls made on it in between are
-queued and delivered in order. When a promise resolves to a capability
-hosted by the receiver, and calls were already in flight through the
-sender, the receiver sends =Disembargo= and holds new calls until it comes
-back, so none overtakes an earlier one.
+You implement =RpcServer.dispatch=.
+You write the result struct and return.
+You throw an =RpcError= to send an exception.
+=MemoryTransportPair= is the 2 ends of one in-process connection.
+=new RpcConnection(pair.b, server)= serves =server= as the bootstrap.
+=bootstrap()= sends =Bootstrap= and returns a =Client= you can call before the answer is back.
+=pump()= reads every frame waiting on that connection.
+=Client.call= sends one =Call=.
+You drop the result with =payload.release()= and the capability with =cap.release()=.
 
-Chains shorten: a capability written into a message is looked through to
-its most resolved hook first, so a resolved promise goes out as its target
-and a promise that resolves to another promise exports the second. Tail
-calls work in both directions: calls forwarded back to the caller (via
-=CallContext.tailCall= or a promise resolving back to the caller) are sent
-with =sendResultsTo.yourself= and answered immediately with
-=takeFromOtherQuestion=, and incoming =yourself= calls are held and
-answered with =resultsSentElsewhere=.
+#+begin_src console
+$ bun examples/guide/rpc.ts
+#+end_src
 
-* Broken capabilities, abort, disconnect
+#+begin_src typescript
+import type { Ptr, StructBuilder } from "@haozeke/capnp";
+import { MemoryTransportPair, RpcConnection, type RpcServer } from "@haozeke/capnp-rpc";
 
-=newBrokenCap= makes a capability whose calls fail with one error, and an
-exception thrown by a pipelined or resolved target breaks what depends on
-it. =RpcConnection.abort(error)= sends =Abort= and disconnects; a received
-=Abort=, an over-release, or a closed transport does the same without
-sending (over-release and protocol errors send =Abort= first). On
-disconnect every outstanding question and pending embargo fails with a
-=disconnected= error, every import becomes broken, and everything exported
-is released.
+class Doubler implements RpcServer {
+  dispatch(
+    _interfaceId: bigint,
+    _methodId: number,
+    params: Ptr,
+    results: StructBuilder,
+  ): void {
+    results.setU32(0, params.getU32(0) * 2);
+  }
+}
+
+const pair = new MemoryTransportPair();
+const caller = new RpcConnection(pair.a);
+const callee = new RpcConnection(pair.b, new Doubler());
+const cap = caller.bootstrap();
+callee.pump();
+caller.pump();
+
+const pending = cap.call(0x1234n, 0, (params) => {
+  params.setU32(0, 21);
+});
+callee.pump();
+caller.pump();
+const payload = await pending;
+const value = payload.content.getU32(0);
+payload.release();
+cap.release();
+if (value !== 42) throw new Error(`rpc result ${value}`);
+console.log(value);
+#+end_src
+
+The process prints =42=.
+The same program is on the [[file:usage.org][Usage]] page.
+
+=pumpOnce()= reads 1 frame and returns false when none is waiting.
+=pumpTurns()= reads 1 frame, then schedules the next read as a microtask when more frames are waiting.
+On a socket you call =pump()= from the =data= handler, which is what the TCP sample does.
+
+* A TCP peer
+
+=StreamTransport= frames a byte stream.
+You pass a function that writes bytes to the peer.
+=feed= takes the next chunk, in whatever size the socket delivered.
+=frameLength= returns the size of the frame at the start of a buffer, or 0 when the chunk is short.
+It throws when the segment table promises more than 8388608 words.
+That is the default traversal limit, 8 Mi words.
+=feed= throws that error.
+=disconnected= stays =undefined=, and the transport sends nothing.
+The connection stays up.
+A frame that =pump= has accepted, and then cannot read, is a protocol error.
+=pump= aborts the connection for that frame.
+
+#+begin_src console
+$ bun examples/guide/rpc-tcp.ts
+#+end_src
+
+#+begin_src typescript
+import { connect, createServer, type Socket } from "node:net";
+import type { Ptr, StructBuilder } from "@haozeke/capnp";
+import { RpcConnection, RpcError, StreamTransport, type RpcServer } from "@haozeke/capnp-rpc";
+
+class Doubler implements RpcServer {
+  dispatch(_interfaceId: bigint, _methodId: number, params: Ptr, results: StructBuilder): void {
+    results.setU32(0, params.getU32(0) * 2);
+  }
+}
+
+function attach(sock: Socket, bootstrap?: RpcServer): RpcConnection {
+  const transport = new StreamTransport((bytes) => {
+    if (!sock.destroyed) sock.write(bytes);
+  });
+  const conn = new RpcConnection(transport, bootstrap);
+  sock.on("data", (chunk: Buffer) => {
+    transport.feed(new Uint8Array(chunk));
+    conn.pump();
+  });
+  sock.on("close", () => {
+    conn.disconnect(new RpcError("connection closed", "disconnected"));
+  });
+  sock.on("error", () => {
+    conn.disconnect(new RpcError("connection closed", "disconnected"));
+  });
+  return conn;
+}
+
+const server = createServer((sock) => {
+  attach(sock, new Doubler());
+});
+await new Promise<void>((resolve) => {
+  server.listen(0, "127.0.0.1", () => resolve());
+});
+const address = server.address();
+if (address === null || typeof address === "string") throw new Error("no port");
+const sock = await new Promise<Socket>((resolve, reject) => {
+  const next = connect({ host: "127.0.0.1", port: address.port });
+  next.once("connect", () => resolve(next));
+  next.once("error", reject);
+});
+const caller = attach(sock);
+const cap = caller.bootstrap();
+const pending = cap.call(0x1234n, 0, (params) => {
+  params.setU32(0, 21);
+});
+const payload = await pending;
+const value = payload.content.getU32(0);
+payload.release();
+cap.release();
+sock.end();
+await new Promise<void>((resolve) => {
+  server.close(() => resolve());
+});
+if (value !== 42) throw new Error(`tcp ${value}`);
+console.log(value);
+#+end_src
+
+The process prints =42=.
+
+=abort(error)= sends =Abort= and then disconnects.
+=disconnect(error)= fails outstanding work and does not send.
+=disconnected= is that =RpcError=, or =undefined= while the connection is up.
+On disconnect every outstanding question fails, every import becomes broken, and every export is released.
+An over-release and a protocol error send =Abort= first.
+A received =Abort= is sent back, and the connection then disconnects.
+The reply keeps the exception type.
+The sent reason gains the prefix =remote exception:= and a space when that prefix is absent.
+A reason that already has the prefix is sent back unchanged.
+A closed transport disconnects and does not send =Abort=.
+Cap'n Proto 1.4.0 =handleAbort= throws the received exception.
+
+* Pipelining
+
+=RpcPromise.pipeline(field)= is the capability in that pointer field of the results.
+The number is a pointer index.
+=pipeline(0)= is pointer 0.
+The =Call= goes out with target =promisedAnswer= before the factory's =Return= is back.
+An empty path is the result content itself.
+A bootstrap answer only accepts an empty path.
+Any other path becomes a broken capability with the text =Invalid pipeline transform.=
+
+#+begin_src console
+$ bun examples/guide/rpc-pipeline.ts
+#+end_src
+
+#+begin_src typescript
+import type { Ptr, StructBuilder } from "@haozeke/capnp";
+import {
+  type CallContext,
+  Client,
+  MemoryTransportPair,
+  RpcConnection,
+  type RpcServer,
+} from "@haozeke/capnp-rpc";
+
+const IFACE = 0x1234n;
+
+class Counter implements RpcServer {
+  seen: number[] = [];
+  dispatch(_interfaceId: bigint, _methodId: number, params: Ptr, results: StructBuilder): void {
+    const n = params.getU32(0);
+    this.seen.push(n);
+    results.setU32(0, n + 1);
+  }
+}
+
+class Factory implements RpcServer {
+  made: Counter[] = [];
+  dispatch(
+    _interfaceId: bigint,
+    _methodId: number,
+    _params: Ptr,
+    _results: StructBuilder,
+    ctx: CallContext,
+  ): void {
+    const counter = new Counter();
+    this.made.push(counter);
+    ctx.setResultCap(ctx.initResults(0, 1), 0, Client.local(counter).hook);
+  }
+}
+
+async function settle(a: RpcConnection, b: RpcConnection): Promise<void> {
+  for (let quiet = 0; quiet < 3; ) {
+    const moved = a.pump() + b.pump();
+    await new Promise((resolve) => setImmediate(resolve));
+    quiet = moved === 0 ? quiet + 1 : 0;
+  }
+}
+
+const factory = new Factory();
+const pair = new MemoryTransportPair();
+const caller = new RpcConnection(pair.a);
+const callee = new RpcConnection(pair.b, factory);
+const counter = caller.bootstrap().call(IFACE, 0).pipeline(0);
+const pending = counter.call(IFACE, 0, (params) => {
+  params.setU32(0, 6);
+});
+await settle(caller, callee);
+const payload = await pending;
+const value = payload.content.getU32(0);
+payload.release();
+counter.release();
+if (value !== 7 || factory.made[0]?.seen[0] !== 6) throw new Error(`pipeline ${value}`);
+console.log(value);
+#+end_src
+
+The process prints =7=.
+
+=sendCall(importId, interfaceId, methodId, fill, paramsDwords, paramsPwords)= is the same call addressed by import id.
+You pass the parameter struct's word counts.
+The default is 1 data word and 1 pointer word.
+A second =Int64= needs 2 data words.
+A size that is short drops the field past the end and does not throw.
+=isAnswered=, =isFailed=, =answerError=, and =answerContent= read that question.
+=answerCapId(questionId, pointerIndex)= is the import id of a capability in the answer, or -1 when there is none.
+
+* Cancellation
+
+=ctx.allowCancellation()= opts this call in.
+You can also return ={ allowCancellation: true }= from =dispatch=.
+=ctx.signal= aborts when the caller drops the call.
+=RpcPromise.release()= sends =Finish=.
+When the answer has not arrived, =releaseResultCaps= is set and the callee may cancel.
+The server then answers =Return.canceled=.
+You already dropped the promise, so that =Return= settles it with an empty payload.
+The connection stays up.
+A =Return.canceled= for a call you still hold aborts the connection.
+The text is =Return message falsely claims call was canceled.=
+
+Without =allowCancellation= the call runs to completion and the results are discarded.
+That is also what capnp-C++ does when the method does not allow cancellation.
+
+#+begin_src console
+$ bun examples/guide/rpc-cancel.ts
+#+end_src
+
+#+begin_src typescript
+import type { Ptr, StructBuilder } from "@haozeke/capnp";
+import {
+  type CallContext,
+  MemoryTransportPair,
+  RpcConnection,
+  type RpcServer,
+} from "@haozeke/capnp-rpc";
+
+class Slow implements RpcServer {
+  started = 0;
+  aborted = 0;
+  dispatch(
+    _interfaceId: bigint,
+    _methodId: number,
+    _params: Ptr,
+    _results: StructBuilder,
+    ctx: CallContext,
+  ): Promise<void> {
+    this.started++;
+    ctx.allowCancellation();
+    ctx.signal.addEventListener("abort", () => {
+      this.aborted++;
+    });
+    return new Promise(() => {});
+  }
+}
+
+async function settle(a: RpcConnection, b: RpcConnection): Promise<void> {
+  for (let quiet = 0; quiet < 3; ) {
+    const moved = a.pump() + b.pump();
+    await new Promise((resolve) => setImmediate(resolve));
+    quiet = moved === 0 ? quiet + 1 : 0;
+  }
+}
+
+const slow = new Slow();
+const pair = new MemoryTransportPair();
+const caller = new RpcConnection(pair.a);
+const callee = new RpcConnection(pair.b, slow);
+const pending = caller.bootstrap().call(0x1234n, 0);
+const outcome = pending.then(
+  (payload) => {
+    payload.release();
+    return "acked";
+  },
+  (error: Error) => error.message,
+);
+await settle(caller, callee);
+if (slow.started !== 1) throw new Error("call did not start");
+pending.release();
+await settle(caller, callee);
+const message = await outcome;
+if (slow.aborted !== 1 || message !== "acked" || caller.disconnected !== undefined) {
+  throw new Error(`cancel aborted=${slow.aborted} message=${message}`);
+}
+console.log(`${slow.aborted} canceled`);
+#+end_src
+
+The process prints =1 canceled=.
+
+* Promises and tail calls
+
+=Client.fromPromise= queues calls until the promise settles, and delivers them in order.
+A server that cannot yet name a capability exports it as =senderPromise= and later sends =Resolve=.
+Calls made in between stay queued and run in order.
+When the promise resolves to a capability the receiver hosts, and calls were already in flight through the sender, the receiver sends =Disembargo= and holds new calls until that message comes back.
+
+A capability written into a message is shortened to its most resolved hook first.
+A resolved promise goes out as its target.
+A promise that resolves to another local promise sends no =Resolve= while that promise is unsettled and not yet exported.
+One =Resolve= names the final target once the chain settles.
+
+=ctx.tailCall= forwards this call.
+When the target lives on the same connection the call arrived on, the vat sends =sendResultsTo.yourself= and answers at once with =takeFromOtherQuestion=.
+An incoming =yourself= call is held and answered with =resultsSentElsewhere=.
+You do not call =initResults= or write the result struct before =tailCall=.
+That throws =Can't call tailCall() after initializing the results struct.=
+
+#+begin_src console
+$ bun examples/guide/rpc-tail.ts
+#+end_src
+
+#+begin_src typescript
+import type { Ptr, StructBuilder } from "@haozeke/capnp";
+import {
+  type CallContext,
+  Client,
+  MemoryTransportPair,
+  RpcConnection,
+  type RpcServer,
+} from "@haozeke/capnp-rpc";
+
+const IFACE = 0x1234n;
+
+class Counter implements RpcServer {
+  seen: number[] = [];
+  dispatch(_interfaceId: bigint, _methodId: number, params: Ptr, results: StructBuilder): void {
+    const n = params.getU32(0);
+    this.seen.push(n);
+    results.setU32(0, n + 1);
+  }
+}
+
+class Proxy implements RpcServer {
+  dispatch(
+    interfaceId: bigint,
+    methodId: number,
+    params: Ptr,
+    _results: StructBuilder,
+    ctx: CallContext,
+  ): Promise<void> {
+    const cap = new Client(ctx.getCap(params.getP(0)));
+    const n = params.getU32(0);
+    return ctx.tailCall(cap, interfaceId, methodId, (forward) => {
+      forward.setU32(0, n);
+    }, 1, 0).finally(() => cap.release());
+  }
+}
+
+async function settle(a: RpcConnection, b: RpcConnection): Promise<void> {
+  for (let quiet = 0; quiet < 3; ) {
+    const moved = a.pump() + b.pump();
+    await new Promise((resolve) => setImmediate(resolve));
+    quiet = moved === 0 ? quiet + 1 : 0;
+  }
+}
+
+const local = new Counter();
+const pair = new MemoryTransportPair();
+const caller = new RpcConnection(pair.a);
+const callee = new RpcConnection(pair.b, new Proxy());
+const pending = caller.bootstrap().call(
+  IFACE,
+  0,
+  (params, caps) => {
+    params.setU32(0, 40);
+    caps.setCap(params, 0, Client.local(local).hook);
+  },
+  1,
+  1,
+);
+await settle(caller, callee);
+const payload = await pending;
+const value = payload.content.getU32(0);
+payload.release();
+if (value !== 41 || local.seen[0] !== 40) throw new Error(`tail ${value}`);
+console.log(value);
+#+end_src
+
+The process prints =41=.
+The counter runs in the caller.
+The server only forwards.
 
 * Streaming
 
-A =-> stream= method returns nothing; what matters is that a sender
-cannot run ahead of the receiver. =Client.callStreaming= (and =RpcStream=)
-sends at once and resolves when the bytes in flight (each message's size,
-until its =Return= comes back) are within the window plus the largest
-message sent, as capnp-C++'s flow controller does. The first failure is
-kept and later sends reject with it. =Client.flush()= is =waitAllAcked=,
-which still resolves once those acks settle.
+A =-> stream= method returns nothing useful.
+The sender must not run ahead of the receiver.
+=RpcServer.isStreaming= returns true for that method, or you return ={ streaming: true }= from =dispatch=.
+=Client.callStreaming= and =RpcStream.send= send at once.
+The promise resolves when the bytes in flight are within the window plus the largest message sent so far.
+The first failure is kept.
+Later sends reject with it.
+=Client.flush= and =RpcStream.finish= resolve when those acks settle, including after a failure.
 
-On the serving side a method that declares itself streaming
-(=RpcServer.isStreaming=, or a =DispatchResult= with =streaming=) makes
-later calls wait for it, and its failure breaks the capability, so the
-error also reaches the next ordinary call. The default window matches
-capnp-C++ two-party: =Transport.getSendBufferSize()= when the transport
-reports one, otherwise a fixed 64 KiB. =AdaptiveStreamWindow= is not the
-default; pass it, a fixed number, or another =WindowGetter= via the
-=streamWindow= option to opt in. Once a stream call has failed, later
-sends reject with that error and =waitAllAcked= still resolves when the
-outstanding acks settle.
+On the server, later calls wait for the streaming call.
+A failure breaks the capability, so the next ordinary call sees it too.
+
+The default window is =Transport.getSendBufferSize()= when the transport reports a positive size, and otherwise =DEFAULT_STREAM_WINDOW=, which is 65536 bytes.
+=AdaptiveStreamWindow= is not the default.
+You opt in with the =streamWindow= option: a number, a function, or a =WindowGetter=.
+=new AdaptiveStreamWindow()= starts at 65536 bytes and grows to at most =MAX_ADAPTIVE_STREAM_WINDOW=, which is 4194304 bytes.
+
+#+begin_src typescript
+new RpcConnection(transport, server, undefined, {
+  streamWindow: new AdaptiveStreamWindow(),
+});
+#+end_src
+
+=setFlowLimit(words)= stops reads while incoming calls in flight exceed that many words.
+The default is unlimited.
+=setTraceEncoder= fills =Exception.trace= on exceptions this side sends.
+
+#+begin_src console
+$ bun examples/guide/rpc-stream.ts
+#+end_src
+
+#+begin_src typescript
+import type { Ptr, StructBuilder } from "@haozeke/capnp";
+import {
+  type CallContext,
+  MemoryTransportPair,
+  RpcConnection,
+  RpcStream,
+  type RpcServer,
+} from "@haozeke/capnp-rpc";
+
+const IFACE = 0x1234n;
+const WRITE = 0;
+const DONE = 1;
+
+class Sink implements RpcServer {
+  total = 0;
+  isStreaming(_interfaceId: bigint, methodId: number): boolean {
+    return methodId === WRITE;
+  }
+  dispatch(
+    _interfaceId: bigint,
+    methodId: number,
+    params: Ptr,
+    _results: StructBuilder,
+    ctx: CallContext,
+  ): void {
+    if (methodId === WRITE) {
+      this.total += params.getData(0).length;
+      return;
+    }
+    ctx.initResults(1, 0).setU64(0, BigInt(this.total));
+  }
+}
+
+async function settle(a: RpcConnection, b: RpcConnection): Promise<void> {
+  for (let quiet = 0; quiet < 3; ) {
+    const moved = a.pump() + b.pump();
+    await new Promise((resolve) => setImmediate(resolve));
+    quiet = moved === 0 ? quiet + 1 : 0;
+  }
+}
+
+const sink = new Sink();
+const pair = new MemoryTransportPair();
+const caller = new RpcConnection(pair.a);
+const callee = new RpcConnection(pair.b, sink);
+const cap = caller.bootstrap();
+await settle(caller, callee);
+const stream = new RpcStream(cap);
+const sends = [1, 2, 3].map((n) =>
+  stream.send(IFACE, WRITE, (params) => {
+    params.setU32(0, n);
+    params.setData(0, new Uint8Array(n));
+  }),
+);
+await settle(caller, callee);
+await Promise.all(sends);
+await stream.finish();
+const done = cap.call(IFACE, DONE);
+await settle(caller, callee);
+const payload = await done;
+const total = payload.content.getU64(0);
+payload.release();
+cap.release();
+if (total !== 6n || sink.total !== 6) throw new Error(`stream total ${total}`);
+console.log(total.toString());
+#+end_src
+
+The process prints =6=.
+That is 1 + 2 + 3 bytes.
+
+* Reference counts
+
+JavaScript does not run code when a value becomes unreachable, so counts are explicit.
+You own 1 reference on a =Client= or =ClientHook= you receive.
+=release()= drops it.
+=dup()= adds 1 and returns a second handle.
+=Symbol.dispose= calls =release=.
+=payload.release()= drops the capabilities inside a result.
+The connection owns 1 reference on the bootstrap you passed in.
+A call keeps its target alive until it returns.
+=newBrokenCap(error)= and =Client.broken(error)= make a capability whose calls fail with that error.
+=Client.isBroken= is true once the resolved hook has =brokenError=.
+=whenResolved()= waits until the capability is no longer a pending promise.
 
 * Membranes
 
-=membrane.ts= ports =capnp/membrane.h=. =membrane(client, policy)= wraps
-everything that crosses it, in either direction, in the same membrane;
-=reverseMembrane= is its inverse. A capability that crosses and comes
-back is unwrapped to the original. =MembranePolicy= decides each call
-(=inboundCall=, =outboundCall=: proceed, redirect, or throw) and supplies
-revocation (=onRevoked=, which rejects). =RevocablePolicy= is the common
-case. On revocation calls in flight are canceled with the error, every
-wrapper fails with it, and the capability inside is released.
+=membrane(client, policy)= takes your reference and returns a wrapped =Client=.
+Every capability that crosses the membrane, in parameters or in results, is wrapped in the same membrane.
+=reverseMembrane= is the inverse.
+A capability that crosses and comes back is unwrapped to the original.
+=copyIntoMembrane= and =copyOutOfMembrane= do that walk for one =Payload=.
 
-* Level 2: persistence
+=MembranePolicy.inboundCall= and =outboundCall= decide each call.
+You return =undefined= to proceed, a =Client= to redirect, or you throw to fail the call.
+The two directions should agree, or a promise that later resolves across the membrane is treated differently from its resolution.
+=onRevoked= is a promise that rejects when you revoke.
+=RevocablePolicy.revoke= rejects it.
+The rejection is observed on a later turn.
+Calls in flight are canceled with that error, later calls fail with it, and the capability inside is released.
 
-capnp-C++ implements only the interface half of level 2:
-=capnp/persistent.capnp= defines =Persistent(SturdyRef, Owner)= with one
-method, =save=, and the application implements it. It has no SturdyRef
-registry and no restore: the draft =ObsoleteSave= and =ObsoleteDelete=
-messages are answered =Unimplemented=, and =Bootstrap= replaced restore.
-This package is the same. =savePersistent= calls =save= and
-=servePersistent= answers it; what a SturdyRef is, where it is kept and
-how it becomes a capability again belong to the application's realm.
+#+begin_src console
+$ bun examples/guide/rpc-membrane.ts
+#+end_src
 
-* Levels 3 and 4
+#+begin_src typescript
+import type { Ptr, StructBuilder } from "@haozeke/capnp";
+import { Client, membrane, RevocablePolicy, type RpcServer } from "@haozeke/capnp-rpc";
 
-capnp-C++ answers =Provide=, =Accept= and =Join= with =Unimplemented=.
-This package does the same for =Join=, with or without a =Vat=. Level 3
-is both halves of the handoff, including =Accept.embargo=, over the
-=rpc-threeparty.capnp= network layer, tested as a three-vat handoff.
-Because no capnp-C++ peer implements level 3, it is tested between
-instances of this vat, with frames the reference =capnp= CLI encodes.
+class Doubler implements RpcServer {
+  calls = 0;
+  dispatch(_interfaceId: bigint, _methodId: number, params: Ptr, results: StructBuilder): void {
+    this.calls++;
+    results.setU32(0, params.getU32(0) * 2);
+  }
+}
+
+const server = new Doubler();
+const policy = new RevocablePolicy();
+const wrapped = membrane(Client.local(server), policy);
+const first = await wrapped.call(0x1234n, 0, (params) => {
+  params.setU32(0, 21);
+});
+const value = first.content.getU32(0);
+first.release();
+policy.revoke("revoked");
+await new Promise((resolve) => setImmediate(resolve));
+let rejected = "";
+try {
+  await wrapped.call(0x1234n, 0, (params) => {
+    params.setU32(0, 1);
+  });
+} catch (error) {
+  rejected = error instanceof Error ? error.message : String(error);
+}
+wrapped.release();
+if (value !== 42 || server.calls !== 1 || rejected !== "revoked") {
+  throw new Error(`membrane ${value} calls=${server.calls} rejected=${rejected}`);
+}
+console.log(`${value} ${rejected}`);
+#+end_src
+
+The process prints =42 revoked=.
+
+* Named exports
+
+=ExportMap= is the =restorer= option.
+A bootstrap with a null object id returns the main client you passed to the constructor.
+=restore("other")= sends =Bootstrap= whose object id is that text.
+=exportCap(name, client)= registers one named capability.
+The map keeps its own references via =dup=.
+You still release the clients you passed in.
+
+A named bootstrap with no =restorer= fails.
+The text is =This vat only supports a bootstrap interface, not the old Cap'n-Proto-0.4-style named exports.=
+A missing name fails with =Server exports no such capability.=
+
+#+begin_src console
+$ bun examples/guide/rpc-restore.ts
+#+end_src
+
+#+begin_src typescript
+import type { Ptr, StructBuilder } from "@haozeke/capnp";
+import { Client, ExportMap, MemoryTransportPair, RpcConnection, type RpcServer } from "@haozeke/capnp-rpc";
+
+class Doubler implements RpcServer {
+  dispatch(_interfaceId: bigint, _methodId: number, params: Ptr, results: StructBuilder): void {
+    results.setU32(0, params.getU32(0) * 2);
+  }
+}
+
+class Increment implements RpcServer {
+  dispatch(_interfaceId: bigint, _methodId: number, params: Ptr, results: StructBuilder): void {
+    results.setU32(0, params.getU32(0) + 1);
+  }
+}
+
+async function settle(a: RpcConnection, b: RpcConnection): Promise<void> {
+  for (let quiet = 0; quiet < 3; ) {
+    const moved = a.pump() + b.pump();
+    await new Promise((resolve) => setImmediate(resolve));
+    quiet = moved === 0 ? quiet + 1 : 0;
+  }
+}
+
+const main = Client.local(new Doubler());
+const other = Client.local(new Increment());
+const map = new ExportMap(main);
+map.exportCap("other", other);
+const pair = new MemoryTransportPair();
+const caller = new RpcConnection(pair.a);
+const callee = new RpcConnection(pair.b, undefined, undefined, { restorer: map.restore });
+const named = caller.restore("other");
+const pending = named.call(0x1234n, 0, (params) => {
+  params.setU32(0, 4);
+});
+await settle(caller, callee);
+const payload = await pending;
+const value = payload.content.getU32(0);
+payload.release();
+named.release();
+main.release();
+other.release();
+if (value !== 5) throw new Error(`restore ${value}`);
+console.log(value);
+#+end_src
+
+The process prints =5=.
+
+* Level 2
+
+Level 2 in capnp-C++ is the =Persistent= interface and nothing else.
+=capnp/persistent.capnp= defines =Persistent= with one method, =save=.
+=PERSISTENT_INTERFACE_ID= is =0xc8cb212fcd9f5691n=.
+=PERSISTENT_SAVE_METHOD= is 0.
+=savePersistent(cap, fillSealFor)= calls =save=.
+The owner you write is pointer 0 of the parameters.
+The SturdyRef you read is pointer 0 of the results.
+=servePersistent(inner, save)= answers =save= and forwards every other call to =inner=.
+
+There is no SturdyRef registry and no restore.
+=ObsoleteSave= and =ObsoleteDelete= are answered =Unimplemented=.
+=Bootstrap= is how a peer asks for a capability again.
+
+#+begin_src console
+$ bun examples/guide/rpc-save.ts
+#+end_src
+
+#+begin_src typescript
+import type { Ptr, StructBuilder } from "@haozeke/capnp";
+import {
+  MemoryTransportPair,
+  RpcConnection,
+  type RpcServer,
+  savePersistent,
+  servePersistent,
+} from "@haozeke/capnp-rpc";
+
+class Doubler implements RpcServer {
+  dispatch(_interfaceId: bigint, _methodId: number, params: Ptr, results: StructBuilder): void {
+    results.setU32(0, params.getU32(0) * 2);
+  }
+}
+
+async function settle(a: RpcConnection, b: RpcConnection): Promise<void> {
+  for (let quiet = 0; quiet < 3; ) {
+    const moved = a.pump() + b.pump();
+    await new Promise((resolve) => setImmediate(resolve));
+    quiet = moved === 0 ? quiet + 1 : 0;
+  }
+}
+
+let owner = "";
+const keep = servePersistent(new Doubler(), (params, results) => {
+  owner = params.getText(0);
+  results.setText(0, `ref-for-${owner}`);
+});
+const pair = new MemoryTransportPair();
+const caller = new RpcConnection(pair.a);
+const callee = new RpcConnection(pair.b, keep);
+const cap = caller.bootstrap();
+const saved = savePersistent(cap, (params) => {
+  params.setText(0, "alice");
+});
+await settle(caller, callee);
+const payload = await saved;
+const sturdy = payload.content.getText(0);
+payload.release();
+const doubled = cap.call(0x1234n, 0, (params) => {
+  params.setU32(0, 21);
+});
+await settle(caller, callee);
+const answer = await doubled;
+const value = answer.content.getU32(0);
+answer.release();
+cap.release();
+if (sturdy !== "ref-for-alice" || owner !== "alice" || value !== 42) {
+  throw new Error(`save ${sturdy} owner=${owner} value=${value}`);
+}
+console.log(`${sturdy} ${value}`);
+#+end_src
+
+The process prints =ref-for-alice 42=.
+
+* Level 3
+
+capnp-C++ 1.4.0 answers =Provide= and =Accept= with =Unimplemented=.
+This vat does both halves when the connection was constructed with a =Vat=.
+Without a =Vat= those messages are echoed as =Unimplemented=, and the sender aborts, because an echo of a level 3 message is a required-message failure.
+
+=sendProvide(importId, recipient, nonce)= asks the peer to hold that import for a third vat.
+=recipient= is an =Introduction=: =vineId=, =host=, and =port=.
+The nonce is the only value the three messages share.
+=sendAccept(nonce)= claims it.
+A nonce works once.
+A second =Accept= fails with =accept: no such provision=.
+=answerCapId= is the import id on the claiming connection, which is not the id the introducer used.
+=pendingProvisions()= lists nonces this connection's vat is still holding.
+
+You open the third connection yourself.
+The =host= and =port= fields name it for the peer.
+=writeThirdPartyCapTable(payload, where, nonce)= writes a =thirdPartyHosted= descriptor when you build a payload by hand.
+=pendingIntroductions= and =introductionDone(nonce)= track the vine through the introducer.
+You call =introductionDone= after the third party has handed the capability over.
+=sendAccept(nonce, true)= sets =Accept.embargo=.
+=sendDisembargoProvide(questionId)= lifts that embargo.
+The question id is the one =sendProvide= returned.
+
+The sample shares one =Vat= between Bob's two connections.
+Alice provides the capability she bootstrapped.
+Carol accepts it on her own connection and calls it.
+The object Alice reached answers 42.
+The other object on Carol's connection is not called.
+
+#+begin_src console
+$ bun examples/guide/rpc-handoff.ts
+#+end_src
+
+#+begin_src typescript
+import type { Ptr, StructBuilder } from "@haozeke/capnp";
+import {
+  type Introduction,
+  MemoryTransportPair,
+  RpcConnection,
+  type RpcServer,
+  Vat,
+} from "@haozeke/capnp-rpc";
+
+class Marked implements RpcServer {
+  calls = 0;
+  constructor(private readonly mark: number) {}
+  dispatch(_interfaceId: bigint, _methodId: number, _params: Ptr, results: StructBuilder): void {
+    this.calls++;
+    results.setU32(0, this.mark);
+  }
+}
+
+const nonce = 0x5eedn;
+const carolWhere: Introduction = { vineId: 0, host: "10.0.0.2", port: 5001 };
+const bobVat = new Vat();
+const hosted = new Marked(42);
+const sidecar = new Marked(1000);
+
+const aliceBob = new MemoryTransportPair();
+const aliceToBob = new RpcConnection(aliceBob.a);
+const bobFromAlice = new RpcConnection(aliceBob.b, hosted, bobVat);
+const bootstrap = aliceToBob.sendBootstrap();
+bobFromAlice.pump();
+aliceToBob.pump();
+if (aliceToBob.isFailed(bootstrap)) throw new Error("bootstrap failed");
+
+const carolBob = new MemoryTransportPair();
+const carolToBob = new RpcConnection(carolBob.a);
+const bobFromCarol = new RpcConnection(carolBob.b, sidecar, bobVat);
+const side = carolToBob.sendBootstrap();
+bobFromCarol.pump();
+carolToBob.pump();
+if (carolToBob.isFailed(side)) throw new Error("sidecar bootstrap failed");
+
+const provide = aliceToBob.sendProvide(0, carolWhere, nonce);
+bobFromAlice.pump();
+aliceToBob.pump();
+if (aliceToBob.isFailed(provide) || bobFromAlice.pendingProvisions().length !== 1) {
+  throw new Error("provide failed");
+}
+
+const claim = carolToBob.sendAccept(nonce);
+bobFromCarol.pump();
+carolToBob.pump();
+if (carolToBob.isFailed(claim)) throw new Error("accept failed");
+const claimedId = carolToBob.answerCapId(claim);
+const question = carolToBob.sendCall(claimedId, 0x1234n, 0);
+bobFromCarol.pump();
+carolToBob.pump();
+const value = carolToBob.answerContent(question)?.getU32(0);
+if (value !== 42 || hosted.calls !== 1 || sidecar.calls !== 0) {
+  throw new Error(`handoff ${value} hosted=${hosted.calls} sidecar=${sidecar.calls}`);
+}
+console.log(value);
+#+end_src
+
+The process prints =42=.
+=packages/rpc/test/handoff.test.ts= and =packages/rpc/test/threeparty.test.ts= cover embargo and the frames in =packages/rpc/test/golden/=.
+
+* Level 4
+
+=Join= is not implemented.
+=sendJoin(importId, joinId, partCount, partNum)= sends it.
+The peer answers =Unimplemented=, with or without a =Vat=, matching capnp-C++ 1.4.0.
+The echo aborts the sender.
+The text starts with =Peer did not implement required RPC message type.=
+
+#+begin_src console
+$ bun examples/guide/rpc-join.ts
+#+end_src
+
+#+begin_src typescript
+import type { Ptr, StructBuilder } from "@haozeke/capnp";
+import { MemoryTransportPair, RpcConnection, type RpcServer, Vat } from "@haozeke/capnp-rpc";
+
+class Doubler implements RpcServer {
+  dispatch(_interfaceId: bigint, _methodId: number, params: Ptr, results: StructBuilder): void {
+    results.setU32(0, params.getU32(0) * 2);
+  }
+}
+
+const pair = new MemoryTransportPair();
+const caller = new RpcConnection(pair.a, undefined, new Vat());
+const callee = new RpcConnection(pair.b, new Doubler(), new Vat());
+const bootstrap = caller.sendBootstrap();
+callee.pump();
+caller.pump();
+if (caller.isFailed(bootstrap)) throw new Error("bootstrap failed");
+caller.sendJoin(0, 7, 1, 0);
+callee.pump();
+caller.pump();
+const message = caller.disconnected?.message ?? "";
+if (!message.includes("Peer did not implement required RPC message type")) {
+  throw new Error(`join left the connection up: ${message}`);
+}
+console.log("unimplemented");
+#+end_src
+
+The process prints =unimplemented=.
+
+* File descriptors
+
+=Transport.send(frame, fds)= may attach file descriptors.
+=receivedFds= and =closeFd= are optional.
+The package entry point exports =StreamTransport=.
+=UnixFdTransport= in =packages/rpc/src/unix.ts= sends =SCM_RIGHTS= on a connected unix socket.
+You import that module from a checkout.
+You compile =packages/rpc/src/fdmsg.c= to a shared library, pass that path to =openFdLib=, and dial with =unixConnect=.
+=packages/rpc/test/unix-fd.test.ts= does this against =interop/fd_peer.c++= and =schema/fdcap.capnp=.
+That test needs =capnp= and =pkg-config= =capnp-rpc=, which the =pixi= environment in =pixi.toml= provides.
+=Client.getFd()= reads the descriptor attached to the resolved capability.
+=MembranePolicy.allowFdPassthrough= defaults to false, so =getFd= on a wrapped capability stays empty.
+
+* capnp-C++ interop
+
+=interop/build-peer.sh= compiles two peers with =capnp compile -oc++= and links =capnp-rpc=.
+=build-interop/rpc_peer_server= serves =schema/adder.capnp=.
+=build-interop/rpc_peer= serves and calls =schema/interop.capnp=.
+=interop/rpc_client.ts= dials the Adder.
+=interop/rpc_server.ts= serves Echo.
+=interop/rpc_scenarios.ts= is the TypeScript client for the C++ Echo server.
+
+From a =pixi= shell with the default environment:
+
+#+begin_src console
+$ pixi run rpc-interop
+#+end_src
+
+The task builds the workspace, builds the peers, and runs:
+
+#+begin_src console
+$ bash interop/build-peer.sh
+$ bash interop/run_rpc_interop.sh build-interop/rpc_peer_server interop/rpc_client.ts build-interop/rpc_peer
+#+end_src
+
+The script starts each server on a free TCP port, runs the other side, and exits 0 when every step exits 0.
+Its last line is =All rpc interop assertions passed.=
+The Adder call checks =add(20, 22)=.
+The Echo scenarios check pipelining, promise resolution, release, cancellation, embargo, exceptions, broken capabilities, and disconnect, in both directions.
+
+=interop/run_raw_frames.sh= sends hand-built frames to both Echo servers and prints =same= when the replies match.
+
+#+begin_src console
+$ bash interop/run_raw_frames.sh build-interop/rpc_peer
+#+end_src
+
+=interop/run_raw_server.sh= runs the C++ client and the TypeScript client against the same server scenarios.
+
+#+begin_src console
+$ bash interop/run_raw_server.sh build-interop/rpc_peer
+#+end_src
+
+You can pass scenario names after the peer path.
+=FLOW_LIMIT= sets the word limit both servers pass to =setFlowLimit=.
+=bun interop/raw_frames.ts --list= prints the frame scenario names.
+
+=interop/run_c_twin.sh= compares =MessageBuilder= with [[https://github.com/HaoZeke/c-capnproto][c-capnproto]].
+The script checks builder bytes.
+You pass a checkout of that library:
+
+#+begin_src console
+$ bash interop/run_c_twin.sh ../c-capnproto
+#+end_src
+
+=--random N= and =--seed S= add random messages.
+=--write= renews =interop/golden/c_twin.txt=.
+The allocation rules are on the [[file:architecture.org][Architecture]] page.
+
+* Limits
+
+The vat reads each frame with =Message.fromFlat=.
+Nesting stops at =DEFAULT_DEPTH_LIMIT=, which is 64.
+The root starts at depth 0.
+A far hop stays at the current level.
+The struct reached after the far pointer costs one level.
+Text and Data stay at the caller's level.
+A deeper pointer throws =CapnpError= with code =DEPTH=.
+Reading that pointer inside =dispatch= is that call's exception, and the connection stays up.
+A throw while releasing a result capability aborts the connection.
+A =Join= of 61 structs that end in 1 data word is echoed, and the connection stays up.
+A pointer to a 1-word struct is echoed at 60 levels and aborts the connection at 61.
+62 structs that end in 1 data word abort the connection.
+
+The text and JSON nesting caps are on the [[file:usage.org][Usage]] page.
+From 0.2.6 the text lexer rejects depth past 64.
+Pointer reads of a decoded message still stop at 64.
+
+The symbol list is the [[file:reference.org][API reference]].
+Parity against capnp-C++ 1.4.0 is the [[file:parity.org][parity]] page.

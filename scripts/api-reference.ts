@@ -35,6 +35,8 @@ const entries: Entry[] = [
 - =text=
 - =json=
 
+=@haozeke/capnp/cli= is a separate entry point. =runCli= and =main= are exported from that module.
+
 =Message.fromFlat= copies a stream frame. =Message.viewFlat= borrows the caller buffer. That buffer stays alive for as long as any pointer into the message is used. =getData= returns a view of segment bytes. =getText= returns a string. A =MessageBuilder= owns its arena. These types are handles into that arena.
 
 - =StructBuilder=
@@ -74,7 +76,11 @@ Failures throw =CapnpError=. The =code= field is one of these values.
     id: "capnpc-ts",
     title: "@haozeke/capnpc-ts",
     file: "packages/codegen/src/index.ts",
-    blurb: `Schema compiler plugin. =main= reads a framed =CodeGeneratorRequest= from stdin or from a file path and writes one TypeScript module per requested file into the process working directory. =emitFromAst= and =emitSourceString= do the same transform on an AST already in memory. A malformed request throws =CapnpError= from the runtime reader.`,
+    blurb: `Schema compiler plugin. =main= reads a framed =CodeGeneratorRequest= from stdin or from a file path and writes one TypeScript module per requested file into the process working directory. =emitFromAst= and =emitSourceString= do the same transform on an AST already in memory. A malformed request throws =CapnpError= from the runtime reader.
+
+=main= accepts =--stdout=, =--help=, =-h=, and =--version=. =capnp compile -ots schema.capnp= runs the plugin. =capnp compile -o- schema.capnp > req.cgr.bin= writes a request you pass as =capnpc-ts req.cgr.bin=.
+
+A generated struct field is a getter and a setter. =examples/pi-admit-harness/gen/addressbook.ts= exports =Person_getName= and =Person_setName=. A list of structs adds a length, an index reader, and an initializer. That file exports =AddressBook_getPeopleLen=, =AddressBook_getPeopleAt=, and =AddressBook_initPeople=. It also exports =Person_getPhonesLen=, =Person_getPhonesAt=, and =Person_initPhones=. A struct exports word-count constants, a data-word count, a pointer count, and a pointer type. That file exports =PERSON_DWORDS=, =PERSON_PWORDS=, =Person_dataWordCount=, =Person_pointerCount=, and =Person_Ptr=. A group with a discriminant exports a which function, a discriminant offset, and a const object of the arm names. That file exports =Person_employment_which=, =Person_employment_discriminantOffset=, and =Person_employment=. An enum is a const object. That file exports =Person_PhoneNumber_Type=. An interface exports a method table, an interface id constant, and a client class. =interop/adder.capnp.ts= exports =Adder_add_Params_getA=, =ADDER_ADD_PARAMS_DWORDS=, =Adder_methods=, =ADDER_INTERFACE_ID=, and class =AdderClient=. Every generated module exports =__capnpcTsMeta=.`,
   },
   {
     id: "capnp-rpc",
@@ -149,9 +155,46 @@ const fileBlurbs: Record<string, string> = {
   "dynamic.ts":
     "Dynamic readers and builders. =DynamicStruct.initRoot= allocates a struct and applies schema defaults on read. =get= on an unset union arm throws =CapnpError=. =which= returns the selected field. A default arm such as unemployed is that field. An unknown discriminant returns null.",
   "text.ts":
-    "Text codec matching =capnp decode= and =capnp encode=. =encodeText= returns a string, so a Text byte that is not UTF-8 becomes U+FFFD. =encodeTextBytes= keeps those bytes. =decodeText= parses one struct literal into a stream-framed message. Parentheses and brackets share one counter and stop at 64, as in Cap'n Proto 1.6.1. Sixty-four empty parentheses still decode. A value inside 64 parentheses is =64-64: Parse error.= Sixty-four brackets into AddressBook fail with =expected expression.isTuple(); Input does not contain a struct.= One more parenthesis or bracket is =64-64: Parse error.=",
+    `Text codec matching =capnp decode= and =capnp encode=. =encodeText= returns a string, so a Text byte that is not UTF-8 becomes U+FFFD. =encodeTextBytes= keeps those bytes. =decodeText= parses one struct literal into a stream-framed message.
+
+=TextCodec= takes =prettyPrint= and =readCapabilities=.
+=decodeText= returns a =Message= whose =depthLimit= is =DEFAULT_DEPTH_LIMIT= (64), so later struct and list reads still stop at 64.
+=splitTextMessages= of 200 nested parentheses returns one slice.
+On 0.2.5 the text lexer has no nesting limit.
+In 0.2.5 =decodeText= does not apply that limit.
+=TextCodec.decodeValue= of 64 nested parentheses around the integer 1 returns 1.
+65 nested parentheses return 1.
+1000 nested parentheses return 1.
+On that 0.2.5 tree, the first call in a Bun 1.5.0 process returns 1 for 5000 nested parentheses around the integer 1.
+The first call returns 1 for 5503 nested parentheses around the integer 1.
+A later call of 5503 nested parentheses raises =RangeError= with message =Maximum call stack size exceeded.=
+5504 nested parentheses raise that same =RangeError=.
+5505 nested parentheses raise that same =RangeError=.
+1000 nested bracket pairs throw =CapnpError= with code =TEXT= and message =0-2000: Type mismatch; expected Int64.=
+1000 brackets around the integer 1 throw =0-2001: Type mismatch; expected Int64.=
+8000 nested brackets raise the same =RangeError=.
+That measurement is the 0.2.5 tree.
+From 0.2.6 the text lexer rejects depth past 64.
+Parentheses and brackets share 1 counter and stop at 64, as in Cap'n Proto 1.6.1.
+64 empty () decode.
+A value inside 64 parentheses is a parse error, =64-64: Parse error.=
+64 [] into AddressBook fail with =expected expression.isTuple(); Input does not contain a struct.=
+1 more parenthesis or bracket is =64-64: Parse error.=`,
   "json.ts":
-    "JSON codec matching =capnp/compat/json.h=. =encodeJson= applies =$Json= annotations unless =annotations= is false. =decodeJson= rejects a document whose nesting exceeds =maxNestingDepth=, which defaults to =DEFAULT_DEPTH_LIMIT=. Unknown fields are ignored. =decodeJson= of a KitchenSink object that adds extra and nope to title Note gives the same bytes as title Note alone. =encodeJson= of that message matches =encodeJson= of title Note alone. Setting =rejectUnknownFields= throws =CapnpError= with code =JSON=.",
+    `JSON codec matching =capnp/compat/json.h=. =encodeJson= applies =$Json= annotations unless =annotations= is false. =decodeJson= rejects a document whose nesting exceeds =maxNestingDepth=, which defaults to =DEFAULT_DEPTH_LIMIT=. Unknown fields are ignored. =decodeJson= of a KitchenSink object that adds extra and nope to title Note gives the same bytes as title Note alone. =encodeJson= of that message matches =encodeJson= of title Note alone. Setting =rejectUnknownFields= throws =CapnpError= with code =JSON=.
+
+64 nested objects decode through =JsonCodec.decodeRaw=.
+65 nested objects throw =CapnpError= with code =DEPTH= and message =JSON message nested too deeply=.
+64 nested arrays decode.
+65 nested arrays throw the same error.
+The default cap is =DEFAULT_DEPTH_LIMIT=, which is 64.
+=decodeJson=, =JsonCodec.decode=, =JsonCodec.decodeStruct=, and =JsonCodec.decodeValue= call =decodeRaw=.
+=JsonCodecOptions.maxNestingDepth= and =JsonCodec.setMaxNestingDepth= set the cap.
+=maxNestingDepth= 3 accepts 3 nested objects and rejects 4.
+The accepted text is ={"a":{"b":{"c":1}}}=.
+The rejected text is ={"a":{"b":{"c":{"d":1}}}}=.
+=encodeJson= accepts =pretty=, =hasMode=, and =annotations=.
+=splitJsonMessages= of 200 nested objects returns one slice.`,
   "cli.ts":
     "Command implementation for =encode= and =decode=. Also for =convert= and =eval=.",
   "plugin.ts": "Plugin process entry. =main= returns when the files are written.",
@@ -459,9 +502,44 @@ function renderReference(): { text: string; names: string[] } {
   body.push("#+options: toc:2 num:nil");
   body.push("");
   body.push("Public entry points of the three packages, plus the =capnp-ts= CLI module.");
-  body.push("Each name is the export a caller can import. Headlines are prefixed with the entry id so anchors stay unique.");
+  body.push("The Names section lists the calls you start from.");
+  body.push("Each later name is an export you can import. Headlines are prefixed with the entry id so anchors stay unique.");
   body.push("Regenerate this page with =bun scripts/api-reference.ts --write= after a public export changes.");
   body.push("=packages/runtime/test/guide.test.ts= fails when an export is missing. It also fails when the page drifts from this script.");
+  body.push("");
+  body.push("* Names");
+  body.push("");
+  body.push("You import the wire runtime from =@haozeke/capnp=.");
+  body.push("You import the compiler plugin from =@haozeke/capnpc-ts=.");
+  body.push("You import the vat from =@haozeke/capnp-rpc=.");
+  body.push("You import the =capnp-ts= program from =@haozeke/capnp/cli=.");
+  body.push("");
+  body.push("| You want | You call |");
+  body.push("|-----------+----------|");
+  body.push("| Read a stream frame | =Message.fromFlat= or =Message.viewFlat=, then =Message.root= |");
+  body.push("| Write a stream frame | =MessageBuilder=, =initRoot=, =StructBuilder=, =toFlat= |");
+  body.push("| Attach raw segments | =Message.fromSegments= |");
+  body.push("| Schema-backed structs | =SchemaLoader.fromCgr=, =DynamicStruct.initRoot=, =DynamicStruct.fromMessage= |");
+  body.push("| Text format | =decodeText=, =encodeText=, =TextCodec= |");
+  body.push("| JSON format | =decodeJson=, =encodeJson=, =JsonCodec= |");
+  body.push("| Packed bytes | =pack=, =unpack= |");
+  body.push("| Canonical bytes | =canonicalize=, =canonicalizeFlat= |");
+  body.push("| One RPC call | =Client.call=, which returns an =RpcPromise= |");
+  body.push("| A connection | =RpcConnection=, =pump=, =pumpOnce=, =bootstrap= |");
+  body.push("| In-memory frames | =MemoryTransportPair= |");
+  body.push("| The compiler plugin | =main= from =@haozeke/capnpc-ts= |");
+  body.push("| The =capnp-ts= program | =runCli= or =main= from =@haozeke/capnp/cli= |");
+  body.push("");
+  body.push("=FlatOptions.depthLimit= and =JsonCodecOptions.maxNestingDepth= both default to =DEFAULT_DEPTH_LIMIT=, which is 64.");
+  body.push("The wire counter is described under =@haozeke/capnp=.");
+  body.push("The JSON counter and the text parser are described under =json.ts= and =text.ts=.");
+  body.push("64 nested JSON objects decode.");
+  body.push("65 nested JSON objects throw =CapnpError= with code =DEPTH=.");
+  body.push("On 0.2.5, 64 nested parentheses in =TextCodec.decodeValue= return the integer inside them.");
+  body.push("On 0.2.5, 65 nested parentheses in =TextCodec.decodeValue= return the integer inside them.");
+  body.push("=decodeText= on 0.2.5 does not apply that limit.");
+  body.push("From 0.2.6 the text lexer rejects depth past 64.");
+  body.push("The 0.2.6 text lexer cases are on the [[file:usage.org][Usage]] page.");
   body.push("");
 
   for (const entry of entries) {

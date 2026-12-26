@@ -3,7 +3,6 @@
 
 These samples live in =examples/guide/= and run under =bun= from the repository root.
 =packages/runtime/test/guide.test.ts= runs each one.
-Field offsets below match the schema comments in the samples.
 The [[file:reference.org][API reference]] lists every public export.
 
 * Builders and readers
@@ -14,11 +13,46 @@ A =MessageBuilder= owns an arena of segments.
 =Message.fromFlat= parses a frame into a reader.
 =Message.viewFlat= borrows the bytes you pass, so those bytes stay unmodified and alive while you hold the =Message= or any =Ptr= from it.
 
-The getting started page writes one struct.
+The getting started page writes one =Note= with the generated accessors.
+You write a struct with field offsets when you have no generated module.
+=initRoot= takes the data-word count and the pointer-word count.
+A =UInt32= occupies 4 bytes of a data word.
+Text fields are pointer slots.
 Integer and float setters take a byte offset.
 =setBool= takes a bit offset.
 Each setter takes an optional schema default.
 The stored word is =value XOR dflt=.
+
+#+begin_src console
+$ bun examples/guide/struct.ts
+#+end_src
+
+#+begin_src typescript
+import { Message, MessageBuilder } from "@haozeke/capnp";
+
+const builder = new MessageBuilder();
+const person = builder.initRoot(1, 2);
+person.setU32(0, 123);
+person.setText(0, "Alice");
+person.setText(1, "alice@example.com");
+
+const root = Message.fromFlat(builder.toFlat()).root();
+const id = root.getU32(0);
+const name = root.getText(0);
+const email = root.getText(1);
+if (id !== 123 || name !== "Alice" || email !== "alice@example.com") {
+  throw new Error("struct round trip failed");
+}
+console.log(`${id} ${name} ${email}`);
+#+end_src
+
+The process prints =123 Alice alice@example.com=.
+=initRoot(1, 2)= allocates 1 data word and 2 pointer words.
+=setU32(0, 123)= writes the =UInt32= at data byte 0.
+=setText(0, "Alice")= writes pointer 0.
+=setText(1, "alice@example.com")= writes pointer 1.
+=Message.fromFlat= copies the frame.
+The builder buffer can be reused after =toFlat= returns.
 
 * Lists
 
@@ -179,10 +213,13 @@ The process prints =7 9=.
 * Far pointers and multi-segment messages
 
 =MessageBuilder= writes a far pointer when the object does not fit in the slot's segment.
-A double-far pointer is the two-word landing pad used when the far pad itself is in another segment.
+The landing pad is 1 word in the object's segment when that segment has room for it.
+A double-far pointer is 1 word with the double-far bit set.
+It points at a 2 word pad in another segment when the object's segment has no room for the pad.
 Readers resolve both before they return a =Ptr=.
 A far hop stays at the current level. The struct reached after the far pointer costs one level.
-=firstWords: 1= forces that path for a root plus a text body.
+=firstWords: 1= forces a far pointer for a root plus a text body.
+That message has 3 segments and no double-far bit.
 
 #+begin_src console
 $ bun examples/guide/segments.ts
@@ -307,19 +344,45 @@ The sample reads =meta.author=. It sets the =note= union arm. It checks =HasMode
 * Text and JSON codecs
 
 =encodeText= and =decodeText= use Cap'n Proto text format.
-=decodeText= counts parentheses and brackets together and stops at 64.
-Sixty-four empty parentheses still decode.
-A value inside 64 parentheses is =64-64: Parse error.=
-Sixty-four brackets into AddressBook fail with =expected expression.isTuple(); Input does not contain a struct.=
-One more parenthesis or bracket is =64-64: Parse error.=
 =encodeJson= uses the compat JSON codec and applies =$Json= annotations.
 The dynamic sample above calls both on the same =KitchenSink= builder.
 =encodeTextBytes= and =encodeJsonBytes= keep Text bytes that are not UTF-8.
 =splitTextMessages= and =splitJsonMessages= split a multi-message stream the way the =capnp= tool does.
+=decodeJson= and =JsonCodec= stop at =maxNestingDepth=.
+The default is =DEFAULT_DEPTH_LIMIT=, which is 64.
+Each object counts as one level.
+Each array counts as one level.
+The root value counts.
+A value of 64 nested objects parses.
+=decodeJson= of that value for =KitchenSink= returns, and unknown field names are ignored.
+A value of 65 nested objects throws =CapnpError= with code =DEPTH= and message =JSON message nested too deeply=.
+65 nested arrays throw that same =DEPTH= error before the codec asks for an object.
+64 nested arrays pass the depth check and then throw =CapnpError= with code =JSON= and message =expected JSON object=, because =decodeJson= expects a struct.
+Pass =maxNestingDepth= to =decodeJson=, or call =setMaxNestingDepth= on a =JsonCodec=, to change the cap.
+In 0.2.5 =decodeText= and =TextCodec= do not apply that cap.
+64 nested parentheses still reach the type check.
+200 empty () decode.
+200 parentheses around an Int32 decode to that integer.
+=decodeText= of parentheses around a value into AddressBook throws =CapnpError= with code =TEXT= and message =expected expression.isTuple(); Input does not contain a struct.=
+These inputs do not throw code =DEPTH=.
+That parenthesis measurement is 0.2.5, and it matches Cap'n Proto 1.4.0.
+64 nested brackets reach the type check on that 0.2.5 tree.
+=decodeText= of 64 [] into AddressBook throws that same =TEXT= message.
+Cap'n Proto 1.4.0 =capnp convert text:binary= rejects those 64 brackets.
+The tool says the input is not in text format.
+From 0.2.6 the text lexer rejects depth past 64.
+Parentheses and brackets share 1 counter and stop at 64, as in Cap'n Proto 1.6.1.
+64 empty () decode.
+A value inside 64 parentheses is a parse error, =64-64: Parse error.=
+64 [] into AddressBook fail with =expected expression.isTuple(); Input does not contain a struct.=
+1 more parenthesis or bracket is =64-64: Parse error.=
+32 parentheses around 33 brackets are =64-64: Parse error.=
+The =Message= that =decodeText= returns is still a wire message.
+Pointer reads of the decoded message still stop at 64.
 
 * RPC
 
-=@haozeke/capnp-rpc= speaks the Cap'n Proto RPC protocol over a =Transport=.
+=@haozeke/capnp-rpc= implements the Cap'n Proto RPC protocol over a =Transport=.
 =MemoryTransportPair= is an in-process pair.
 =RpcConnection.bootstrap= returns the peer's bootstrap capability.
 =pump= delivers queued frames.
@@ -370,5 +433,6 @@ console.log(value);
 The process prints =42=.
 A two-party connection is the default.
 Pass a =Vat= when the connection should participate in three-party handoff.
-The [[file:rpc.org][RPC]] page describes pipelining and cancellation. It also describes streaming and membranes. Levels 2 through 4 are on that page.
+The [[file:rpc.org][RPC]] page is the how-to for pipelining, cancellation, streaming, membranes, persistence, and three-party handoff.
+Its samples are =examples/guide/rpc-pipeline.ts=, =rpc-cancel.ts=, =rpc-stream.ts=, =rpc-membrane.ts=, =rpc-save.ts=, =rpc-restore.ts=, =rpc-tail.ts=, =rpc-tcp.ts=, =rpc-handoff.ts=, and =rpc-join.ts=.
 Live calls against a Cap'n Proto C++ 1.4.0 peer run from =interop/run_rpc_interop.sh= after =pixi run build-peer=.

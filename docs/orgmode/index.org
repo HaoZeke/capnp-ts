@@ -28,14 +28,14 @@ produced by upstream =capnp= rather than by each other.
 * Read back a note
 
 Follow [[file:getting-started.org][Getting started]] to build the workspace and compile =note.capnp=.
-The generated setters write an ID, title and body. The getters read all
-three fields back from the flat message. A successful run prints
+The generated setters write an ID, a title, and a body.
+The getters read those 3 fields back from the flat message. A successful run prints
 =7 Hello A short note.=
 
 - [[file:usage.org][Usage]] covers lists, codecs and builders.
 - [[file:reference.org][API reference]] lists the exports of all three packages.
 - [[file:architecture.org][Architecture]] traces a message through the wire format.
-- [[file:rpc.org][RPC]] describes calls between vats.
+- [[file:rpc.org][RPC]] is the how-to for calls, streaming, and the capnp-C++ peer.
 - [[file:parity.org][Cap'n Proto 1.4.0 parity]] lists the checks against the C++ implementation.
 - [[file:contributing.org][Contributing]] covers local checks and releases.
 
@@ -49,19 +49,28 @@ Three ESM packages:
 | =@haozeke/capnpc-ts= | =capnp compile -o= plugin emitting typed ESM                       |
 | =@haozeke/capnp-rpc= | Cap'n Proto RPC vat (levels 1-3, streaming, membranes)             |
 
-They are not on the npm registry. Every
-[[https://github.com/HaoZeke/capnp-ts/releases][release]] has them as tarballs,
-which npm and Bun install from their addresses.
-[[https://github.com/HaoZeke/capnp-ts#in-a-project][The README]] has the
-commands for the current version.
+They are not on the npm registry.
+This tree is 0.2.6.
+You install it from a GitHub checkout: =bun install=, =bun run build=, then =bun pm pack=.
+[[https://github.com/HaoZeke/capnp-ts#from-a-github-checkout][From a GitHub checkout]] has those commands.
+Another project installs =haozeke-capnp-0.2.6.tgz= and puts that same tarball in =overrides= for =@haozeke/capnpc-ts= and =@haozeke/capnp-rpc=.
+=npm install @haozeke/capnp= returns 404.
+The first npm publish is 0.2.6.
+The v0.1.0 release and the releases from v0.2.0 through v0.2.6 publish the 3 tarballs.
+The v0.1.1 release publishes none.
+The README section [[https://github.com/HaoZeke/capnp-ts#in-a-project][In a project]] names the v0.2.6 release tarball addresses.
 
 From a repository checkout:
 
 #+begin_src console
 $ bun install
 $ bun run build
+$ bash scripts/install-capnproto.sh
+$ export PATH="$HOME/.local/capnproto-1.4.0/bin:$PATH"
 $ bun run test
 #+end_src
+
+=bun run test= passes when =PATH= contains that =bin= directory and =PKG_CONFIG_PATH= and =LD_LIBRARY_PATH= are unset.
 
 The toolchain (=capnp= 1.4, node) is configured in =pixi.toml=:
 
@@ -106,8 +115,8 @@ $ PATH="$PWD/node_modules/.bin:$PATH" capnp compile -ots my-schema.capnp
 $ ls my-schema.ts
 #+end_src
 
-From a repository checkout (after =bun run build=, with =node= on =PATH=;
-workspace installs do not create =node_modules/.bin/capnpc-ts=):
+From a repository checkout, after =bun run build=, with =node= on =PATH=.
+A workspace install leaves =capnpc-ts= off =node_modules/.bin=:
 
 #+begin_src console
 $ capnp compile --src-prefix=. -o./packages/codegen/bin/capnpc-ts.mjs schema/addressbook.capnp
@@ -129,6 +138,6 @@ that check.
 * What is not in the wire runtime package
 
 - RPC in the dedicated =@haozeke/capnp-rpc= package in this monorepo.
-- A libcapnp or node-capnp FFI wrapper. This is a native implementation.
+- A libcapnp or node-capnp FFI wrapper. The wire runtime is native TypeScript.
 - Cap'n Web.
 - A soft fork of =jdiaz5513/capnp-ts=.

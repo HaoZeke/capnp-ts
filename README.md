@@ -12,8 +12,8 @@ where claimed.
 framing, multi-segment builder, packed codec, canonical form, orphans,
 deep-copy, and list upgrade/downgrade views. Packed and canonical match
 Cap'n C++ 1.4.0 AddressBook goldens **byte-for-byte** (see
-[`packages/runtime/test/golden/`](packages/runtime/test/golden/):
-`addressbook.bin` 288 B → `addressbook.packed.bin` 151 B,
+[`addressbook.bin`](packages/runtime/test/golden/addressbook.bin),
+288 B, then `addressbook.packed.bin` 151 B,
 `addressbook.canonical.bin` 272 B; proven by `packed.test.ts` and
 `canonical.test.ts`). `capnpc-ts` walks a framed `CodeGeneratorRequest` and
 emits typed ESM readers and builders (structs, const-map enums, unions/`which`,
@@ -24,9 +24,9 @@ Packages:
 
 | Package | Role |
 |---------|------|
-| [`@haozeke/capnp`](packages/runtime) | Wire runtime, dynamic reflection, text/JSON codecs, `capnp-ts` CLI |
-| [`@haozeke/capnpc-ts`](packages/codegen) | `capnp compile -o` plugin (typed struct/enum/union emit) |
-| [`@haozeke/capnp-rpc`](packages/rpc) | Cap'n Proto RPC vat (levels 1 through 3, streaming, membranes) |
+| [`@haozeke/capnp`](packages/runtime/README.md) | Wire runtime, dynamic reflection, text/JSON codecs, `capnp-ts` CLI |
+| [`@haozeke/capnpc-ts`](packages/codegen/README.md) | `capnp compile -o` plugin (typed struct/enum/union emit) |
+| [`@haozeke/capnp-rpc`](packages/rpc/README.md) | Cap'n Proto RPC vat (levels 1 through 3, streaming, membranes) |
 
 Not a soft fork of `jdiaz5513/capnp-ts`, not a libcapnp / node-capnp FFI
 wrapper, and not Cap'n Web.
@@ -37,7 +37,8 @@ wrapper, and not Cap'n Web.
 [API reference](https://capnp-ts.rgoswami.me/reference) |
 [Cap'n Proto 1.4.0 parity](https://capnp-ts.rgoswami.me/parity) |
 [Contributing](https://capnp-ts.rgoswami.me/contributing) |
-[Org sources](docs/orgmode/)
+[RPC](https://capnp-ts.rgoswami.me/rpc) |
+[Org sources](docs/orgmode/index.org)
 Security: [SECURITY.md](SECURITY.md).
 
 ## Features (current)
@@ -74,10 +75,25 @@ Security: [SECURITY.md](SECURITY.md).
   (`canonicalizeFlat(addressbook.bin) == addressbook.canonical.bin`, 272 B)
 - Cap'n Proto text-format encoder and decoder (`TextCodec`, `prettyPrint`,
   `stringify`, `encodeText`, `decodeText`, `splitTextMessages`) matching
-  `capnp decode` pretty/short output and `capnp encode` literal syntax
+  `capnp decode` pretty/short output and `capnp encode` literal syntax.
+  In 0.2.5 `decodeText` does not apply `DEFAULT_DEPTH_LIMIT`.
+  64 nested parentheses still reach the type check.
+  64 nested brackets do the same.
+  From 0.2.6 the text lexer rejects depth past 64.
+  Parentheses and brackets share 1 counter and stop at 64, as in Cap'n Proto 1.6.1.
+  64 empty () decode.
+  A value inside 64 parentheses is a parse error, `64-64: Parse error.`
+  64 [] into AddressBook fail with `expected expression.isTuple(); Input does not contain a struct.`
+  1 more parenthesis or bracket is `64-64: Parse error.`
 - Cap'n Proto compat JSON codec (`JsonCodec`, `encodeJson`, `decodeJson`,
   `splitJsonMessages`) matching `capnp/compat/json.h` defaults and `$Json`
-  annotations (`name`, `flatten`, `discriminator`, `hex`, `base64`)
+  annotations (`name`, `flatten`, `discriminator`, `hex`, `base64`).
+  `decodeJson` and `JsonCodec.decode` accept 64 nested objects.
+  `maxNestingDepth` defaults to `DEFAULT_DEPTH_LIMIT`, which is 64.
+  65 nested objects throw `CapnpError` with code `DEPTH` and the message
+  `JSON message nested too deeply`.
+  64 nested arrays pass that depth check and then throw `CapnpError` with code `JSON` and the message `expected JSON object`.
+  65 nested arrays throw that same `DEPTH` error.
 - `capnp-ts` CLI (`packages/runtime/bin/capnp-ts.mjs`, `@haozeke/capnp/cli`)
   implementing `encode`, `decode`, `convert` across `binary`, `packed`, `flat`,
   `flat-packed`, `canonical`, `text`, and `json`, plus `eval` for schema
@@ -146,12 +162,82 @@ canonical form are the same.
 ## Install
 
 Runtime is pure TypeScript ESM (Node ≥ 18 or Bun).
+The packages are not on the npm registry.
+This tree is 0.2.6.
+
+### From a GitHub checkout
+
+Clone the repository and build the 3 packages.
+Use these commands for version 0.2.6.
+
+```console
+$ git clone https://github.com/HaoZeke/capnp-ts.git
+$ cd capnp-ts
+$ bun install
+$ bun run build
+```
+
+`bun run build` builds `@haozeke/capnp`, then `@haozeke/capnpc-ts`, then `@haozeke/capnp-rpc`.
+
+Pack the 3 packages from the checkout.
+`bun pm pack` writes `haozeke-capnp-0.2.6.tgz`, `haozeke-capnpc-ts-0.2.6.tgz`, and `haozeke-capnp-rpc-0.2.6.tgz`.
+
+```console
+$ mkdir -p "$HOME/capnp-ts-packs"
+$ (cd packages/runtime && bun pm pack --destination "$HOME/capnp-ts-packs")
+$ (cd packages/codegen && bun pm pack --destination "$HOME/capnp-ts-packs")
+$ (cd packages/rpc && bun pm pack --destination "$HOME/capnp-ts-packs")
+```
+
+Install the runtime tarball in another directory.
+`npm install` of that tarball inside this checkout fails with `EUNSUPPORTEDPROTOCOL` because the examples depend on `workspace:*`.
+
+```console
+$ mkdir -p "$HOME/capnp-ts-app"
+$ cd "$HOME/capnp-ts-app"
+$ npm install "$HOME/capnp-ts-packs/haozeke-capnp-0.2.6.tgz"
+```
+
+`@haozeke/capnpc-ts` and `@haozeke/capnp-rpc` depend on `@haozeke/capnp`.
+npm asks the registry for that dependency.
+Put the runtime tarball in `overrides` so npm uses your file.
+Save this `package.json` in a second directory, and copy the 3 tarballs into `packs/` beside it:
+
+```json
+{
+  "dependencies": {
+    "@haozeke/capnp": "file:packs/haozeke-capnp-0.2.6.tgz",
+    "@haozeke/capnp-rpc": "file:packs/haozeke-capnp-rpc-0.2.6.tgz"
+  },
+  "devDependencies": {
+    "@haozeke/capnpc-ts": "file:packs/haozeke-capnpc-ts-0.2.6.tgz"
+  },
+  "overrides": {
+    "@haozeke/capnp": "file:packs/haozeke-capnp-0.2.6.tgz"
+  }
+}
+```
+
+```console
+$ mkdir -p "$HOME/capnp-ts-consumer/packs"
+$ cp "$HOME/capnp-ts-packs/"*.tgz "$HOME/capnp-ts-consumer/packs/"
+$ cd "$HOME/capnp-ts-consumer"
+$ npm install
+```
+
+### From the npm registry
+
+The 3 packages are not on the npm registry.
+`npm install @haozeke/capnp` returns 404.
+The first npm publish is 0.2.6.
 
 ### In a project
 
-The packages are not on the npm registry. Every
-[release](https://github.com/HaoZeke/capnp-ts/releases) has them as tarballs,
-with their SHA-256 sums, and npm installs a tarball from its address:
+These commands name the v0.2.6 release tarballs.
+npm installs a tarball from its address.
+The v0.1.0 release and the releases from v0.2.0 through v0.2.6 publish the 3 tarballs.
+The v0.1.1 release publishes none.
+The packages are not on the npm registry.
 
 ```console
 $ npm install https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.6/haozeke-capnp-0.2.6.tgz
@@ -159,9 +245,9 @@ $ npm install https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.6/haoze
 $ npm install --save-dev https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.6/haozeke-capnpc-ts-0.2.6.tgz
 ```
 
-The runtime comes first. The other two depend on it, and npm takes the one that
+The runtime comes first. The 2 other packages depend on it, and npm takes the one that
 is there. Other package managers ask the registry for it instead, so give them
-its address before you add those two. Bun reads it in `package.json`:
+its address before you add those 2. Bun reads it in `package.json`:
 
 ```json
 {
@@ -200,12 +286,16 @@ for `Symbol.dispose`, and `AbortSignal` from `DOM`, `@types/node`, or
 ```console
 $ bun install
 $ bun run build
+$ bash scripts/install-capnproto.sh
+$ export PATH="$HOME/.local/capnproto-1.4.0/bin:$PATH"
 $ bun run test
 ```
 
 `bun run test` builds `dist/` first (`bun run build`) and runs the core suites
 by default (`bun test` at the workspace root also preloads
-`scripts/test-preload.ts` when `dist/` is missing). The pycapnp bidirectional interop
+`scripts/test-preload.ts` when `dist/` is missing).
+`bun run test` passes when `PATH` contains that `bin` directory and `PKG_CONFIG_PATH` and `LD_LIBRARY_PATH` are unset.
+The pycapnp bidirectional interop
 suite requires an explicit local Python environment (the CI job sets this up
 and enforces it with `CAPNP_REQUIRE_PYCAPNP=1`):
 
@@ -406,7 +496,7 @@ See [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).
 
 ## Ready when
 

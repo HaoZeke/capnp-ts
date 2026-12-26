@@ -9,9 +9,14 @@ start, install, and non-goals.
 
 ## Install
 
-The package is not on the npm registry. Every release has it as a tarball that
-npm and Bun install from its address: see
+In 0.2.6 the package is not on the npm registry. The v0.1.1 release publishes no tarball.
+The v0.1.0 release and the releases from v0.2.0 through v0.2.6 publish one.
+npm and Bun install a tarball from its address: see
 [In a project](../../README.md#in-a-project) for the commands.
+[From a GitHub checkout](../../README.md#from-a-github-checkout) packs and installs this tree locally.
+That section runs `bun install`, `bun run build`, and `bun pm pack`, then `npm install` of `haozeke-capnp-0.2.6.tgz` in another directory.
+`npm install @haozeke/capnp` returns 404.
+The first npm publish is 0.2.6.
 
 Node ≥ 18 or Bun. Pure ESM; no native addon.
 
@@ -66,6 +71,7 @@ Goldens under `test/golden/` are produced by `capnp` 1.4.0
 
 Untrusted Cap'n streams need the default traversal and depth limits. 64 empty
 parentheses still decode. A value inside 64 parentheses is `64-64: Parse error.`
+1 more parenthesis or bracket is `64-64: Parse error.`
 See [SECURITY.md](../../SECURITY.md).
 
 ## License
