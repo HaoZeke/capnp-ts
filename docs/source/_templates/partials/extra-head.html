@@ -1,0 +1,21 @@
+{% if pagename in ("search", "genindex", "py-modindex") %}
+  {% include "components/meta-opengraph.html" %}
+{% endif %}
+<meta name="twitter:image" content="{{ (meta.cover or meta.image)|e }}">
+{% if pagename == "index" %}
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="capnp-ts documentation">
+<meta name="twitter:image:alt" content="capnp-ts documentation">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareSourceCode",
+  "name": "capnp-ts",
+  "description": "Use Cap'n Proto schemas in TypeScript. Generate types with capnpc-ts and read or write messages with the runtime.",
+  "url": "https://capnp-ts.rgoswami.me/",
+  "image": "https://capnp-ts.rgoswami.me/_static/preview.png",
+  "codeRepository": "https://github.com/HaoZeke/capnp-ts"
+}
+</script>
+{% endif %}
