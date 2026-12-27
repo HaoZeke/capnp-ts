@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630" role="img" aria-labelledby="title desc">
+  <title id="title">capnp-ts</title>
+  <desc id="desc">Use Cap'n Proto schemas in TypeScript. Generate types with capnpc-ts and read or write messages with the runtime.</desc>
+  <rect width="1200" height="630" fill="#132137"/>
+  <path d="M712 0h488v630H712z" fill="#99dcdf"/>
+  <g font-family="DejaVu Sans, sans-serif" fill="#faf7ed">
+    <text x="62" y="90" fill="#99dcdf" font-size="22" font-weight="bold" letter-spacing="4">TYPESCRIPT</text>
+    <text x="56" y="285" font-weight="bold" font-size="96" letter-spacing="-3">capnp-ts</text>
+    <text x="61" y="407" font-size="35">Read and write</text>
+    <text x="61" y="455" font-size="35">Cap'n Proto messages</text>
+    <path d="M62 533h585" stroke="#6b7889"/>
+    <text x="62" y="579" font-family="DejaVu Sans Mono, monospace" font-size="20" fill="#99dcdf">capnp-ts.rgoswami.me</text>
+  </g>
+  <g transform="translate(780 140)">
+    <rect x="0" y="14" width="38" height="46" fill="#132137"/>
+    <rect x="5" y="19" width="28" height="36" fill="#99dcdf"/>
+    <rect x="44" y="14" width="38" height="46" fill="#132137"/>
+    <rect x="49" y="19" width="28" height="36" fill="#99dcdf"/>
+    <rect x="88" y="14" width="38" height="46" fill="#132137"/>
+    <rect x="93" y="19" width="28" height="36" fill="#99dcdf"/>
+    <rect x="132" y="14" width="38" height="46" fill="#132137"/>
+    <rect x="137" y="19" width="28" height="36" fill="#99dcdf"/>
+    <rect x="176" y="14" width="170" height="46" fill="#132137"/>
+    <rect x="181" y="19" width="160" height="36" fill="#132137"/>
+    <rect x="0" y="69" width="82" height="46" fill="#132137"/>
+    <rect x="5" y="74" width="72" height="36" fill="#fffbef"/>
+    <rect x="88" y="69" width="82" height="46" fill="#132137"/>
+    <rect x="93" y="74" width="72" height="36" fill="#fffbef"/>
+    <rect x="176" y="69" width="38" height="46" fill="#132137"/>
+    <rect x="181" y="74" width="28" height="36" fill="#99dcdf"/>
+    <rect x="220" y="69" width="126" height="46" fill="#132137"/>
+    <rect x="225" y="74" width="116" height="36" fill="#99dcdf"/>
+    <rect x="0" y="124" width="170" height="46" fill="#132137"/>
+    <rect x="5" y="129" width="160" height="36" fill="#132137"/>
+    <rect x="176" y="124" width="170" height="46" fill="#132137"/>
+    <rect x="181" y="129" width="160" height="36" fill="#132137"/>
+    <rect x="0" y="179" width="82" height="46" fill="#132137"/>
+    <rect x="5" y="184" width="72" height="36" fill="#fffbef"/>
+    <rect x="88" y="179" width="82" height="46" fill="#132137"/>
+    <rect x="93" y="184" width="72" height="36" fill="#fffbef"/>
+    <rect x="176" y="179" width="82" height="46" fill="#132137"/>
+    <rect x="181" y="184" width="72" height="36" fill="#fffbef"/>
+    <rect x="264" y="179" width="82" height="46" fill="#132137"/>
+    <rect x="269" y="184" width="72" height="36" fill="#fffbef"/>
+    <rect x="0" y="234" width="170" height="46" fill="#132137"/>
+    <rect x="5" y="239" width="160" height="36" fill="#132137"/>
+    <rect x="176" y="234" width="38" height="46" fill="#132137"/>
+    <rect x="181" y="239" width="28" height="36" fill="#99dcdf"/>
+    <rect x="220" y="234" width="38" height="46" fill="#132137"/>
+    <rect x="225" y="239" width="28" height="36" fill="#99dcdf"/>
+    <rect x="264" y="234" width="82" height="46" fill="#132137"/>
+    <rect x="269" y="239" width="72" height="36" fill="#fffbef"/>
+    <rect x="0" y="289" width="38" height="46" fill="#132137"/>
+    <rect x="5" y="294" width="28" height="36" fill="#99dcdf"/>
+    <rect x="44" y="289" width="38" height="46" fill="#132137"/>
+    <rect x="49" y="294" width="28" height="36" fill="#99dcdf"/>
+    <rect x="88" y="289" width="82" height="46" fill="#132137"/>
+    <rect x="93" y="294" width="72" height="36" fill="#fffbef"/>
+    <rect x="176" y="289" width="170" height="46" fill="#132137"/>
+    <rect x="181" y="294" width="160" height="36" fill="#132137"/>
+    <path d="M287 37h72v139h-29" fill="none" stroke-width="6" stroke="#e65a36" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M338 166l-13 10 13 10" fill="none" stroke-width="6" stroke="#e65a36" stroke-linecap="round" stroke-linejoin="round"/>
+
+  </g>
+</svg>
