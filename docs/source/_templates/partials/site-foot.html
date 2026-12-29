@@ -1,0 +1,16 @@
+<footer class="sy-foot">
+  <div class="sy-foot-inner sy-container mx-auto">
+    <nav aria-label="Ecosystem and citation badges" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:0.5rem 0.875rem;margin:1.25rem auto;padding-inline:0.5rem;">
+      <a href="{{ 'https://scimap.rgoswami.me/reports/capnp-ts#citation' if pagename == 'citing' else pathto('citing') }}" style="display:inline-flex;align-items:center;min-height:44px;">
+        <img src="{{ pathto('_static/badges/ookcite-badge.svg', 1) }}" alt="Cite with OokCite" width="172" height="36" loading="lazy" referrerpolicy="no-referrer">
+      </a>
+      <a href="https://scimap.rgoswami.me/#repo=capnp-ts" style="display:inline-flex;align-items:center;min-height:44px;">
+        <img src="{{ pathto('_static/badges/scimap-badge.svg', 1) }}" alt="Mapped on SciMap" width="184" height="36" loading="lazy" referrerpolicy="no-referrer">
+      </a>
+    </nav>
+    <div class="sy-foot-reserved md:flex justify-between items-center">
+      {% include "components/foot-copyright.html" %}
+      {% include "partials/foot-socials.html" %}
+    </div>
+  </div>
+</footer>

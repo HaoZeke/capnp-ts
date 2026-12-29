@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="168" height="36" viewBox="0 0 168 36" role="img" aria-labelledby="badge-title">
+  <title id="badge-title">capnp-ts: pure TypeScript Cap'n Proto</title>
+  <rect x=".6" y=".6" width="166.8" height="34.8" rx="17.4" fill="#0f1f3d" stroke="#93c5fd" stroke-width="1.2"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M21 8.5L29 13.1V22.9L21 27.5L13 22.9V13.1Z" fill="#1d4ed8" stroke="#dbeafe" stroke-width="1.4"/>
+    <path d="M21 11.2V15.5M21 20.5V24.8M15.2 14.6L18.8 16.7M23.2 19.3L26.8 21.4M26.8 14.6L23.2 16.7M18.8 19.3L15.2 21.4" stroke="#dbeafe" stroke-width="1.15"/>
+    <circle cx="21" cy="18" r="2.2" fill="#bfdbfe"/>
+  </g>
+  <text x="39" y="22.5" textLength="114" lengthAdjust="spacingAndGlyphs" font-family="system-ui, sans-serif" font-size="13" fill="#eff6ff">Cap&apos;n &#183; <tspan font-weight="700" fill="#bfdbfe">capnp-ts</tspan></text>
+</svg>

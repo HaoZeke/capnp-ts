@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="101" height="20" viewBox="0 0 101 20" role="img" aria-labelledby="shield-title">
+  <title id="shield-title">Uses capnp-ts</title>
+  <linearGradient id="s" x2="0" y2="100%">
+    <stop offset="0" stop-color="#bbb" stop-opacity=".1"/>
+    <stop offset="1" stop-opacity=".1"/>
+  </linearGradient>
+  <clipPath id="r">
+    <rect width="101" height="20" rx="3" fill="#fff"/>
+  </clipPath>
+  <g clip-path="url(#r)">
+    <rect width="39" height="20" fill="#0f1f3d"/>
+    <rect x="39" width="62" height="20" fill="#1d4ed8"/>
+    <rect width="101" height="20" fill="url(#s)"/>
+  </g>
+  <g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" text-rendering="geometricPrecision" font-size="11">
+    <text aria-hidden="true" x="19.5" y="15" fill="#010101" fill-opacity=".3">uses</text>
+    <text x="19.5" y="14" fill="#fff">uses</text>
+    <text aria-hidden="true" x="70.0" y="15" fill="#010101" fill-opacity=".3">capnp-ts</text>
+    <text x="70.0" y="14" fill="#fff">capnp-ts</text>
+  </g>
+</svg>
