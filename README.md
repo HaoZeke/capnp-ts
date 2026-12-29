@@ -1,5 +1,9 @@
 # capnp-ts
 
+[![Cap'n Proto: capnp-ts](https://capnp-ts.rgoswami.me/capnp-ts-shield.svg)](https://capnp-ts.rgoswami.me/)
+[![Mapped on SciMap](https://scimap.rgoswami.me/scimap-shield.svg)](https://scimap.rgoswami.me/#repo=capnp-ts)
+[![Cite with OokCite](https://ookcite.turtletech.us/ookcite-shield.svg)](https://capnp-ts.rgoswami.me/citing.html)
+
 Pure TypeScript [Cap'n Proto](https://capnproto.org) wire runtime and
 `capnpc-ts` schema-compiler plugin. Same product family as
 [capnp-fortran](https://github.com/HaoZeke/capnp-fortran),
@@ -38,6 +42,7 @@ wrapper, and not Cap'n Web.
 [Cap'n Proto 1.4.0 parity](https://capnp-ts.rgoswami.me/parity) |
 [Contributing](https://capnp-ts.rgoswami.me/contributing) |
 [RPC](https://capnp-ts.rgoswami.me/rpc) |
+[Citing and badges](https://capnp-ts.rgoswami.me/citing.html) |
 [Org sources](docs/orgmode/index.org)
 Security: [SECURITY.md](SECURITY.md).
 
@@ -493,6 +498,23 @@ Shared AddressBook schema id: `@0x9eb32e19f86ee174`.
 ## Changelog
 
 See [CHANGELOG.md](CHANGELOG.md).
+
+## Citation and badges
+
+Cite as: Rohit Goswami, *capnp-ts: pure TypeScript Cap'n Proto wire runtime,
+capnpc-ts plugin, and RPC vat*, 2026. Machine-readable metadata is in
+[`CITATION.cff`](CITATION.cff), and the manual provides self-hosted badge
+snippets and machine-readable guides:
+
+- Citing and badges: <https://capnp-ts.rgoswami.me/citing.html>
+- Downstream README shield: `https://capnp-ts.rgoswami.me/uses-capnp-ts.svg`
+- Manual `llms.txt` integration guide: <https://capnp-ts.rgoswami.me/llms.txt>
+- SciMap bearings and badge builder: <https://scimap.rgoswami.me/#repo=capnp-ts> ([badge builder](https://scimap.rgoswami.me/badges#stack=capnp-ts))
+- Shared OokCite bibliography record: <https://ookcite.turtletech.us/shared/-ncrROvWhZuA>
+
+```markdown
+[![Uses capnp-ts](https://capnp-ts.rgoswami.me/uses-capnp-ts.svg)](https://capnp-ts.rgoswami.me/)
+```
 
 ## License
 

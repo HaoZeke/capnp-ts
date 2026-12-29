@@ -15,7 +15,15 @@ exclude_patterns = ["_build"]
 
 html_theme = "shibuya"
 html_static_path = ["_static"]
-html_extra_path = ["llms.txt", "llms-full.txt", "robots.txt"]
+html_extra_path = [
+    "llms.txt",
+    "llms-full.txt",
+    "robots.txt",
+    "_headers",
+    "capnp-ts-badge.svg",
+    "capnp-ts-shield.svg",
+    "uses-capnp-ts.svg",
+]
 html_title = "capnp-ts documentation"
 html_baseurl = "https://capnp-ts.rgoswami.me/"
 sitemap_url_scheme = "{link}"
@@ -82,7 +90,18 @@ html_theme_options = {
                     "summary": "The reference C++ implementation and the wire spec",
                     "external": True,
                 },
+                {
+                    "title": "SciMap bearings",
+                    "url": "https://scimap.rgoswami.me/#stack=capnp-fortran,capnp-janet,capnp-ts",
+                    "summary": "Dependency map, integration guides, and badge builder",
+                    "external": True,
+                },
             ],
+        },
+        {
+            "title": "Citing",
+            "url": "citing",
+            "summary": "Citation metadata and self-hosted badges",
         },
     ],
 }

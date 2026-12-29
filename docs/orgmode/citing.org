@@ -1,0 +1,79 @@
+#+title: Citing and badges
+#+options: toc:nil num:nil
+
+Cite the release version that serialized or decoded your messages.
+Machine-readable metadata lives in [[https://github.com/HaoZeke/capnp-ts/blob/main/CITATION.cff][CITATION.cff]], and the shared bibliography
+record lives on [[https://ookcite.turtletech.us/shared/-ncrROvWhZuA][OokCite]].
+Include the =.capnp= schema alongside archived binary frames so readers can
+decode them.
+
+#+begin_src bibtex
+@software{goswami_capnp_ts_2026,
+  author = {Goswami, Rohit},
+  title = {{capnp-ts: pure TypeScript Cap'n Proto wire runtime, capnpc-ts plugin, and RPC vat}},
+  year = {2026},
+  version = {0.2.6},
+  url = {https://capnp-ts.rgoswami.me},
+  license = {MIT},
+}
+#+end_src
+
+* Badges for downstream repositories and documentation
+
+Add a self-hosted badge to link downstream code and manuals back to
+=capnp-ts=, its citation metadata, and its dependency bearings on
+[[https://scimap.rgoswami.me/#repo=capnp-ts][SciMap]].
+
+- 20-pixel downstream README shield: =https://capnp-ts.rgoswami.me/uses-capnp-ts.svg=
+- 20-pixel project README shield: =https://capnp-ts.rgoswami.me/capnp-ts-shield.svg=
+- 36-pixel documentation footer pill: =https://capnp-ts.rgoswami.me/capnp-ts-badge.svg=
+- SciMap multi-package badge builder: [[https://scimap.rgoswami.me/badges#stack=capnp-ts][scimap.rgoswami.me/badges]]
+
+#+begin_export rst
+.. raw:: html
+
+   <div style="display:flex;flex-wrap:wrap;gap:0.75rem;align-items:center;margin:1rem 0;">
+     <a href="https://capnp-ts.rgoswami.me/"><img src="uses-capnp-ts.svg" height="20" alt="Uses capnp-ts" loading="lazy"></a>
+     <a href="https://capnp-ts.rgoswami.me/"><img src="capnp-ts-shield.svg" height="20" alt="Cap'n Proto: capnp-ts" loading="lazy"></a>
+     <a href="https://capnp-ts.rgoswami.me/"><img src="capnp-ts-badge.svg" height="36" alt="capnp-ts: pure TypeScript Cap'n Proto" loading="lazy"></a>
+   </div>
+#+end_export
+
+** Markdown (20-pixel README shield)
+
+#+begin_src markdown
+[![Uses capnp-ts](https://capnp-ts.rgoswami.me/uses-capnp-ts.svg)](https://capnp-ts.rgoswami.me/)
+#+end_src
+
+** HTML (36-pixel documentation pill)
+
+#+begin_src html
+<a href="https://capnp-ts.rgoswami.me/">
+  <img src="https://capnp-ts.rgoswami.me/capnp-ts-badge.svg" width="168" height="36" alt="capnp-ts: pure TypeScript Cap'n Proto" loading="lazy" referrerpolicy="no-referrer">
+</a>
+#+end_src
+
+** Org-mode
+
+#+begin_src org
+[[https://capnp-ts.rgoswami.me/][https://capnp-ts.rgoswami.me/uses-capnp-ts.svg]]
+#+end_src
+
+** reStructuredText
+
+#+begin_src rst
+.. image:: https://capnp-ts.rgoswami.me/uses-capnp-ts.svg
+   :alt: Uses capnp-ts
+   :target: https://capnp-ts.rgoswami.me/
+#+end_src
+
+* Machine-readable guides and ecosystem bearings
+
+Automated tools that integrate =capnp-ts= into downstream packages can
+read these plain-text guides for verified links and verbatim BibTeX:
+
+- Manual index and citation rules: [[https://capnp-ts.rgoswami.me/llms.txt][capnp-ts.rgoswami.me/llms.txt]]
+- Full documentation index: [[https://capnp-ts.rgoswami.me/llms-full.txt][capnp-ts.rgoswami.me/llms-full.txt]]
+- SciMap downstream integration guide: [[https://scimap.rgoswami.me/integrate/capnp-ts/llms.txt][scimap.rgoswami.me/integrate/capnp-ts/llms.txt]]
+- Capnpverse stack bearings: [[https://scimap.rgoswami.me/#stack=capnp-fortran,capnp-janet,capnp-ts][scimap.rgoswami.me/#stack=capnp-fortran,capnp-janet,capnp-ts]]
+- Shared OokCite bibliography record: [[https://ookcite.turtletech.us/shared/-ncrROvWhZuA][ookcite.turtletech.us/shared/-ncrROvWhZuA]]

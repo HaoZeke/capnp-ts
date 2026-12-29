@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="184" height="36" viewBox="0 0 184 36" role="img" aria-labelledby="badge-title">
+  <title id="badge-title">Mapped on SciMap</title>
+  <rect x=".6" y=".6" width="182.8" height="34.8" rx="17.4" fill="#09383e" stroke="#7fd8d0" stroke-width="1.2"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 11.5h15M12 18h18M12 24.5h15" stroke="#4da6a0" stroke-width="1.6"/>
+    <path d="M18 11.5c5.5 0 6.5 6.5 11 6.5M23 11.5c4 2 3 13-1 13M18 18c4 0 5 6.5 10 6.5" stroke="#7fd8d0" stroke-width="1.5"/>
+  </g>
+  <g stroke="#09383e" stroke-width="1.1">
+    <circle cx="18" cy="11.5" r="2.7" fill="#ffe490"/>
+    <circle cx="29" cy="18" r="2.7" fill="#7fd8d0"/>
+    <circle cx="22" cy="24.5" r="2.7" fill="#ffe490"/>
+    <circle cx="28" cy="24.5" r="2.2" fill="#7fd8d0"/>
+  </g>
+  <text x="43" y="23" textLength="126" lengthAdjust="spacingAndGlyphs" font-family="system-ui, sans-serif" font-size="13" fill="#fffdf3">Mapped on <tspan font-weight="700" fill="#7fd8d0">SciMap</tspan></text>
+</svg>
