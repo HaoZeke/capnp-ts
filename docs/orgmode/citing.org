@@ -24,18 +24,22 @@ Add a self-hosted badge to link downstream code and manuals back to
 =capnp-ts=, its citation metadata, and its dependency bearings on
 [[https://scimap.rgoswami.me/#repo=capnp-ts][SciMap]].
 
-- 20-pixel downstream README shield: =https://capnp-ts.rgoswami.me/uses-capnp-ts.svg=
-- 20-pixel project README shield: =https://capnp-ts.rgoswami.me/capnp-ts-shield.svg=
-- 36-pixel documentation footer pill: =https://capnp-ts.rgoswami.me/capnp-ts-badge.svg=
+- 20-pixel downstream README shield (dark / light): =https://capnp-ts.rgoswami.me/uses-capnp-ts.svg= and =https://capnp-ts.rgoswami.me/uses-capnp-ts-light.svg=
+- 20-pixel project README shield (dark / light): =https://capnp-ts.rgoswami.me/capnp-ts-shield.svg= and =https://capnp-ts.rgoswami.me/capnp-ts-shield-light.svg=
+- 36-pixel documentation footer pill (dark / light): =https://capnp-ts.rgoswami.me/capnp-ts-badge.svg= and =https://capnp-ts.rgoswami.me/capnp-ts-badge-light.svg=
+- Shields.io JSON endpoints: =https://capnp-ts.rgoswami.me/badge-endpoint.json= and =https://capnp-ts.rgoswami.me/uses-badge-endpoint.json=
 - SciMap multi-package badge builder: [[https://scimap.rgoswami.me/badges#stack=capnp-ts][scimap.rgoswami.me/badges]]
 
 #+begin_export rst
 .. raw:: html
 
    <div style="display:flex;flex-wrap:wrap;gap:0.75rem;align-items:center;margin:1rem 0;">
-     <a href="https://capnp-ts.rgoswami.me/"><img src="uses-capnp-ts.svg" height="20" alt="Uses capnp-ts" loading="lazy"></a>
-     <a href="https://capnp-ts.rgoswami.me/"><img src="capnp-ts-shield.svg" height="20" alt="Cap'n Proto: capnp-ts" loading="lazy"></a>
-     <a href="https://capnp-ts.rgoswami.me/"><img src="capnp-ts-badge.svg" height="36" alt="capnp-ts: pure TypeScript Cap'n Proto" loading="lazy"></a>
+     <a href="https://capnp-ts.rgoswami.me/"><img src="uses-capnp-ts.svg" height="20" alt="Uses capnp-ts (dark)" loading="lazy"></a>
+     <a href="https://capnp-ts.rgoswami.me/"><img src="uses-capnp-ts-light.svg" height="20" alt="Uses capnp-ts (light)" loading="lazy"></a>
+     <a href="https://capnp-ts.rgoswami.me/"><img src="capnp-ts-shield.svg" height="20" alt="Cap'n Proto: capnp-ts (dark)" loading="lazy"></a>
+     <a href="https://capnp-ts.rgoswami.me/"><img src="capnp-ts-shield-light.svg" height="20" alt="Cap'n Proto: capnp-ts (light)" loading="lazy"></a>
+     <a href="https://capnp-ts.rgoswami.me/"><img src="capnp-ts-badge.svg" width="176" height="36" alt="capnp-ts: pure TypeScript Cap'n Proto (dark)" loading="lazy"></a>
+     <a href="https://capnp-ts.rgoswami.me/"><img src="capnp-ts-badge-light.svg" width="176" height="36" alt="capnp-ts: pure TypeScript Cap'n Proto (light)" loading="lazy"></a>
    </div>
 #+end_export
 
@@ -45,11 +49,20 @@ Add a self-hosted badge to link downstream code and manuals back to
 [![Uses capnp-ts](https://capnp-ts.rgoswami.me/uses-capnp-ts.svg)](https://capnp-ts.rgoswami.me/)
 #+end_src
 
-** HTML (36-pixel documentation pill)
+** Markdown (Shields.io JSON endpoint)
+
+#+begin_src markdown
+[![Uses capnp-ts](https://img.shields.io/endpoint?url=https://capnp-ts.rgoswami.me/uses-badge-endpoint.json)](https://capnp-ts.rgoswami.me/)
+#+end_src
+
+** HTML (36-pixel adaptive dark/light documentation pill)
 
 #+begin_src html
 <a href="https://capnp-ts.rgoswami.me/">
-  <img src="https://capnp-ts.rgoswami.me/capnp-ts-badge.svg" width="168" height="36" alt="capnp-ts: pure TypeScript Cap'n Proto" loading="lazy" referrerpolicy="no-referrer">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="https://capnp-ts.rgoswami.me/capnp-ts-badge-light.svg">
+    <img src="https://capnp-ts.rgoswami.me/capnp-ts-badge.svg" width="176" height="36" alt="capnp-ts: pure TypeScript Cap'n Proto" loading="lazy" referrerpolicy="no-referrer">
+  </picture>
 </a>
 #+end_src
 
@@ -73,7 +86,10 @@ Automated tools that integrate =capnp-ts= into downstream packages can
 read these plain-text guides for verified links and verbatim BibTeX:
 
 - Manual index and citation rules: [[https://capnp-ts.rgoswami.me/llms.txt][capnp-ts.rgoswami.me/llms.txt]]
-- Full documentation index: [[https://capnp-ts.rgoswami.me/llms-full.txt][capnp-ts.rgoswami.me/llms-full.txt]]
+- Full documentation bundle: [[https://capnp-ts.rgoswami.me/llms-full.txt][capnp-ts.rgoswami.me/llms-full.txt]]
+- Per-page Markdown mirrors: send =Accept: text/markdown= to any manual URL
+- Machine-readable citation metadata: [[https://capnp-ts.rgoswami.me/CITATION.cff][capnp-ts.rgoswami.me/CITATION.cff]] and [[https://capnp-ts.rgoswami.me/codemeta.json][capnp-ts.rgoswami.me/codemeta.json]] (CodeMeta 3.0)
+- Agent Skills discovery index: [[https://capnp-ts.rgoswami.me/.well-known/agent-skills/index.json][/.well-known/agent-skills/index.json]]
 - SciMap downstream integration guide: [[https://scimap.rgoswami.me/integrate/capnp-ts/llms.txt][scimap.rgoswami.me/integrate/capnp-ts/llms.txt]]
 - Capnpverse stack bearings: [[https://scimap.rgoswami.me/#stack=capnp-fortran,capnp-janet,capnp-ts][scimap.rgoswami.me/#stack=capnp-fortran,capnp-janet,capnp-ts]]
 - Shared OokCite bibliography record: [[https://ookcite.turtletech.us/shared/-ncrROvWhZuA][ookcite.turtletech.us/shared/-ncrROvWhZuA]]

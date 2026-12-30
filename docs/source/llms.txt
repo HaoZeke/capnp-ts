@@ -1,11 +1,14 @@
 # capnp-ts
 
-> Pure TypeScript Cap'n Proto wire runtime, schema compiler plugin (`capnpc-ts`), and Level 1-3 RPC vat.
+> Pure TypeScript Cap'n Proto wire runtime (`@haozeke/capnp`), schema compiler plugin (`@haozeke/capnpc-ts`), and Level 1-3 RPC vat (`@haozeke/capnp-rpc`).
 
 - Documentation: https://capnp-ts.rgoswami.me/
 - Source: https://github.com/HaoZeke/capnp-ts
 - Full index: https://capnp-ts.rgoswami.me/llms-full.txt
-- CITATION.cff: https://github.com/HaoZeke/capnp-ts/blob/main/CITATION.cff
+- Markdown negotiation: send `Accept: text/markdown` to any manual URL for per-page Markdown mirrors
+- CITATION.cff: https://capnp-ts.rgoswami.me/CITATION.cff
+- CodeMeta 3.0: https://capnp-ts.rgoswami.me/codemeta.json
+- Agent Skills discovery: https://capnp-ts.rgoswami.me/.well-known/agent-skills/index.json
 - SciMap card: https://scimap.rgoswami.me/#repo=capnp-ts
 - SciMap integration guide: https://scimap.rgoswami.me/integrate/capnp-ts/llms.txt
 - Capnpverse bearings: https://scimap.rgoswami.me/#stack=capnp-fortran,capnp-janet,capnp-ts
@@ -30,11 +33,12 @@
 
 ## Badges and backlinks
 
-Use self-hosted SVGs from `capnp-ts.rgoswami.me` or ecosystem badges from `scimap.rgoswami.me/badges`:
+Use self-hosted SVGs from `capnp-ts.rgoswami.me` (dark and light variants) or ecosystem badges from `scimap.rgoswami.me/badges`:
 
-- 20-pixel downstream README shield: `https://capnp-ts.rgoswami.me/uses-capnp-ts.svg`
-- 20-pixel project README shield: `https://capnp-ts.rgoswami.me/capnp-ts-shield.svg`
-- 36-pixel documentation pill: `https://capnp-ts.rgoswami.me/capnp-ts-badge.svg`
+- 20-pixel downstream README shield (dark / light): `https://capnp-ts.rgoswami.me/uses-capnp-ts.svg` / `https://capnp-ts.rgoswami.me/uses-capnp-ts-light.svg`
+- 20-pixel project README shield (dark / light): `https://capnp-ts.rgoswami.me/capnp-ts-shield.svg` / `https://capnp-ts.rgoswami.me/capnp-ts-shield-light.svg`
+- 36-pixel documentation pill (dark / light): `https://capnp-ts.rgoswami.me/capnp-ts-badge.svg` / `https://capnp-ts.rgoswami.me/capnp-ts-badge-light.svg`
+- Shields.io JSON endpoints: `https://capnp-ts.rgoswami.me/badge-endpoint.json` and `https://capnp-ts.rgoswami.me/uses-badge-endpoint.json`
 - SciMap downstream shield: `https://scimap.rgoswami.me/badges/uses-capnp-ts.svg`
 - SciMap multi-package badge builder: `https://scimap.rgoswami.me/badges#stack=capnp-ts`
 
@@ -43,9 +47,14 @@ Markdown (20-pixel README shield):
 [![Uses capnp-ts](https://capnp-ts.rgoswami.me/uses-capnp-ts.svg)](https://capnp-ts.rgoswami.me/)
 ```
 
-HTML (36-pixel footer pill):
+Markdown (Shields.io endpoint):
+```markdown
+[![Uses capnp-ts](https://img.shields.io/endpoint?url=https://capnp-ts.rgoswami.me/uses-badge-endpoint.json)](https://capnp-ts.rgoswami.me/)
+```
+
+HTML (36-pixel adaptive dark/light footer pill):
 ```html
-<a href="https://capnp-ts.rgoswami.me/"><img src="https://capnp-ts.rgoswami.me/capnp-ts-badge.svg" width="168" height="36" alt="capnp-ts: pure TypeScript Cap'n Proto" loading="lazy" referrerpolicy="no-referrer"></a>
+<a href="https://capnp-ts.rgoswami.me/"><picture><source media="(prefers-color-scheme: light)" srcset="https://capnp-ts.rgoswami.me/capnp-ts-badge-light.svg"><img src="https://capnp-ts.rgoswami.me/capnp-ts-badge.svg" width="176" height="36" alt="capnp-ts: pure TypeScript Cap'n Proto" loading="lazy" referrerpolicy="no-referrer"></picture></a>
 ```
 
 Org-mode:

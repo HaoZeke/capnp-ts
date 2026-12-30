@@ -1,45 +1,64 @@
 #+title: capnp-ts
-#+options: toc:2 num:nil
+#+options: toc:nil num:nil title:nil
 
-Pure TypeScript [[https://capnproto.org][Cap'n Proto]] wire runtime and the
-=capnpc-ts= schema-compiler plugin. Wire-first, following
-[[https://capnproto.org/encoding.html][encoding.html]]: zero-copy segment
-views, defensive traversal limits, and byte parity against the =capnp= CLI
-where it is claimed.
+#+begin_export rst
+.. raw:: html
+
+   <div class="ct-hero">
+     <div class="ct-hero-brand">
+       <img class="ct-hero-mark" src="_static/mark.svg" width="56" height="56" alt="" />
+       <div>
+         <p class="ct-hero-name">capnp-ts</p>
+       </div>
+     </div>
+     <p class="ct-hero-tagline">Pure TypeScript Cap&rsquo;n Proto wire runtime, <code>capnpc-ts</code> schema compiler plugin, and Level 1-3 RPC vat. Wire-first, with zero-copy segment views, defensive traversal limits, and upstream <code>capnp</code> CLI golden parity.</p>
+     <div class="ct-hero-pills">
+       <span>TypeScript</span>
+       <span>wire format</span>
+       <span>capnpc-ts</span>
+       <span>levels 1 to 3</span>
+       <span>ESM</span>
+     </div>
+     <p class="ct-hero-links">
+       <a href="getting-started.html">Getting started</a>
+       <a href="usage.html">Usage</a>
+       <a href="reference.html">API reference</a>
+       <a href="https://github.com/HaoZeke/capnp-ts">GitHub</a>
+     </p>
+   </div>
+#+end_export
 
 Peer of [[https://c-capnproto.rgoswami.me][c-capnproto]],
-[[https://capnp-fortran.rgoswami.me][capnp-fortran]] and
+[[https://capnp-fortran.rgoswami.me][capnp-fortran]], and
 [[https://capnp-janet.rgoswami.me][capnp-janet]]; the four share goldens
 produced by upstream =capnp= rather than by each other.
 
+* New here?
+
 #+begin_export rst
-.. toctree::
-   :maxdepth: 2
+.. list-table::
+   :header-rows: 1
+   :widths: 55 45
 
-   getting-started
-   usage
-   reference
-   parity
-   contributing
-   architecture
-   rpc
-   citing
+   * - Goal
+     - Go to
+   * - Build the workspace, compile ``note.capnp``, and run a round trip
+     - :doc:`getting-started`
+   * - Work with builders, lists, packed/canonical codecs, and zero-copy views
+     - :doc:`usage`
+   * - Look up public exports across all three ESM packages
+     - :doc:`reference`
+   * - Trace a message through segments, pointers, and ``capnpc-ts``
+     - :doc:`architecture`
+   * - Call capabilities across vats (levels 1-3, pipelining, membranes)
+     - :doc:`rpc`
+   * - Check Cap'n Proto 1.4.0 parity against the C++ implementation
+     - :doc:`parity`
+   * - Run local checks, goldens, and the release flow
+     - :doc:`contributing`
+   * - Copy citation metadata, self-hosted badges, and machine-readable guides
+     - :doc:`citing`
 #+end_export
-
-* Read back a note
-
-Follow [[file:getting-started.org][Getting started]] to build the workspace and compile =note.capnp=.
-The generated setters write an ID, a title, and a body.
-The getters read those 3 fields back from the flat message. A successful run prints
-=7 Hello A short note.=
-
-- [[file:usage.org][Usage]] covers lists, codecs and builders.
-- [[file:reference.org][API reference]] lists the exports of all three packages.
-- [[file:architecture.org][Architecture]] traces a message through the wire format.
-- [[file:rpc.org][RPC]] is the how-to for calls, streaming, and the capnp-C++ peer.
-- [[file:parity.org][Cap'n Proto 1.4.0 parity]] lists the checks against the C++ implementation.
-- [[file:contributing.org][Contributing]] covers local checks and releases.
-- [[file:citing.org][Citing and badges]] covers citation metadata, self-hosted shields and pills, and machine-readable guides.
 
 * Install
 
@@ -143,3 +162,92 @@ that check.
 - A libcapnp or node-capnp FFI wrapper. The wire runtime is native TypeScript.
 - Cap'n Web.
 - A soft fork of =jdiaz5513/capnp-ts=.
+
+* Documentation map
+
+#+begin_export rst
+.. grid:: 1 2 2 2
+   :gutter: 2
+
+   .. grid-item-card:: Getting started
+      :link: getting-started
+      :link-type: doc
+
+      Build the workspace, compile ``note.capnp``, and verify a flat message round trip.
+
+   .. grid-item-card:: Usage
+      :link: usage
+      :link-type: doc
+
+      Builders, lists, packed and canonical codecs, dynamic reflection, and views.
+
+   .. grid-item-card:: Architecture
+      :link: architecture
+      :link-type: doc
+
+      Wire framing, segment traversal limits, and the ``capnpc-ts`` emitter.
+
+   .. grid-item-card:: RPC
+      :link: rpc
+      :link-type: doc
+
+      Two-party and three-party vats, pipelining, streaming, and membranes.
+
+   .. grid-item-card:: Cap'n Proto 1.4.0 parity
+      :link: parity
+      :link-type: doc
+
+      Feature matrix and upstream C++ golden verification.
+
+   .. grid-item-card:: API reference
+      :link: reference
+      :link-type: doc
+
+      Public exports across ``@haozeke/capnp``, ``@haozeke/capnpc-ts``, and ``@haozeke/capnp-rpc``.
+
+   .. grid-item-card:: Contributing
+      :link: contributing
+      :link-type: doc
+
+      Repository layout, local checks, golden regeneration, and releases.
+
+   .. grid-item-card:: Citing and badges
+      :link: citing
+      :link-type: doc
+
+      CITATION.cff, CodeMeta 3.0, self-hosted dark/light badges, and machine-readable guides.
+#+end_export
+
+#+begin_export rst
+.. toctree::
+   :maxdepth: 1
+   :caption: Tutorials
+   :hidden:
+
+   getting-started
+
+.. toctree::
+   :maxdepth: 1
+   :caption: How-to
+   :hidden:
+
+   usage
+   rpc
+   contributing
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Explanation
+   :hidden:
+
+   architecture
+   parity
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Reference
+   :hidden:
+
+   reference
+   citing
+#+end_export
