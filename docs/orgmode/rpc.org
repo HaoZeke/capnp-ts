@@ -5,7 +5,7 @@
 You import it from the package root.
 A connection with no =Vat= is two-party.
 You pass one shared =Vat= when a capability must move to a third connection.
-The protocol notes below match the code at 0.2.6.
+The protocol notes below match the code in this tree.
 The rendered manual is at https://capnp-ts.rgoswami.me.
 
 The programs in this page are the files under =examples/guide/= whose names start with =rpc=.
@@ -16,8 +16,15 @@ A generated client, such as =AdderClient= in =interop/adder.capnp.ts=, fills in 
 
 * Install
 
-=@haozeke/capnp=, =@haozeke/capnpc-ts=, and =@haozeke/capnp-rpc= are not on the npm registry in 0.2.6.
-You install them from a checkout of https://github.com/HaoZeke/capnp-ts.
+Install the packages from the npm registry.
+
+#+begin_src console
+$ npm install @haozeke/capnp
+$ npm install @haozeke/capnp-rpc
+$ npm install --save-dev @haozeke/capnpc-ts
+#+end_src
+
+A checkout of https://github.com/HaoZeke/capnp-ts installs the same packages.
 
 #+begin_src console
 $ git clone https://github.com/HaoZeke/capnp-ts.git
@@ -36,9 +43,6 @@ Put =haozeke-capnp-0.2.6.tgz= in =overrides=, because npm asks the registry for 
 The packages are ESM.
 Set ="type": "module"= in that project's =package.json=.
 Node is 18 or newer.
-=npm install @haozeke/capnp= returns 404.
-=npm install @haozeke/capnp-rpc= returns 404.
-The first npm publish is 0.2.6.
 
 When you type-check with =skipLibCheck: false=, put =esnext.disposable= or =es2025= or a later lib in =compilerOptions.lib=.
 =AbortSignal= comes from =DOM=, =@types/node=, or =@types/bun=.

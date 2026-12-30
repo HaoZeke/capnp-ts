@@ -10,15 +10,16 @@ const-map enums, and union `which()` helpers. UInt64/Int64 always use `getU64`
 
 ## Install
 
-In 0.2.6 the package is not on the npm registry. The v0.1.1 release publishes no tarball.
-The v0.1.0 release and the releases from v0.2.0 through v0.2.6 publish one.
-npm and Bun install a tarball from its address, after the one of `@haozeke/capnp`: see
-[In a project](../../README.md#in-a-project) for the commands.
+```console
+$ npm install --save-dev @haozeke/capnpc-ts
+```
+
+The v0.1.1 release publishes no tarball.
+The v0.1.0 release publishes one, and so does each later release except v0.1.1.
+[In a project](../../README.md#in-a-project) installs a release tarball from its address, after the one of `@haozeke/capnp`.
 [From a GitHub checkout](../../README.md#from-a-github-checkout) packs and installs this tree locally.
 That section runs `bun pm pack` after the build.
 This package depends on `@haozeke/capnp`, so the consumer `package.json` puts `haozeke-capnp-0.2.6.tgz` in `overrides`.
-`npm install @haozeke/capnp` returns 404. `npm install @haozeke/capnpc-ts` returns 404.
-The first npm publish is 0.2.6.
 
 ## Requirements
 

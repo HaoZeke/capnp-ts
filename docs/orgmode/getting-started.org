@@ -5,6 +5,20 @@ You compile one schema, write one =Note=, and read those 3 fields back.
 You run the shell blocks from the repository root.
 The page [[file:usage.org][Usage]] continues with lists, text, JSON, and RPC.
 
+* Install
+
+Install the packages from the npm registry.
+
+#+begin_src console
+$ npm install @haozeke/capnp
+$ npm install @haozeke/capnp-rpc
+$ npm install --save-dev @haozeke/capnpc-ts
+#+end_src
+
+[[https://github.com/HaoZeke/capnp-ts#in-a-project][In a project]] lists the release tarball URLs.
+[[https://github.com/HaoZeke/capnp-ts#from-a-github-checkout][From a GitHub checkout]] runs =bun pm pack= and installs the tarballs in another directory.
+That section puts =haozeke-capnp-0.2.6.tgz= in =overrides= for =@haozeke/capnpc-ts= and =@haozeke/capnp-rpc=.
+
 * Install from a checkout
 
 This repository holds three ESM packages.
@@ -29,13 +43,6 @@ bun run build
 Each script is =tsup= and writes =dist/=.
 Inside this workspace, =import { Message, MessageBuilder } from "@haozeke/capnp"= resolves through the workspace link.
 Bun does the same for =@haozeke/capnp-rpc=.
-
-The packages at this version, 0.2.6, are not on the npm registry.
-[[https://github.com/HaoZeke/capnp-ts#from-a-github-checkout][From a GitHub checkout]] runs =bun pm pack= and installs the tarballs in another directory.
-That section puts =haozeke-capnp-0.2.6.tgz= in =overrides= for =@haozeke/capnpc-ts= and =@haozeke/capnp-rpc=.
-[[https://github.com/HaoZeke/capnp-ts#in-a-project][In a project]] lists the 0.2.6 release tarball URLs.
-The first npm publish is 0.2.6.
-=npm install @haozeke/capnp= returns 404.
 
 * Cap'n Proto 1.4.0
 

@@ -167,13 +167,68 @@ canonical form are the same.
 ## Install
 
 Runtime is pure TypeScript ESM (Node ≥ 18 or Bun).
-The packages are not on the npm registry.
 This tree is 0.2.6.
+
+### From the npm registry
+
+```console
+$ npm install @haozeke/capnp
+$ npm install @haozeke/capnp-rpc
+$ npm install --save-dev @haozeke/capnpc-ts
+```
+
+### In a project
+
+These commands name this tree's release tarballs.
+The v0.1.0 release publishes the 3 tarballs, and so does each later release except v0.1.1.
+The v0.1.1 release publishes none.
+
+```console
+$ npm install https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.6/haozeke-capnp-0.2.6.tgz
+$ npm install https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.6/haozeke-capnp-rpc-0.2.6.tgz
+$ npm install --save-dev https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.6/haozeke-capnpc-ts-0.2.6.tgz
+```
+
+The runtime comes first. The 2 other packages depend on it, and npm takes the one that
+is there. Other package managers ask the registry for it instead, so give them
+its address before you add those 2. Bun reads it in `package.json`:
+
+```json
+{
+  "overrides": {
+    "@haozeke/capnp": "https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.6/haozeke-capnp-0.2.6.tgz"
+  }
+}
+```
+
+```console
+$ bun add https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.6/haozeke-capnp-0.2.6.tgz
+$ bun add https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.6/haozeke-capnp-rpc-0.2.6.tgz
+$ bun add --dev https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.6/haozeke-capnpc-ts-0.2.6.tgz
+```
+
+Yarn reads the same entry under the name `resolutions`. pnpm reads it in
+`pnpm-workspace.yaml`, and from version 11 on it needs the last line as well,
+which lets the dependencies of every package come from an address:
+
+```yaml
+overrides:
+  "@haozeke/capnp": https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.6/haozeke-capnp-0.2.6.tgz
+blockExoticSubdeps: false
+```
+
+The tarballs hold compiled ESM and `.d.ts` declarations in `dist/` (built via
+`bun run build` / `tsup`) and target Node >= 18 and Bun.
+
+TypeScript consumers importing `@haozeke/capnp-rpc` with `skipLibCheck: false`
+need `esnext.disposable` (or `es2025`+) in `tsconfig.json` `compilerOptions.lib`
+for `Symbol.dispose`, and `AbortSignal` from `DOM`, `@types/node`, or
+`@types/bun`.
 
 ### From a GitHub checkout
 
 Clone the repository and build the 3 packages.
-Use these commands for version 0.2.6.
+Use these commands for this tree.
 
 ```console
 $ git clone https://github.com/HaoZeke/capnp-ts.git
@@ -229,62 +284,6 @@ $ cp "$HOME/capnp-ts-packs/"*.tgz "$HOME/capnp-ts-consumer/packs/"
 $ cd "$HOME/capnp-ts-consumer"
 $ npm install
 ```
-
-### From the npm registry
-
-The 3 packages are not on the npm registry.
-`npm install @haozeke/capnp` returns 404.
-The first npm publish is 0.2.6.
-
-### In a project
-
-These commands name the v0.2.6 release tarballs.
-npm installs a tarball from its address.
-The v0.1.0 release and the releases from v0.2.0 through v0.2.6 publish the 3 tarballs.
-The v0.1.1 release publishes none.
-The packages are not on the npm registry.
-
-```console
-$ npm install https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.6/haozeke-capnp-0.2.6.tgz
-$ npm install https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.6/haozeke-capnp-rpc-0.2.6.tgz
-$ npm install --save-dev https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.6/haozeke-capnpc-ts-0.2.6.tgz
-```
-
-The runtime comes first. The 2 other packages depend on it, and npm takes the one that
-is there. Other package managers ask the registry for it instead, so give them
-its address before you add those 2. Bun reads it in `package.json`:
-
-```json
-{
-  "overrides": {
-    "@haozeke/capnp": "https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.6/haozeke-capnp-0.2.6.tgz"
-  }
-}
-```
-
-```console
-$ bun add https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.6/haozeke-capnp-0.2.6.tgz
-$ bun add https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.6/haozeke-capnp-rpc-0.2.6.tgz
-$ bun add --dev https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.6/haozeke-capnpc-ts-0.2.6.tgz
-```
-
-Yarn reads the same entry under the name `resolutions`. pnpm reads it in
-`pnpm-workspace.yaml`, and from version 11 on it needs the last line as well,
-which lets the dependencies of every package come from an address:
-
-```yaml
-overrides:
-  "@haozeke/capnp": https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.6/haozeke-capnp-0.2.6.tgz
-blockExoticSubdeps: false
-```
-
-The tarballs hold compiled ESM and `.d.ts` declarations in `dist/` (built via
-`bun run build` / `tsup`) and target Node >= 18 and Bun.
-
-TypeScript consumers importing `@haozeke/capnp-rpc` with `skipLibCheck: false`
-need `esnext.disposable` (or `es2025`+) in `tsconfig.json` `compilerOptions.lib`
-for `Symbol.dispose`, and `AbortSignal` from `DOM`, `@types/node`, or
-`@types/bun`.
 
 ### From a checkout
 
