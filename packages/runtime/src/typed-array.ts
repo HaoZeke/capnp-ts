@@ -31,6 +31,11 @@ export function uint8Bytes(data: Uint8Array): Uint8Bytes | null {
   return { buffer: bufferOf.call(data), byteOffset: byteOffsetOf.call(data), byteLength: byteLengthOf.call(data) };
 }
 
+/** Current byte length of `data`, 0 once its buffer is detached or shrunk past it. */
+export function uint8ByteLength(data: Uint8Array): number {
+  return byteLengthOf.call(data);
+}
+
 /** Whether `data.length` resolves to the intrinsic getter, so it reports the live length. */
 export function hasIntrinsicLength(data: Uint8Array): boolean {
   for (let o: object | null = data; o !== null; o = Object.getPrototypeOf(o) as object | null) {

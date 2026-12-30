@@ -62,6 +62,8 @@ The builder buffer can be reused after =toFlat= returns.
 =initPointerList= allocates pointer-sized slots.
 A pointer-list element is a one-pointer struct view, which is how =setText= fills =List(Text)=.
 Readers use =listLen= and =listGetP=. They also use =listGetU32= and =listGetText=.
+For a loop over a primitive list, =listViewU32(list)= checks the list once, and its =get(i)= checks only the index and the segment.
+=listViewU8=, =listViewU16=, =listViewU64=, =listViewF64= and =listViewBool= do the same for the other widths.
 
 #+begin_src console
 $ bun examples/guide/list.ts

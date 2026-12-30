@@ -1238,6 +1238,130 @@ listCopyF64(list: Ptr, dest: Float64Array, destIndex?: number): number
 listCopyBool(list: Ptr, dest: Uint8Array, destIndex?: number): number
 #+end_src
 
+** capnp list-view.ts
+
+Views over a primitive list that check the list once. =listViewU32(list)= runs the element-size check of =listGetU32= and checks that every element is in the segment. =get(i)= then checks only the index and that the message keeps the same segment buffer. A null pointer gives a view of length 0. An index other than the integers 0 to =length - 1= throws =BOUNDS=. A replaced, detached or shrunk segment throws =SEGMENT=.
+
+**** capnp.ListViewU8
+#+begin_src text
+interface ListViewU8
+#+end_src
+
+***** capnp.ListViewU8.length
+#+begin_src text
+length: number
+#+end_src
+
+***** capnp.ListViewU8.get
+#+begin_src text
+get(index: number): number
+#+end_src
+
+**** capnp.ListViewU16
+#+begin_src text
+interface ListViewU16
+#+end_src
+
+***** capnp.ListViewU16.length
+#+begin_src text
+length: number
+#+end_src
+
+***** capnp.ListViewU16.get
+#+begin_src text
+get(index: number): number
+#+end_src
+
+**** capnp.ListViewU32
+#+begin_src text
+interface ListViewU32
+#+end_src
+
+***** capnp.ListViewU32.length
+#+begin_src text
+length: number
+#+end_src
+
+***** capnp.ListViewU32.get
+#+begin_src text
+get(index: number): number
+#+end_src
+
+**** capnp.ListViewU64
+#+begin_src text
+interface ListViewU64
+#+end_src
+
+***** capnp.ListViewU64.length
+#+begin_src text
+length: number
+#+end_src
+
+***** capnp.ListViewU64.get
+#+begin_src text
+get(index: number): bigint
+#+end_src
+
+**** capnp.ListViewF64
+#+begin_src text
+interface ListViewF64
+#+end_src
+
+***** capnp.ListViewF64.length
+#+begin_src text
+length: number
+#+end_src
+
+***** capnp.ListViewF64.get
+#+begin_src text
+get(index: number): number
+#+end_src
+
+**** capnp.ListViewBool
+#+begin_src text
+interface ListViewBool
+#+end_src
+
+***** capnp.ListViewBool.length
+#+begin_src text
+length: number
+#+end_src
+
+***** capnp.ListViewBool.get
+#+begin_src text
+get(index: number): boolean
+#+end_src
+
+**** capnp.listViewU8
+#+begin_src text
+listViewU8(list: Ptr): ListViewU8
+#+end_src
+
+**** capnp.listViewU16
+#+begin_src text
+listViewU16(list: Ptr): ListViewU16
+#+end_src
+
+**** capnp.listViewU32
+#+begin_src text
+listViewU32(list: Ptr): ListViewU32
+#+end_src
+
+**** capnp.listViewU64
+#+begin_src text
+listViewU64(list: Ptr): ListViewU64
+#+end_src
+
+**** capnp.listViewF64
+#+begin_src text
+listViewF64(list: Ptr): ListViewF64
+#+end_src
+
+**** capnp.listViewBool
+#+begin_src text
+listViewBool(list: Ptr): ListViewBool
+#+end_src
+
 ** capnp serialize.ts
 
 Stream framing. =frameSegments= writes the segment table and bodies. =serializeToFlat= frames an existing =Message=.

@@ -105,6 +105,7 @@ const fileOrder = [
   "pointer.ts",
   "message.ts",
   "list-evolution.ts",
+  "list-view.ts",
   "serialize.ts",
   "packed.ts",
   "canonical.ts",
@@ -140,6 +141,8 @@ const fileBlurbs: Record<string, string> = {
     "Readers. A =Ptr= is a resolved struct or a list. It can also be a capability or null. Far pointers are resolved before a =Ptr= is returned. The class constructor is private. Build a =Ptr= through =Message= or the static factories.",
   "list-evolution.ts":
     "Free functions that forward to =Ptr= list readers. A bit list read as a struct throws =KIND=. A primitive promotion throws =SCHEMA=. A Bool list read as a wider data list throws =SCHEMA=. A demotion reads the low-order bytes.",
+  "list-view.ts":
+    "Views over a primitive list that check the list once. =listViewU32(list)= runs the element-size check of =listGetU32= and checks that every element is in the segment. =get(i)= then checks only the index and that the message keeps the same segment buffer. A null pointer gives a view of length 0. An index other than the integers 0 to =length - 1= throws =BOUNDS=. A replaced, detached or shrunk segment throws =SEGMENT=.",
   "serialize.ts":
     "Stream framing. =frameSegments= writes the segment table and bodies. =serializeToFlat= frames an existing =Message=.",
   "packed.ts":
