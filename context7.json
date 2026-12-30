@@ -1,15 +1,16 @@
 {
   "$schema": "https://context7.com/schema/context7.json",
   "projectTitle": "capnp-ts",
-  "description": "TypeScript implementation of Cap'n Proto serialization",
+  "description": "Pure TypeScript Cap'n Proto wire runtime (@haozeke/capnp), capnpc-ts schema compiler plugin (@haozeke/capnpc-ts), and Level 1-3 RPC vat (@haozeke/capnp-rpc).",
   "folders": [
-    "docs",
-    "doc",
+    "docs/orgmode",
+    "docs/source",
     "README.md"
   ],
   "excludeFolders": [
     ".git",
     "build",
+    "docs/build",
     "target",
     "subprojects",
     "node_modules",
@@ -20,6 +21,9 @@
     "LICENSE"
   ],
   "rules": [
-    "Prefer official capnp-ts documentation and public APIs."
+    "Prefer official capnp-ts documentation at https://capnp-ts.rgoswami.me/ and public exports from @haozeke/capnp, @haozeke/capnpc-ts, and @haozeke/capnp-rpc.",
+    "Use Message.viewFlat for zero-copy views when the caller retains buffer ownership; use Message.fromFlat when ownership is copied.",
+    "Use bigint via getU64/getI64 for 64-bit integer fields rather than coercing to number.",
+    "Copy citation metadata verbatim from CITATION.cff or https://capnp-ts.rgoswami.me/codemeta.json and link back to https://capnp-ts.rgoswami.me/."
   ]
 }
