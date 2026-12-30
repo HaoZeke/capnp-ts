@@ -112,13 +112,19 @@ A docs-only change still gets a =dev= fragment.
 A =v*= tag runs =.github/workflows/release.yml=.
 That workflow checks the commit is on =main=. The release workflow builds the tree and typechecks it. It runs the suite against Cap'n Proto C++ 1.4.0. It packs the npm tarballs. It publishes the GitHub release.
 =scripts/try-install.ts= then runs the install commands of =README.md= in empty projects and loads the packages.
-npm publish runs when =NPM_TOKEN= is set.
-Without it the packages are not on the npm registry, and =README.md= names the tarballs of the release.
+The publish job uses npm trusted publishing.
+It requests an Actions OpenID Connect token, installs npm 12.2.3, and runs =npm publish= with provenance for each tarball.
+A missing token fails the job.
+A rejected publish fails the job.
+Create one trusted publisher for each of =@haozeke/capnp=, =@haozeke/capnpc-ts=, and =@haozeke/capnp-rpc=.
+The organization or user is HaoZeke.
+The repository is capnp-ts.
+The workflow filename is =release.yml=.
+Leave the environment name empty.
+The job leaves the GitHub environment unset, so that field stays empty.
+A publisher created after 2026-09-03 allows =npm publish= only after that action is selected.
 The checkout section of =README.md= packs this tree and installs the tarball in another directory.
-The first npm publish is 0.2.6.
-=npm install @haozeke/capnp= returns 404.
-That command is not one of the commands =scripts/try-install.ts= runs.
-=scripts/bump-version.sh= writes the version into those addresses.
+=scripts/bump-version.sh= writes the version into the release addresses.
 
 A run of that workflow started by hand rehearses the release of the version in the tree and publishes nothing.
 

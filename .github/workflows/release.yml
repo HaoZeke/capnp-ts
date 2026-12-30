@@ -2,8 +2,8 @@
 # suite (including pycapnp, CLI goldens, and live C++ 1.4.0 RPC interop),
 # pack dist-only npm tarballs with SHA-256 checksums, create the GitHub
 # release (or refresh its notes when that release already exists), install it
-# with the commands of the README, and optionally publish to npm when NPM_TOKEN
-# is set.
+# with the commands of the README, and publish to npm with trusted publishing.
+# A missing Actions token or a rejected publish fails the job.
 #
 # A run started by hand rehearses the release of the version in the tree: it
 # builds, tests, packs and smokes the same way, skips the two checks that need
@@ -378,38 +378,40 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write
     steps:
-      - name: Check for npm credentials
-        id: npm
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+
+      - name: Install npm 12.2.3
         run: |
-          if [ -n "$NPM_TOKEN" ]; then
-            echo "configured=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::NPM_TOKEN is not set; skipping npm publish"
-          fi
+          set -euo pipefail
+          npm install -g npm@12.2.3
+          test "$(npm --version)" = "12.2.3"
 
       - name: Download release tarballs
-        if: steps.npm.outputs.configured == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-tarballs
           path: release-dist
 
+      # npm publish of a packed tarball reads the manifest from the tarball.
+      # Provenance uses the Actions environment, not a checkout.
+      # setup-node is given no registry-url, so it writes no auth token.
+      # A failed token exchange then has no registry credential and fails the job.
       - name: Publish tarballs to npm
-        if: steps.npm.outputs.configured == 'true'
         env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          if [[ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" || -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]]; then
+            echo "release: npm trusted publishing needs id-token: write" >&2
+            exit 1
+          fi
+          unset NPM_TOKEN
+          unset NODE_AUTH_TOKEN
           version="${TAG#v}"
-          npmrc="$(mktemp)"
-          trap 'rm -f "$npmrc"' EXIT
-          chmod 600 "$npmrc"
-          printf 'registry=https://registry.npmjs.org/\n//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" > "$npmrc"
           npm_tag="latest"
           if [[ "$version" == *-* ]]; then
             npm_tag="next"
@@ -417,10 +419,11 @@ jobs:
           for name in capnp capnpc-ts capnp-rpc; do
             pkg_spec="@haozeke/${name}@${version}"
             pkg_tgz="./release-dist/haozeke-${name}-${version}.tgz"
-            published="$(npm --userconfig "$npmrc" view "$pkg_spec" version 2>/dev/null || true)"
+            test -s "$pkg_tgz"
+            published="$(npm view "$pkg_spec" version 2>/dev/null || true)"
             if [[ "$published" == "$version" ]]; then
               echo "::notice::${pkg_spec} is already published on npm; skipping"
               continue
             fi
-            npm --userconfig "$npmrc" publish "$pkg_tgz" --access public --tag "$npm_tag"
+            npm publish "$pkg_tgz" --access public --provenance --tag "$npm_tag"
           done

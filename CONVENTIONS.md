@@ -1,6 +1,6 @@
 # Conventions for capnp-ts
 
-Towncrier keeps the changelog. Cocogitto bumps the version and makes the tag. A `v*` tag push runs `.github/workflows/release.yml`, which checks that the commit is on `main`, checks that the version sites agree, builds, typechecks, runs the suite against Cap'n Proto C++ 1.4.0, packs the npm tarballs, publishes the GitHub release, and installs it with the commands of the README. npm publish runs only when `NPM_TOKEN` is set. Without it the packages are not on the npm registry, so the README names the tarballs of the release.
+Towncrier keeps the changelog. Cocogitto bumps the version and makes the tag. A `v*` tag push runs `.github/workflows/release.yml`. That workflow checks that the commit is on `main` and that the version sites agree. It builds and typechecks. It runs the suite against Cap'n Proto C++ 1.4.0. It packs the npm tarballs, publishes the GitHub release, and installs it with the commands of the README. The publish job uses npm trusted publishing. It requests an Actions OpenID Connect token, installs npm 12.2.3, and runs `npm publish --provenance` for each tarball. A missing token fails the job. A rejected publish fails the job. The publisher fields are in the Release section of `docs/orgmode/contributing.org`. The job leaves the GitHub environment unset, and the npm publisher environment name stays empty.
 
 ## Changelog
 
