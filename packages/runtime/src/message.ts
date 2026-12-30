@@ -45,11 +45,26 @@ import {
   assertCapnp,
   listStepBits,
 } from "./kinds.ts";
+import { HOST_LE, hasIntrinsicLength, uint8Bytes } from "./typed-array.ts";
 import { decodeUtf8 } from "./wire-text.ts";
 
 const EMPTY_DATA = new Uint8Array(0);
-/** Typed-array views store multi-byte values in host order. The wire is little-endian. */
-const HOST_LE = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+/** A DataView of one segment's bytes. It is good while that segment's `data` is still `src`. */
+class SegDataView {
+  readonly src: Uint8Array;
+  readonly view: DataView;
+
+  constructor(src: Uint8Array, view: DataView) {
+    this.src = src;
+    this.view = view;
+  }
+}
+
+/**
+ * DataView of `buf`, which must be `msg.segs[seg].data` now, or null when it
+ * cannot be cached. Set by `Message`, which holds the cache.
+ */
+let segDataView: (msg: Message, seg: number, buf: Uint8Array) => DataView | null;
 
 /** Byte that holds bit `bit`. A shift would wrap an index from 2^32 on into a live byte. */
 function byteOfBit(bit: number): number {
@@ -136,6 +151,38 @@ export class Message {
    * whole message in `totalSize` before `copyPointer` charges them.
    */
   deferredCopyWords: number | null = null;
+  /**
+   * Views of segment data for the 64-bit list getters. A builder replaces a
+   * segment's `data` when it grows, so an entry is used only while its `src`
+   * is the segment's current `data`.
+   */
+  #dataViews: (SegDataView | undefined)[] | null = null;
+
+  static {
+    segDataView = (msg, seg, buf) => {
+      const v = msg.#dataViews?.[seg];
+      return v !== undefined && v.src === buf ? v.view : msg.newDataView(seg, buf);
+    };
+  }
+
+  private newDataView(seg: number, buf: Uint8Array): DataView | null {
+    const bytes = uint8Bytes(buf);
+    // A DataView keeps the length it was made with, while `buf` can follow a
+    // buffer that shrinks or grows. The getters bound reads by `buf.length`,
+    // so it must be the live intrinsic length.
+    if (
+      bytes === null ||
+      bytes.buffer.resizable === true ||
+      bytes.buffer.growable === true ||
+      bytes.byteLength !== buf.length ||
+      !hasIntrinsicLength(buf)
+    ) {
+      return null;
+    }
+    const v = new SegDataView(buf, new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+    (this.#dataViews ??= [])[seg] = v;
+    return v.view;
+  }
 
   private constructor(
     segs: SegmentView[],
@@ -1550,32 +1597,69 @@ export class Ptr {
     return this.word * WORD_BYTES + Math.floor(index) * step;
   }
 
+  // The exact-size test must accept only calls that `elementAt` accepts, at the
+  // same offset, so every other call reaches `elementAt` and keeps its errors.
+
   listGetU8(index: number, dflt = 0): number {
-    const at = this.elementAt(index, 8);
+    const at =
+      this.kind === PtrKind.List && this.esize === ElemSize.Byte && typeof index === "number" && (index >>> 0) === index && index < this.count
+        ? this.word * WORD_BYTES + index
+        : this.elementAt(index, 8);
     return at < 0 ? dflt : this.bytes()[at]!;
   }
 
   listGetU16(index: number, dflt = 0): number {
-    const at = this.elementAt(index, 16);
+    const at =
+      this.kind === PtrKind.List && this.esize === ElemSize.TwoBytes && typeof index === "number" && (index >>> 0) === index && index < this.count
+        ? this.word * WORD_BYTES + index * 2
+        : this.elementAt(index, 16);
     return at < 0 ? dflt : loadU16(this.bytes(), at);
   }
 
   listGetU32(index: number, dflt = 0): number {
-    const at = this.elementAt(index, 32);
+    const at =
+      this.kind === PtrKind.List && this.esize === ElemSize.FourBytes && typeof index === "number" && (index >>> 0) === index && index < this.count
+        ? this.word * WORD_BYTES + index * 4
+        : this.elementAt(index, 32);
     return at < 0 ? dflt : loadU32(this.bytes(), at);
   }
 
+  // The 64-bit getters read through a cached DataView when all 8 bytes are in
+  // the segment.
+
   listGetU64(index: number, dflt = 0n): bigint {
-    const at = this.elementAt(index, 64);
-    return at < 0 ? dflt : loadU64(this.bytes(), at);
+    const at =
+      this.kind === PtrKind.List && this.esize === ElemSize.EightBytes && typeof index === "number" && (index >>> 0) === index && index < this.count
+        ? this.word * WORD_BYTES + index * 8
+        : this.elementAt(index, 64);
+    if (at < 0) return dflt;
+    const buf = this.bytes();
+    if ((at >>> 0) === at && at + 8 <= buf.length) {
+      const view = segDataView(this.msg, this.seg, buf);
+      if (view !== null) return view.getBigUint64(at, true);
+    }
+    return loadU64(buf, at);
   }
 
   listGetF64(index: number, dflt = 0): number {
-    const at = this.elementAt(index, 64);
-    return at < 0 ? dflt : loadF64(this.bytes(), at);
+    const at =
+      this.kind === PtrKind.List && this.esize === ElemSize.EightBytes && typeof index === "number" && (index >>> 0) === index && index < this.count
+        ? this.word * WORD_BYTES + index * 8
+        : this.elementAt(index, 64);
+    if (at < 0) return dflt;
+    const buf = this.bytes();
+    if ((at >>> 0) === at && at + 8 <= buf.length) {
+      const view = segDataView(this.msg, this.seg, buf);
+      if (view !== null) return view.getFloat64(at, true);
+    }
+    return loadF64(buf, at);
   }
 
   listGetBool(index: number, dflt = false): boolean {
+    if (this.kind === PtrKind.List && this.esize === ElemSize.Bit && typeof index === "number" && (index >>> 0) === index && index < this.count) {
+      const at = this.word * WORD_BYTES + (index >>> 3);
+      return (this.bytes()[at]! & (1 << (index & 7))) !== 0;
+    }
     if (this.kind !== PtrKind.List) return dflt;
     assertCapnp(index >= 0, "BOUNDS");
     // Bool-from-data is allowed: expected width is 1 bit, so any wider data

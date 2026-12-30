@@ -274,6 +274,7 @@ function isVisible(symbol: ts.Symbol): boolean {
   const flags = modifierFlags(symbol);
   if (flags & ts.ModifierFlags.Private) return false;
   if (flags & ts.ModifierFlags.Protected) return false;
+  if (symbol.getName().startsWith("#")) return false;
   return true;
 }
 
