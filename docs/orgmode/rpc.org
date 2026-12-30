@@ -39,7 +39,7 @@ The samples import those builds through the workspace.
 You pack the checkout, then another project installs the tarballs.
 The README section From a GitHub checkout runs =bun install=, =bun run build=, and =bun pm pack=.
 =@haozeke/capnpc-ts= and =@haozeke/capnp-rpc= depend on =@haozeke/capnp=.
-Put =haozeke-capnp-0.2.6.tgz= in =overrides=, because npm asks the registry for that dependency.
+Put =haozeke-capnp-0.2.7.tgz= in =overrides=, because npm asks the registry for that dependency.
 The packages are ESM.
 Set ="type": "module"= in that project's =package.json=.
 Node is 18 or newer.

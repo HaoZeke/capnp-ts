@@ -8,60 +8,62 @@ Pre-1.0 minor releases may include breaking API changes.
 
 <!-- towncrier release notes start -->
 
-## [0.2.6] - 2026-12-26
+## [0.2.7] - 2026-12-30
 
 ### Changed
 
-- Text encoding writes each byte of the output once. The named protocol is
-  large, encode only, with pack, text, and JSON in 1 process, 21 samples,
-  4 paired rounds, and 1 core. The median of 4 ratios is the mean of the 2
-  central ratios. 1 run of that protocol measured Node text at 44.88 times,
-  and those rounds were 53.46, 36.29, 24.74, and 60.00 times. It measured
-  Bun text at 2.10 times, and those rounds were 2.32, 1.88, 4.01, and 1.61
-  times. A later host can fall outside those runs. The text of that
-  large mixed message is unchanged.
+CPU time is user plus system from `process.cpuUsage`, on 1 core of 1 host.
+Each ratio compares this version with 0.2.6.
+The median of 4 ratios is the mean of the 2 central ratios.
+The two times are the median CPU times.
+
+- A primitive list can be copied into a typed array in one call with `listCopyU8`, `listCopyU16`, `listCopyU32`, `listCopyU64`, `listCopyF64`, and `listCopyBool` (standalone exports and `Ptr` methods).
+  The per-element getters are unchanged.
+  One round copies 20000 Float64 values 12884 times with `listCopyF64`.
+  The new bulk copy is 111 times faster than the 0.2.6 per-element getter loop on Node.js 24.24.0 (5519 ms to 49.7 ms).
+  On Bun 1.4.5 it is 59.6 times faster (3262 ms to 54.7 ms).
 - JSON numbers are written as digits, and the finished text is encoded once.
-  On that same process, 1 run measured Node JSON at 37.79 times, and those
-  rounds were 43.31, 25.73, 39.24, and 36.35 times. It measured Bun JSON at
-  5.80 times, and those rounds were 5.49, 4.32, 6.25, and 6.11 times.
-  JSON alone on 1 host measured 32.24 times on Node, and those rounds were
-  31.03, 31.41, 35.70, and 33.08 times. It measured 5.05 times on Bun, and
-  those rounds were 4.82, 5.34, 5.28, and 4.33 times. Text and JSON without
-  pack on that host measured 31.55 times on Node, and those rounds were
-  32.32, 30.78, 38.28, and 26.19 times. It measured 6.31 times on Bun, and
-  those rounds were 6.27, 8.13, 5.59, and 6.35 times. A later host can fall
-  outside those runs. The bytes match Cap'n Proto 1.4.0.
-- A primitive list can be copied into a typed array in one call. The
-  per-element getters are unchanged.
-- On Node, `pack` reads each word as 2 halves, so a full word and an
-  empty word skip the byte loop. On that same protocol, 1 run measured the
-  7 large Node medians at scalars 1.36 times, structs 1.29 times, prims
-  1.32 times, texts 1.38 times, text 1.26 times, data 1.50 times, and mixed
-  1.58 times. 1 later run measured scalars at 1.421 times, and those rounds
-  were 1.345, 1.439, 1.458, and 1.403 times. It measured structs at 1.515
-  times, and those rounds were 1.476, 1.523, 1.573, and 1.507 times. It
-  measured prims at 1.315 times, and those rounds were 0.900, 1.365, 1.290,
-  and 1.340 times. It measured texts at 1.298 times, and those rounds were
-  1.113, 1.338, 1.321, and 1.275 times. It measured text at 1.335 times,
-  and those rounds were 1.469, 1.087, 1.201, and 1.566 times. It measured
-  data at 1.580 times, and those rounds were 2.041, 1.526, 1.324, and 1.634
-  times. It measured mixed at 1.733 times, and those rounds were 1.595,
-  1.794, 1.705, and 1.760 times. 1 of those rounds, prims at 0.900 times,
-  is below 1. Bun keeps the byte loop. On the first run the 229424 byte
-  struct list on Bun had a median of 0.273 ms, and the 4 rounds were 0.242,
-  0.304, 0.171, and 0.325 ms. On the later run that struct list had a
-  median of 0.168263 ms, and the 4 rounds were 0.1655, 0.1710, 0.1642, and
-  0.1761 ms. 1 other run measured that struct list at 0.185 ms, and the 4
-  rounds were 0.194, 0.183, 0.187, and 0.177 ms. A later host can fall
-  outside those runs. The bytes match Cap'n Proto 1.4.0.
+  On an AddressBook of 3000 people, each round calls the encoder 6 times.
+  JSON encoding on Node.js 24.24.0 is 33.3 times faster than 0.2.6 (10394 ms to 312 ms).
+  On Bun 1.4.5 it is 2.41 times faster (2062 ms to 819 ms).
+- On Node.js, `pack` reads each word as 2 halves, so a full word and an empty word skip the byte loop.
+  Bun keeps the byte loop.
+  The first 4 inputs are 229424 bytes each, and the unframed list segment is 229416 bytes.
+  On Node.js 24.24.0, 28678 zero words are 1.39 times the speed of 0.2.6 (173 ms to 124 ms, 700 calls).
+  28678 random full words are 1.41 times that speed (171 ms to 123 ms, 300 calls).
+  A mixed buffer is 1.28 times that speed (198 ms to 155 ms, 250 calls).
+  A framed Float64 list is 1.26 times that speed (142 ms to 114 ms, 250 calls).
+  That list segment (229416 bytes) is 1.27 times that speed (160 ms to 128 ms, 280 calls).
+- Text encoding writes each byte of the output once.
+  The message is an AddressBook of 3000 people and 522008 bytes.
+  Each round calls the encoder 6 times.
+  Compact text on Node.js 24.24.0 is 31.7 times faster than 0.2.6 (3680 ms to 111 ms).
+  Pretty text on that runtime is 14.9 times faster (6528 ms to 440 ms).
+  On Bun 1.4.5 the same compact text is 3.57 times faster (694 ms to 196 ms).
+  The pretty text is 2.68 times faster (1305 ms to 483 ms).
 
 ### Fixed
 
-- Pretty text breaks a line when a field or enumerant name contains a newline
-  after a non-ASCII character. That newline used to leave the field inline.
-- A strided Float64 list copy keeps the wire NaN payload. The copy used to
-  assign through a JavaScript number, which replaces that payload with the
-  canonical NaN.
+- The schema loader checks a non-union field with `nonDiscriminantPos < fields.length`, as in Cap'n Proto 1.6.1.
+  A 2-field struct whose discriminant count is 2 used to report a field offset error before the discriminant count error.
+
+### Developer
+
+- The checkout test installs Cap'n Proto 1.4.0 and puts its `bin` directory on `PATH` before `bun run test`.
+  `bun run test` passes when `PATH` contains that `bin` directory and `PKG_CONFIG_PATH` and `LD_LIBRARY_PATH` are unset.
+- The install sections name the npm registry commands, then the GitHub release tarballs, then the checkout pack commands.
+- The manual export runs on Emacs 29.3.
+  That Emacs includes Org 9.6.15.
+  `org-element-parent-element` arrived in Org 9.7.
+  `docs/export.el` supplies that name for this Org, and it compiles `ox-rst` with the Org that is running.
+- The release version check reads `codemeta.json`, `towncrier.toml`, the citation records, and the tarball names in the install text.
+  `scripts/bump-version.sh` writes that same version.
+- The release workflow publishes `@haozeke/capnp`, `@haozeke/capnpc-ts`, and `@haozeke/capnp-rpc` with npm trusted publishing.
+  The job uses the GitHub Actions OpenID Connect token and npm 12.2.3.
+  The publish command requests provenance.
+- The site adds a branded header, a footer, and discovery files.
+
+## [0.2.6] - 2026-12-26
 
 ### Security
 
@@ -81,7 +83,6 @@ Pre-1.0 minor releases may include breaking API changes.
   and the struct that claims it grows to the placeholder's size. The size of
   a nested group is applied to the struct that allocates it, so the outer
   struct grows as it does in Cap'n Proto 1.6.1.
-
 
 ## [0.2.5] - 2026-12-25
 

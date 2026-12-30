@@ -13,8 +13,8 @@ authors:
     email: rgoswami@ieee.org
     orcid: "https://orcid.org/0000-0002-2393-8056"
 license: MIT
-version: 0.2.6
-date-released: "2026-12-26"
+version: 0.2.7
+date-released: "2026-12-30"
 repository-code: "https://github.com/HaoZeke/capnp-ts"
 url: "https://capnp-ts.rgoswami.me"
 keywords:

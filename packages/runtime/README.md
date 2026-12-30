@@ -17,7 +17,7 @@ The v0.1.1 release publishes no tarball.
 The v0.1.0 release publishes one, and so does each later release except v0.1.1.
 [In a project](../../README.md#in-a-project) installs a release tarball from its address.
 [From a GitHub checkout](../../README.md#from-a-github-checkout) packs and installs this tree locally.
-That section runs `bun install`, `bun run build`, and `bun pm pack`, then `npm install` of `haozeke-capnp-0.2.6.tgz` in another directory.
+That section runs `bun install`, `bun run build`, and `bun pm pack`, then `npm install` of `haozeke-capnp-0.2.7.tgz` in another directory.
 
 Node ≥ 18 or Bun. Pure ESM; no native addon.
 

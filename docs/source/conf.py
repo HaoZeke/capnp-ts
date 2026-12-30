@@ -7,7 +7,7 @@ from pathlib import Path
 project = "capnp-ts"
 copyright = "2026, Rohit Goswami"
 author = "Rohit Goswami"
-release = "0.2.6"
+release = "0.2.7"
 
 extensions = [
     "sphinx_copybutton",
