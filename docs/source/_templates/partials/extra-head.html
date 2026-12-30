@@ -1,8 +1,13 @@
+<script defer src="https://antics-api.turtletech.us/antics.js" data-token="65f0ceae36a04bb6a0c92d2030e6d42d" data-errors="true"></script>
+<script defer src="https://snapper.turtletech.us/sembr.js" data-sembr-engine="wasm"></script>
+<script>window.antics=window.antics||{event:function(){}};document.addEventListener('click',function(e){var a=e.target.closest('a');if(a&&a.hostname!==location.hostname)antics.event('Outbound Link',{url:a.href})});</script>
+<link rel="alternate" type="text/markdown" href="https://capnp-ts.rgoswami.me/llms.txt" title="Markdown documentation index"/>
+<link rel="describedby" type="application/ld+json" href="https://capnp-ts.rgoswami.me/codemeta.json"/>
+<link rel="describedby" type="text/yaml" href="https://capnp-ts.rgoswami.me/CITATION.cff"/>
 {% if pagename in ("search", "genindex", "py-modindex") %}
   {% include "components/meta-opengraph.html" %}
 {% endif %}
 <meta name="twitter:image" content="{{ (meta.cover or meta.image)|e }}">
-{% if pagename == "index" %}
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="capnp-ts documentation">
@@ -12,10 +17,20 @@
   "@context": "https://schema.org",
   "@type": "SoftwareSourceCode",
   "name": "capnp-ts",
-  "description": "Use Cap'n Proto schemas in TypeScript. Generate types with capnpc-ts and read or write messages with the runtime.",
+  "version": "{{ release|e }}",
+  "license": "https://spdx.org/licenses/MIT",
+  "programmingLanguage": "TypeScript",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "Cross-platform",
+  "description": "Pure TypeScript Cap'n Proto wire runtime, capnpc-ts schema compiler plugin, and Level 1-3 RPC vat.",
   "url": "https://capnp-ts.rgoswami.me/",
   "image": "https://capnp-ts.rgoswami.me/_static/preview.png",
-  "codeRepository": "https://github.com/HaoZeke/capnp-ts"
+  "codeRepository": "https://github.com/HaoZeke/capnp-ts",
+  "author": {
+    "@type": "Person",
+    "@id": "https://orcid.org/0000-0002-2393-8056",
+    "name": "Rohit Goswami",
+    "url": "https://rgoswami.me/"
+  }
 }
 </script>
-{% endif %}
