@@ -29,6 +29,8 @@ html:root {
     margin: 1.5rem auto;
     padding-inline: .5rem;
     text-align: center;
+    max-width: 100%;
+    box-sizing: border-box;
 }
 .manual-services > a, .manual-services button.sembr-toggle {
     display: inline-flex;
@@ -56,4 +58,16 @@ html:root {
 }
 html:not([data-sembr]) .manual-services button.sembr-toggle {
     display: none;
+}
+.manual-map {
+    margin: 0 auto 1rem;
+    text-align: center;
+    font-size: .875rem;
+}
+.manual-map a {
+    text-decoration: underline;
+}
+.manual-map :focus-visible {
+    outline: 3px solid currentColor;
+    outline-offset: 3px;
 }
