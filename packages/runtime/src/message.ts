@@ -130,6 +130,12 @@ export class Message {
    * A null entry is an empty slot. Both make extractCap fail.
    */
   capSlots: unknown[] | null = null;
+  /**
+   * Words the copy path charges after the size pass. Null charges them at
+   * once. `canonicalize` collects them here, because capnp-C++ walks the
+   * whole message in `totalSize` before `copyPointer` charges them.
+   */
+  deferredCopyWords: number | null = null;
 
   private constructor(
     segs: SegmentView[],
@@ -625,6 +631,12 @@ function chargeWords(m: Message, words: number): void {
   m.charge(words);
 }
 
+/** Words that only `copyPointer` charges: amplified lists, list padding, far hops. */
+function chargeCopyWords(m: Message, words: number): void {
+  if (m.deferredCopyWords === null) chargeWords(m, words);
+  else m.deferredCopyWords += words;
+}
+
 /**
  * Word count for a primitive list body: ceil(count * stepBits / 64). Divides,
  * because `>>>` would wrap a large count into too small a charge.
@@ -695,6 +707,7 @@ function resolveWord(
       boundsWord(m, tseg, toff, FAR_OOB, FAR_UNKNOWN);
       boundsWord(m, tseg, toff + 1, FAR_OOB, FAR_UNKNOWN);
       m.charge(2);
+      if (expected === "copy") chargeCopyWords(m, 2);
       const target = m.segs[tseg]!.data;
       const pad = loOf(target, toff);
       const cseg = idOf(hiOf(target, toff));
@@ -757,6 +770,7 @@ function resolveWord(
     }
     boundsWord(m, tseg, toff, FAR_OOB, FAR_UNKNOWN);
     m.charge(1);
+    if (expected === "copy") chargeCopyWords(m, 1);
     return resolveWord(m, tseg, toff, depth, true, expected);
   }
 
@@ -840,8 +854,9 @@ function finishList(
     // contentWords = words after the tag.
     const contentWords = wireCount;
     if (copy) {
-      // totalSize bounds-checks, then rejects a non-struct tag, then an overrun,
-      // and only then charges the words a copy would keep.
+      // totalSize bounds-checks, then rejects a non-struct tag, then an overrun.
+      // It charges the whole list and refunds the words a copy would keep.
+      // copyPointer charges the whole list again, and each zero-sized element.
       boundsWord(m, seg, start, boundsDetail);
       if (contentWords > 0) boundsWord(m, seg, start + contentWords, boundsDetail);
       const data = m.segs[seg]!.data;
@@ -862,7 +877,8 @@ function finishList(
           `expected actualSize <= wordCount [${actual} <= ${contentWords}]; Struct list pointer's elements overran size. ${OUT_OF_BOUNDS_DETAIL}`,
         );
       }
-      chargeWords(m, actual + 1);
+      chargeWords(m, contentWords + 1);
+      chargeCopyWords(m, contentWords - actual + (step === 0 ? nelem : 0));
       return Ptr.list(m, seg, start + 1, esize, nelem, dwords, pwords, step, depth);
     }
     // Bounds before the traversal charge, as `checkObject` does.
@@ -900,9 +916,10 @@ function finishList(
   }
 
   if (esize === ElemSize.Void) {
-    // totalSize does nothing for void elements. The reader still charges one
-    // word per element so a huge count cannot slip past the traversal limit.
-    if (!copy) chargeWords(m, wireCount);
+    // The reader and copyPointer charge one word per void element so a huge
+    // count cannot slip past the traversal limit. totalSize charges nothing.
+    if (copy) chargeCopyWords(m, wireCount);
+    else chargeWords(m, wireCount);
     return Ptr.list(m, seg, start, esize, wireCount, 0, 0, 0, depth);
   }
 

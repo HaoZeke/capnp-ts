@@ -559,6 +559,11 @@ onRecoverable: ((error: RecoverableReadError) => void) | undefined
 capSlots: unknown[] | null
 #+end_src
 
+***** capnp.Message.deferredCopyWords
+#+begin_src text
+deferredCopyWords: number | null
+#+end_src
+
 ***** capnp.Message.segmentCount
 #+begin_src text
 segmentCount: number

@@ -47,11 +47,15 @@ function trimmedDwords(p: Ptr): number {
   return nd;
 }
 
-/** Trailing null pointers dropped from a struct's pointer section. */
+/**
+ * Trailing null pointers dropped from a struct's pointer section. A slot is
+ * null only when its wire word is zero, and the check reads no object, so it
+ * spends no traversal budget.
+ */
 function trimmedPwords(p: Ptr): number {
   let np = p.pwords;
   while (np > 0) {
-    if (p.getP(np - 1, "copy").kind !== PtrKind.Null) break;
+    if (p.msg.readWord(p.seg, p.word + p.dwords + np - 1) !== 0n) break;
     np--;
   }
   return np;
@@ -64,6 +68,11 @@ function trimmedPwords(p: Ptr): number {
 function compositeTrim(list: Ptr): { nd: number; np: number } {
   let nd = 0;
   let np = 0;
+  if (list.stepWords === 0) {
+    // capnp-C++ checks the nesting limit on each element, even a zero-size one.
+    if (list.count > 0) list.listGetStruct(0);
+    return { nd, np };
+  }
   for (let i = 0; i < list.count; i++) {
     const el = list.listGetStruct(i);
     const td = trimmedDwords(el);
@@ -222,7 +231,7 @@ function writeListToSlot(
     const off = listStart - slotWord - 1;
     b.storeWord(slotWord, wpMakeList(off, ElemSize.Pointer, n));
     for (let i = 0; i < n; i++) {
-      copyPtrToWord(b, listStart + i, list.listGetP(i), depth + 1);
+      copyPtrToWord(b, listStart + i, list.listGetP(i, "copy"), depth + 1);
     }
     return;
   }
@@ -273,7 +282,10 @@ export function canonicalize(
     const wire = root.kind === PtrKind.List ? 1 : root.kind === PtrKind.Cap ? 3 : 0;
     throw new CapnpError("KIND", nonStructPointerMessage(wire));
   }
+  fresh.deferredCopyWords = 0;
   copyPtrToWord(b, rootWord, root, 0);
+  // totalSize refunds the root struct before copyPointer charges the deferred words.
+  fresh.charge(Math.max(0, fresh.deferredCopyWords - root.dwords - root.pwords));
   return b.finish();
 }
 

@@ -10,6 +10,19 @@ Pre-1.0 minor releases may include breaking API changes.
 
 ## [0.2.7] - 2026-12-30
 
+### Security
+
+- `canonicalize` charges 1 traversal word for each element of a zero-size struct list or a `List(Void)`, as Cap'n Proto 1.4.0 does.
+  A 144-byte message with a list of 536870911 zero-size structs used 21.4 s of CPU in 1 run on Node.js 24.24.0.
+  `canonicalize` now rejects it in 2.5 ms, the median of 7 runs.
+  CPU time is user plus system from `process.cpuUsage`, on 1 core.
+  A 136-byte `List(Void)` of the same length was accepted and is now rejected.
+  Struct list padding and far pointer hops are charged in the same order as in Cap'n Proto 1.4.0.
+  On 45 crafted messages, `canonicalize` accepts and rejects at the same limit as Cap'n Proto 1.4.0 and stops at the same first bad pointer.
+  Of 5000 random messages, Cap'n Proto 1.4.0 accepts 4941, and `canonicalize` needs the same smallest limit for each and writes the same bytes.
+  Under a 4096-word limit, `canonicalize` accepts a `List(UInt64)` of 4079 elements in the last pointer slot of the root, where 0.2.6 stopped at 2039.
+  `capnp-ts convert binary:canonical`, which has no traversal limit, writes the same bytes as before and skips the walk over zero-size elements.
+
 ### Changed
 
 CPU time is user plus system from `process.cpuUsage`, on 1 core of 1 host.
