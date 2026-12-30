@@ -270,6 +270,18 @@ def _write_discovery_artifacts(app, exception):
         if src.is_file():
             shutil.copy2(src, out_dir / filename)
 
+    badge_src = Path(__file__).resolve().parent / "badge-endpoint.json"
+    if badge_src.is_file():
+        badge_payload = json.loads(badge_src.read_text(encoding="utf-8"))
+        rel = (getattr(app.config, "release", "") or "").strip()
+        if rel:
+            ver = rel if rel.startswith("v") else f"v{rel}"
+            badge_payload["message"] = f"{app.config.project} {ver}"
+        (out_dir / "badge-endpoint.json").write_text(
+            json.dumps(badge_payload, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+
     index_file = Path(__file__).resolve().parent / "llms.txt"
     index_text = index_file.read_text(encoding="utf-8").strip() if index_file.is_file() else ""
     if index_text:
