@@ -123,19 +123,11 @@ function builderMessageView(builder: MessageBuilder): Message {
 }
 
 function checkSignedRange(v: bigint, min: bigint, max: bigint, label: string): void {
-  assertCapnp(
-    v >= min && v <= max,
-    "ARG",
-    `value ${v} out of range for ${label}`,
-  );
+  if (!(v >= min && v <= max)) throw new CapnpError("ARG", `value ${v} out of range for ${label}`);
 }
 
 function checkUnsignedRange(v: bigint, max: bigint, label: string): void {
-  assertCapnp(
-    v >= 0n && v <= max,
-    "ARG",
-    `value ${v} out of range for ${label}`,
-  );
+  if (!(v >= 0n && v <= max)) throw new CapnpError("ARG", `value ${v} out of range for ${label}`);
 }
 
 function toBigIntChecked(v: number | bigint, label: string): bigint {
@@ -2651,11 +2643,9 @@ export class DynamicListBuilder implements Iterable<DynamicValueBuilder> {
   }
 
   private checkIndex(index: number): void {
-    assertCapnp(
-      Number.isInteger(index) && index >= 0 && index < this.count,
-      "BOUNDS",
-      `list index ${index} out of bounds (size ${this.count})`,
-    );
+    if (!(Number.isInteger(index) && index >= 0 && index < this.count)) {
+      throw new CapnpError("BOUNDS", `list index ${index} out of bounds (size ${this.count})`);
+    }
   }
 
   get(index: number): DynamicValueBuilder {
