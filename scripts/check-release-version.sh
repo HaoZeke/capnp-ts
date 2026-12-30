@@ -112,6 +112,7 @@ check_json_version "packages/codegen/package.json"
 check_json_version "packages/rpc/package.json"
 check_json_version "examples/pi-admit-harness/package.json"
 check_json_version "examples/guide/package.json"
+check_json_version "codemeta.json"
 
 check_runtime_dep "packages/codegen/package.json"
 check_runtime_dep "packages/rpc/package.json"
@@ -130,6 +131,38 @@ if [[ -z "${pixi_ver}" ]]; then
   fail "pixi.toml: missing version"
 elif [[ "${pixi_ver}" != "${expected}" ]]; then
   fail "pixi.toml: version '${pixi_ver}' disagrees with '${expected}'"
+fi
+
+citation_ver="$(sed -n 's/^version: \([^ ]*\)$/\1/p' "${root}/CITATION.cff" | head -n 1)"
+if [[ -z "${citation_ver}" ]]; then
+  fail "CITATION.cff: missing version"
+elif [[ "${citation_ver}" != "${expected}" ]]; then
+  fail "CITATION.cff: version '${citation_ver}' disagrees with '${expected}'"
+fi
+
+check_bib_version() {
+  local rel="$1"
+  local matches=()
+  local actual=""
+  mapfile -t matches < <(sed -n 's/^  version = {\([^}]*\)},$/\1/p' "${root}/${rel}")
+  if [[ "${#matches[@]}" -ne 1 ]]; then
+    fail "${rel}: found ${#matches[@]} citation version lines, expected 1"
+    return
+  fi
+  actual="${matches[0]}"
+  if [[ "${actual}" != "${expected}" ]]; then
+    fail "${rel}: citation version '${actual}' disagrees with '${expected}'"
+  fi
+}
+
+check_bib_version "docs/source/llms.txt"
+check_bib_version "docs/orgmode/citing.org"
+
+towncrier_ver="$(sed -n 's/^version = "\([^"]*\)"$/\1/p' "${root}/towncrier.toml" | head -n 1)"
+if [[ -z "${towncrier_ver}" ]]; then
+  fail "towncrier.toml: missing version"
+elif [[ "${towncrier_ver}" != "${expected}" ]]; then
+  fail "towncrier.toml: version '${towncrier_ver}' disagrees with '${expected}'"
 fi
 
 conf_ver="$(sed -n 's/^release = "\([^"]*\)"$/\1/p' "${root}/docs/source/conf.py" | head -n 1)"
@@ -169,6 +202,52 @@ else
   done <<< "${readme_tarballs}"
 fi
 
+check_named_tarballs() {
+  local rel="$1"
+  local minimum="$2"
+  local found=""
+  local count=0
+  local tgz=""
+  local tgz_ver=""
+  found="$(grep -oE 'haozeke-(capnp|capnpc-ts|capnp-rpc)-[^[:space:]`'\''"=]+\.tgz' "${root}/${rel}" || true)"
+  if [[ -z "${found}" ]]; then
+    fail "${rel}: missing haozeke tarball name"
+    return
+  fi
+  while IFS= read -r tgz; do
+    count=$((count + 1))
+    tgz_ver="${tgz#haozeke-capnpc-ts-}"
+    tgz_ver="${tgz_ver#haozeke-capnp-rpc-}"
+    tgz_ver="${tgz_ver#haozeke-capnp-}"
+    tgz_ver="${tgz_ver%.tgz}"
+    if [[ "${tgz_ver}" != "${expected}" ]]; then
+      fail "${rel}: tarball '${tgz}' version '${tgz_ver}' disagrees with '${expected}'"
+    fi
+  done <<< "${found}"
+  if [[ "${count}" -lt "${minimum}" ]]; then
+    fail "${rel}: found ${count} tarball names, expected at least ${minimum}"
+  fi
+}
+
+check_named_tarballs "docs/orgmode/getting-started.org" 1
+check_named_tarballs "docs/orgmode/index.org" 1
+check_named_tarballs "docs/orgmode/rpc.org" 1
+check_named_tarballs "packages/runtime/README.md" 1
+check_named_tarballs "packages/codegen/README.md" 1
+check_named_tarballs "packages/rpc/README.md" 1
+
+check_sentence() {
+  local rel="$1"
+  local sentence="$2"
+  local count=0
+  count="$(grep -F -c -e "${sentence}" "${root}/${rel}" || true)"
+  if [[ "${count}" -ne 1 ]]; then
+    fail "${rel}: found ${count} of '${sentence}', expected 1"
+  fi
+}
+
+check_sentence "README.md" "This tree is ${expected}."
+check_sentence "docs/orgmode/index.org" "This tree is ${expected}."
 # The install commands name the release that holds the tarballs.
 readme_downloads="$(grep -oE 'releases/download/[^/[:space:]]+/' "${root}/README.md" || true)"
 if [[ -z "${readme_downloads}" ]]; then

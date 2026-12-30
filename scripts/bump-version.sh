@@ -147,6 +147,39 @@ planned[pixi] = replace_line(
     pixi,
 )
 
+citation = "CITATION.cff"
+planned[citation] = replace_line(
+    read_text(citation),
+    re.compile(r"^version: " + re.escape(old) + r"$", re.M),
+    f"version: {new}",
+    citation,
+)
+
+bib_old = "version = {" + old + "},"
+bib_new = "version = {" + new + "},"
+for bib in (
+    "docs/source/llms.txt",
+    "docs/orgmode/citing.org",
+):
+    planned[bib] = replace_exact(read_text(bib), bib_old, bib_new, 1, bib)
+
+codemeta = "codemeta.json"
+planned[codemeta] = replace_exact(
+    read_text(codemeta),
+    f'"version": "{old}"',
+    f'"version": "{new}"',
+    1,
+    codemeta,
+)
+
+towncrier = "towncrier.toml"
+planned[towncrier] = replace_line(
+    read_text(towncrier),
+    re.compile(r'^version = "' + re.escape(old) + r'"$', re.M),
+    f'version = "{new}"',
+    towncrier,
+)
+
 conf = "docs/source/conf.py"
 planned[conf] = replace_line(
     read_text(conf),
@@ -180,6 +213,36 @@ planned[readme] = replace_exact(
     f"**Status:** `{new}`",
     1,
     f"{readme} status",
+)
+planned[readme] = replace_exact(
+    planned[readme],
+    f"This tree is {old}.",
+    f"This tree is {new}.",
+    1,
+    f"{readme} tree",
+)
+
+pin_tarballs = {
+    "docs/orgmode/getting-started.org": 1,
+    "docs/orgmode/index.org": 1,
+    "docs/orgmode/rpc.org": 1,
+    "packages/runtime/README.md": 1,
+    "packages/codegen/README.md": 1,
+    "packages/rpc/README.md": 1,
+}
+for rel, minimum in pin_tarballs.items():
+    text = read_text(rel)
+    found = len(tarball.findall(text))
+    if found < minimum:
+        fail(f"{rel}: found {found} tarball names at {old}, expected at least {minimum}")
+    planned[rel] = tarball.sub(tarball_repl, text)
+
+planned["docs/orgmode/index.org"] = replace_exact(
+    planned["docs/orgmode/index.org"],
+    f"This tree is {old}.",
+    f"This tree is {new}.",
+    1,
+    "docs/orgmode/index.org tree",
 )
 
 def check_package(rel, text):
