@@ -337,7 +337,9 @@ function writeListToSlot(
  *
  * With an `onRecoverable` handler on `message`, a pointer below the root that
  * capnp-C++ cannot copy is reported there and written as null, as capnp-C++
- * does. The result can then be out of canonical form.
+ * does. When that leaves the result out of canonical form, canonicalize
+ * throws `CapnpError("CANONICAL")` with the text of the C++ assertion
+ * `expected builder.isCanonical()` after the reports.
  */
 export function canonicalize(
   message: Message,
@@ -385,7 +387,36 @@ function strictRoot(m: Message): Ptr {
   }
 }
 
+/**
+ * With `onRecoverable` set, C++ records each pointer it cannot copy and then
+ * asserts `builder.isCanonical()`. A pointer left null can leave the copy out
+ * of canonical form, and then the assertion fails and no bytes come back.
+ */
 function canonicalizeFresh(fresh: Message): Uint8Array {
+  const handler = fresh.onRecoverable;
+  if (handler === undefined) return canonicalCopy(fresh);
+  let recorded = false;
+  fresh.onRecoverable = (error) => {
+    recorded = true;
+    handler(error);
+  };
+  let out: Uint8Array;
+  try {
+    out = canonicalCopy(fresh);
+  } finally {
+    fresh.onRecoverable = handler;
+  }
+  if (recorded) {
+    const built = Message.fromSegments([out], {
+      traversalWords: Number.POSITIVE_INFINITY,
+      depthLimit: Number.POSITIVE_INFINITY,
+    });
+    if (!isCanonical(built)) throw new CapnpError("CANONICAL", "expected builder.isCanonical()");
+  }
+  return out;
+}
+
+function canonicalCopy(fresh: Message): Uint8Array {
   // `getRoot<AnyStruct>` rejects another kind before it reads the object.
   const root = strictRoot(fresh);
   const b = new CanonBuilder(Math.max(64, estimateWords(fresh)));

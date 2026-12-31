@@ -706,16 +706,13 @@ const EMPTY_CANONICAL = Uint8Array.of(0xfc, 0xff, 0xff, 0xff, 0, 0, 0, 0);
 /**
  * `AnyStruct::Reader::canonicalize` of the root. A pointer the copy cannot
  * read is left null; when that leaves the result out of canonical form,
- * capnp-C++ fails its final check, and so does this.
+ * capnp-C++ fails its final check, and so does `canonicalize`.
  */
 function canonicalizeRoot(msg: Message): Uint8Array {
   if (msg.onRecoverable === undefined) return canonicalize(msg, CLI_READ_LIMITS);
   const root = convertRoot(msg);
   if (root.dwords === 0 && root.pwords === 0) return EMPTY_CANONICAL.slice();
-  const out = canonicalize(msg, CLI_READ_LIMITS);
-  const check = Message.fromSegments([out], CLI_READ_LIMITS);
-  assertCapnp(isCanonical(check), "CANONICAL", "expected builder.isCanonical()");
-  return out;
+  return canonicalize(msg, CLI_READ_LIMITS);
 }
 
 function rootReader(msg: Message, rootSchema: StructSchema): DynamicStructReader {

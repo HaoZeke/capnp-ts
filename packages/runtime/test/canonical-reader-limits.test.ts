@@ -266,3 +266,63 @@ describe("root with onRecoverable", () => {
     expect(recorded).toEqual([]);
   });
 });
+
+describe("canonicalize with onRecoverable like capnp 1.6.1", () => {
+  // Expected outcome and first record from size-oracle (REC=1) linked against
+  // capnp 1.6.1, and the bytes from capnp 1.6.1 `convert binary:canonical`.
+  const NOT_CANONICAL = "expected builder.isCanonical()";
+  const STRUCT_OOB =
+    "expected boundsCheck(segment, ptr, ref->structRef.wordSize()); Message contained out-of-bounds struct pointer.";
+  const LIST_AFTER_NULL = "00000000000002000000000000000000010000001a0000000102030000000000";
+  const cases: [string, string, number, string, string][] = [
+    [
+      "a struct past the nesting limit",
+      "00000000000001000000000000000100000000000000010000000000010000004200000000000000",
+      1,
+      "expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested.",
+      NOT_CANONICAL,
+    ],
+    [
+      "a capability as the last pointer",
+      "000000000100010011000000000000000300000000000000",
+      64,
+      "Cannot create a canonical message with a capability",
+      NOT_CANONICAL,
+    ],
+    [
+      "an out-of-bounds struct as the last pointer",
+      "0000000000000200010000001a00000090010000010000000102030000000000",
+      64,
+      STRUCT_OOB,
+      NOT_CANONICAL,
+    ],
+    [
+      "a capability before a list",
+      "00000000000002000300000000000000010000001a0000000102030000000000",
+      64,
+      "Cannot create a canonical message with a capability",
+      LIST_AFTER_NULL,
+    ],
+    [
+      "an out-of-bounds struct before a list",
+      "00000000000002009001000001000000010000001a0000000102030000000000",
+      64,
+      STRUCT_OOB,
+      LIST_AFTER_NULL,
+    ],
+  ];
+
+  test.each(cases)("%s", (_name, seg, depthLimit, firstRecord, expected) => {
+    const msg = Message.fromSegments([bytes(seg)], { traversalWords: 1000, depthLimit });
+    const recorded: string[] = [];
+    msg.onRecoverable = (e) => void recorded.push(e.description);
+    let got: string;
+    try {
+      got = Array.from(canonicalize(msg), (b) => b.toString(16).padStart(2, "0")).join("");
+    } catch (e) {
+      got = (e as Error).message;
+    }
+    expect(got).toBe(expected);
+    expect(recorded[0]!.startsWith(firstRecord)).toBe(true);
+  });
+});
