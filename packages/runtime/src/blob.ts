@@ -1,10 +1,4 @@
-/**
- * Text and Data of a builder: a list of bytes behind a pointer slot.
- *
- * A slot is any pointer word of the arena: a struct pointer field from
- * `StructBuilder.slot`, or an element of `StructBuilder.initPointerList`
- * reached with `add(i)`. Writing a slot first zeroes the object it points to.
- */
+/** Text and Data of a builder: a list of bytes behind a pointer slot. */
 
 import type { BuilderPointer } from "./builder.ts";
 import { ElemSize, WORD_BYTES, assertDataBlobSize, assertTextBlobSize, bytesToWords } from "./kinds.ts";

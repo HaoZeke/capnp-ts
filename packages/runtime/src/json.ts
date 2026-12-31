@@ -21,7 +21,6 @@ import {
   initDynamicRoot,
 } from "./dynamic.ts";
 import { CapnpError, DEFAULT_DEPTH_LIMIT, PtrKind, assertCapnp } from "./kinds.ts";
-import { checkCountLimit } from "./limits.ts";
 import { Message, Ptr, type RecoverableReadError } from "./message.ts";
 import {
   EnumSchema,
@@ -35,26 +34,11 @@ import {
 import { formatKjFloat64, type PrintableDynamic } from "./text.ts";
 import { rawStringByteLength, rawStringToBytes, rawTextToString } from "./utf8.ts";
 
-const EXPECTED_OBJECT_VALUE = {
-  description: "Expected object value",
-  location: "capnp/compat/json.c++:388",
-};
-const EXPECTED_LIST_VALUE = {
-  description: "Expected list value",
-  location: "capnp/compat/json.c++:501",
-};
-const EXPECTED_ENUM_VALUE = {
-  description: "Expected enum value",
-  location: "capnp/compat/json.c++:509",
-};
-
 export const JSON_NAME_ANNOTATION_ID = 0xfa5b1fd61c2e7c3dn;
 export const JSON_FLATTEN_ANNOTATION_ID = 0x82d3e852af0336bfn;
 export const JSON_DISCRIMINATOR_ANNOTATION_ID = 0xcfa794e8d19a0162n;
 export const JSON_BASE64_ANNOTATION_ID = 0xd7d879450a253e4bn;
 export const JSON_HEX_ANNOTATION_ID = 0xf061e22f0ae5c7b5n;
-/** `Value` in json.capnp. `handleByAnnotation` writes and reads it as raw JSON. */
-export const JSON_VALUE_TYPE_ID = 0xa3fa7845f919dd83n;
 
 const TEXT_DEC = new TextDecoder("utf-8", { fatal: false, ignoreBOM: true });
 const UTF8_ENC = new TextEncoder();
@@ -80,12 +64,7 @@ export type JsonAst =
   | { readonly which: "array"; readonly value: readonly JsonAst[] }
   | {
       readonly which: "object";
-      readonly value: readonly {
-        readonly name: string;
-        readonly value: JsonAst;
-        /** Bytes C++ would store for this name when it was parsed from JSON. */
-        readonly nameBytes?: Uint8Array;
-      }[];
+      readonly value: readonly { readonly name: string; readonly value: JsonAst }[];
     }
   | {
       readonly which: "call";
@@ -112,12 +91,6 @@ export interface JsonCustomHandler {
 export interface JsonCodecOptions {
   prettyPrint?: boolean;
   hasMode?: HasMode;
-  /**
-   * Most arrays and objects nested in a decoded document (default
-   * {@link DEFAULT_DEPTH_LIMIT}). `Infinity` is no limit. Any other value that
-   * is not a whole number from 0 to `Number.MAX_SAFE_INTEGER` throws
-   * `CapnpError("ARG")`.
-   */
   maxNestingDepth?: number;
   rejectUnknownFields?: boolean;
   /**
@@ -227,7 +200,7 @@ export function encodeBase64(bytes: Uint8Array): string {
 }
 
 /**
- * Fragment value from kj 1.6.1 `base64_decode_value`: a sextet, -1 for the
+ * Fragment value from kj 1.4.0 `base64_decode_value`: a sextet, -1 for the
  * whitespace bytes it skips (tab, LF, FF, CR, space), -2 for `=`, -3 otherwise.
  */
 function base64Fragment(c: number): number {
@@ -425,16 +398,11 @@ class RawJsonParser {
     this.pos += lit.length;
   }
 
-  private tooDeep(): CapnpError {
-    return new CapnpError(
-      "DEPTH",
-      `expected ++nestingDepth <= maxNestingDepth [${this.depth} <= ${this.maxDepth}]; JSON message nested too deeply.`,
-    );
-  }
-
   private parseArray(): JsonAst {
     this.pos++; // '['
-    if (++this.depth > this.maxDepth) throw this.tooDeep();
+    if (++this.depth > this.maxDepth) {
+      throw new CapnpError("DEPTH", "JSON message nested too deeply");
+    }
     try {
       const items: JsonAst[] = [];
       this.skipWs();
@@ -462,9 +430,11 @@ class RawJsonParser {
 
   private parseObject(): JsonAst {
     this.pos++; // '{'
-    if (++this.depth > this.maxDepth) throw this.tooDeep();
+    if (++this.depth > this.maxDepth) {
+      throw new CapnpError("DEPTH", "JSON message nested too deeply");
+    }
     try {
-      const fields: Array<{ name: string; value: JsonAst; nameBytes: Uint8Array }> = [];
+      const fields: Array<{ name: string; value: JsonAst }> = [];
       this.skipWs();
       if (this.pos < this.src.length && this.src[this.pos] === "}") {
         this.pos++;
@@ -475,14 +445,14 @@ class RawJsonParser {
         if (this.pos >= this.src.length || this.src[this.pos] !== '"') {
           this.fail("expected quoted property name in JSON object");
         }
-        const { value: name, bytes: nameBytes } = this.parseString();
+        const name = this.parseQuotedString();
         this.skipWs();
         if (this.pos >= this.src.length || this.src[this.pos] !== ":") {
           this.fail("expected ':' after property name in JSON object");
         }
         this.pos++;
         const value = this.parseValue();
-        fields.push({ name, value, nameBytes });
+        fields.push({ name, value });
         this.skipWs();
         if (this.pos >= this.src.length) this.fail("unterminated JSON object");
         if (this.src[this.pos] === "}") {
@@ -497,6 +467,10 @@ class RawJsonParser {
     } finally {
       this.depth--;
     }
+  }
+
+  private parseQuotedString(): string {
+    return this.parseString().value;
   }
 
   /**
@@ -642,71 +616,36 @@ class RawJsonParser {
   }
 }
 
-const INT64_MIN = -(1n << 63n);
-const INT64_MAX = (1n << 63n) - 1n;
-const UINT64_MAX = (1n << 64n) - 1n;
-
-/** Width of each integer field type, for narrowing a quoted value. */
-const INT_BITS: Partial<Record<number, number>> = {
-  [TypeKind.Int8]: 8,
-  [TypeKind.Int16]: 16,
-  [TypeKind.Int32]: 32,
-  [TypeKind.Int64]: 64,
-  [TypeKind.UInt8]: 8,
-  [TypeKind.UInt16]: 16,
-  [TypeKind.UInt32]: 32,
-  [TypeKind.UInt64]: 64,
-};
-
-/** Whitespace that `strtoll` skips in the C locale. */
-const C_SPACE = /^[ \t\n\v\f\r]*/;
-
-/**
- * A quoted JSON integer, read like `kj::StringPtr::parseAs<int64_t>` or
- * `parseAs<uint64_t>` in json.c++, or the error that C++ reports for it.
- * Those call `strtoll` or `strtoull` with base 16 when the string starts with
- * `0x`, `0X`, `-0x` or `-0X` and base 10 otherwise, and require the whole
- * string to be read. So C-locale whitespace and one sign may come first,
- * octal is not recognized, and whitespace before a hex prefix makes the
- * string invalid. `strtoull` negates a value after a `-` modulo 2^64, and
- * only a `-` as the first character is refused.
- */
-function parseQuotedInteger(raw: string, signed: boolean): bigint | RecoverableReadError {
-  const line = signed ? [39, 43, 44] : [61, 65, 66];
-  const fail = (check: string, message: string, at: number): RecoverableReadError => ({
-    description: `expected ${check}; ${message}; s = ${raw}`,
-    location: `kj/string.c++:${at}`,
-  });
-  if (raw.length === 0) {
-    return fail("s != nullptr [ != nullptr]", "String does not contain valid number", line[0]!);
-  }
-  const afterMinus = raw.startsWith("-") ? 1 : 0;
-  const hex = raw[afterMinus] === "0" && (raw[afterMinus + 1] === "x" || raw[afterMinus + 1] === "X");
-  let at = C_SPACE.exec(raw)![0].length;
+function parseStrictBigIntString(raw: string, signed: boolean): bigint {
+  const s = raw.trim();
+  assertCapnp(s.length > 0 && s === raw, "JSON", `invalid integer string '${raw}'`);
   let neg = false;
-  if (raw[at] === "-" || raw[at] === "+") {
-    neg = raw[at] === "-";
-    at++;
+  let body = s;
+  if (body.startsWith("-") || body.startsWith("+")) {
+    neg = body[0] === "-";
+    body = body.slice(1);
   }
-  if (hex && raw[at] === "0" && /^[xX][0-9a-fA-F]/.test(raw.slice(at + 1, at + 3))) at += 2;
-  const digits = (hex ? /^[0-9a-fA-F]*/ : /^[0-9]*/).exec(raw.slice(at))![0];
-  if (digits.length === 0 || at + digits.length !== raw.length) {
-    // `endPtr` is the start of the string when no digit was read. KJ prints it as a C string.
-    const rest = digits.length === 0 ? raw : raw.slice(at + digits.length);
-    const shown = rest.split("\0", 1)[0]!;
-    return fail(`endPtr == s.end() [${shown} == ]`, "String does not contain valid number", line[1]!);
+  if (!signed && neg) {
+    throw new CapnpError("JSON", `negative value '${raw}' for unsigned integer`);
   }
-  const mag = BigInt(hex ? `0x${digits}` : digits);
-  const erange = fail("errno != ERANGE [34 != 34]", "Value out-of-range", line[2]!);
-  if (signed) {
-    const value = neg ? -mag : mag;
-    return value < INT64_MIN || value > INT64_MAX ? erange : value;
+  assertCapnp(body.length > 0, "JSON", `invalid integer string '${raw}'`);
+  let mag: bigint;
+  if (body.startsWith("0x") || body.startsWith("0X")) {
+    assertCapnp(
+      /^0[xX][0-9a-fA-F]+$/.test(body),
+      "JSON",
+      `invalid hex integer '${raw}'`,
+    );
+    mag = BigInt(body);
+  } else {
+    assertCapnp(
+      /^[0-9]+$/.test(body),
+      "JSON",
+      `invalid decimal integer '${raw}'`,
+    );
+    mag = BigInt(body);
   }
-  if (mag > UINT64_MAX) return erange;
-  if (raw.startsWith("-")) {
-    return fail("s[0] != '-' [- != -]", "Value out-of-range", 69);
-  }
-  return neg ? (UINT64_MAX + 1n - mag) & UINT64_MAX : mag;
+  return neg ? -mag : mag;
 }
 
 const FLOAT64_BUF = new ArrayBuffer(8);
@@ -937,7 +876,7 @@ class AnnotatedEnumHandler implements JsonCustomHandler {
   decode(_codec: JsonCodec, input: JsonAst): DynamicValueReader {
     if (input.which === "number") {
       // C++ `static_cast<uint16_t>(input.getNumber())`. The x86-64 capnp
-      // 1.6.1 build truncates through a 32-bit integer, so 2.5 reads as 2,
+      // 1.4.0 build truncates through a 32-bit integer, so 2.5 reads as 2,
       // -1 as 65535, 70000 as 4464, and anything outside Int32 range as 0.
       const t = Math.trunc(input.value);
       const raw = t >= -0x80000000 && t <= 0x7fffffff ? t & 0xffff : 0;
@@ -956,7 +895,7 @@ class AnnotatedEnumHandler implements JsonCustomHandler {
 
 /**
  * `readTextPointer` when the string slot holds a list that is not bytes.
- * Cap'n Proto 1.6.1 prints this from `capnp/layout.c++:2468`.
+ * Cap'n Proto 1.4.0 prints this from `capnp/layout.c++:2468`.
  */
 const DATA_LIST_AS_TEXT: RecoverableReadError = {
   description:
@@ -965,7 +904,7 @@ const DATA_LIST_AS_TEXT: RecoverableReadError = {
 };
 
 /**
- * Release C++ 1.6.1 `getString()` skips its union check. Null, boolean, and
+ * Release C++ 1.4.0 `getString()` skips its union check. Null, boolean, and
  * number leave the pointer slot null, so the text is empty. A list or object
  * is a non-byte list: the library throws, and a convert catcher records the
  * layout error and keeps the empty default.
@@ -1022,19 +961,6 @@ const HEX_DATA_HANDLER: JsonCustomHandler = {
       decodeHexBytes,
       decodeHex,
     );
-  },
-};
-
-/**
- * `JsonCodec::JsonValueHandler`: a json.capnp `Value` is the JSON it holds,
- * so `{"array": [{"number": 1}]}` is written as `[1]` and read back from it.
- */
-const JSON_VALUE_HANDLER: JsonCustomHandler = {
-  encode(codec, input) {
-    return codec._jsonValueToAst(input.asStruct());
-  },
-  decodeStruct(codec, input, output) {
-    codec._jsonValueFromAst(input, output);
   },
 };
 
@@ -1459,7 +1385,6 @@ export class JsonCodec {
   constructor(opts?: JsonCodecOptions) {
     this.prettyPrint = opts?.prettyPrint ?? false;
     this.hasMode = opts?.hasMode ?? HasMode.NON_NULL;
-    checkCountLimit("maxNestingDepth", opts?.maxNestingDepth);
     this.maxNestingDepth = opts?.maxNestingDepth ?? DEFAULT_DEPTH_LIMIT;
     this.rejectUnknownFields = opts?.rejectUnknownFields ?? false;
     this.recoverable = opts?.onRecoverable;
@@ -1475,70 +1400,6 @@ export class JsonCodec {
     return true;
   }
 
-  /**
-   * A quoted integer for a field of `bits` bits. `parseAs<int64_t>` or
-   * `parseAs<uint64_t>` reads the string, then `DynamicValue::Reader::as`
-   * narrows it. Under a catcher, a string that does not parse gives 0 and a
-   * value too wide for the field is wrapped to its low bits, as C++ does.
-   */
-  private quotedInteger(raw: string, signed: boolean, bits: number): DynamicValueReader {
-    const parsed = parseQuotedInteger(raw, signed);
-    let value: bigint;
-    if (typeof parsed === "bigint") {
-      value = parsed;
-    } else if (this.recoverDecode(parsed)) {
-      value = 0n;
-    } else {
-      throw new CapnpError("JSON", parsed.description);
-    }
-    const narrow = signed ? BigInt.asIntN(bits, value) : BigInt.asUintN(bits, value);
-    if (narrow !== value) {
-      const error = {
-        description:
-          `expected U(result) == value [${narrow} == ${value}]; ` +
-          `Value out-of-range for requested type.; value = ${value}`,
-        location: "capnp/dynamic.c++:1739",
-      };
-      if (!this.recoverDecode(error)) throw new CapnpError("JSON", error.description);
-    }
-    return signed ? DynamicValueReader.fromInt(narrow) : DynamicValueReader.fromUInt(narrow);
-  }
-
-  /**
-   * A JSON number stored in an integer field of `bits` bits, as
-   * `checkRoundTripFromFloat` in dynamic.c++ converts it: a value below or
-   * above the range gives the bound, and a fraction is dropped, each with an
-   * error. A value that rounds to 2^63 or 2^64 converts as x86-64 does.
-   */
-  private floatToInteger(value: number, signed: boolean, bits: number): DynamicValueReader {
-    const min = signed ? -(1n << BigInt(bits - 1)) : 0n;
-    const max = signed ? (1n << BigInt(bits - 1)) - 1n : (1n << BigInt(bits)) - 1n;
-    const fmt = formatKjFloat64;
-    const out = (v: bigint): DynamicValueReader =>
-      signed ? DynamicValueReader.fromInt(v) : DynamicValueReader.fromUInt(v);
-    const fail = (cond: string, line: number): void => {
-      const error = {
-        description: `expected ${cond}; Value out-of-range for requested type.; value = ${fmt(value)}`,
-        location: `capnp/dynamic.c++:${line}`,
-      };
-      if (!this.recoverDecode(error)) throw new CapnpError("JSON", error.description);
-    };
-    if (!(value >= Number(min))) {
-      fail(`value >= U(MIN) [${fmt(value)} >= ${fmt(Number(min))}]`, 1752);
-      return out(min);
-    }
-    if (!(value <= Number(max))) {
-      fail(`value <= U(MAX) [${fmt(value)} <= ${fmt(Number(max))}]`, 1755);
-      return out(max);
-    }
-    let result = BigInt(Math.trunc(value));
-    if (result > max) result = signed ? min : 0n;
-    if (Number(result) !== value) {
-      fail(`U(result) == value [${fmt(Number(result))} == ${fmt(value)}]`, 1759);
-    }
-    return out(result);
-  }
-
   setPrettyPrint(enabled: boolean): void {
     this.prettyPrint = enabled;
   }
@@ -1551,9 +1412,7 @@ export class JsonCodec {
     return this.hasMode;
   }
 
-  /** Set `maxNestingDepth`, under the rule of {@link JsonCodecOptions.maxNestingDepth}. */
   setMaxNestingDepth(depth: number): void {
-    checkCountLimit("maxNestingDepth", depth);
     this.maxNestingDepth = depth;
   }
 
@@ -1631,17 +1490,14 @@ export class JsonCodec {
   /**
    * Inspect `schema` and all transitive field dependencies for `$Json`
    * annotations (`name`, `flatten`, `discriminator`, `base64`, `hex`).
-   * A json.capnp `Value` is written and read as the raw JSON it holds.
    *
    * With `readAnnotations: false`, structs keep the annotated layout (the
    * active union member last, a null default member still written) and no
-   * annotation applies. `capnp eval -o json` 1.6.1 encodes this way.
+   * annotation applies. `capnp eval -o json` 1.4.0 encodes this way.
    */
   handleByAnnotation(schema: Schema, opts?: { readAnnotations?: boolean }): void {
     const readAnnotations = opts?.readAnnotations ?? true;
-    if (schema.which === "struct" && schema.id === JSON_VALUE_TYPE_ID) {
-      this.addTypeHandler(schema.asStruct(), JSON_VALUE_HANDLER);
-    } else if (schema.which === "struct") {
+    if (schema.which === "struct") {
       const deps: Schema[] = [];
       this._loadAnnotatedStructHandler(schema.asStruct(), null, null, deps, readAnnotations);
       for (const dep of deps) {
@@ -1743,125 +1599,6 @@ export class JsonCodec {
     return this._encodeValueAst(value, field.getType());
   }
 
-  private textForAst(bytes: Uint8Array): string {
-    return this.rawText ? rawTextToString(bytes) : TEXT_DEC.decode(bytes);
-  }
-
-  /**
-   * @internal
-   * The JSON a json.capnp `Value` holds. Like `encodeRaw` in json.c++, an
-   * unknown member fails.
-   */
-  _jsonValueToAst(value: DynamicStructReader): JsonAst {
-    const member = value.which();
-    if (member === null) {
-      const schema = value.getSchema();
-      const which = value.ptr.getU16(schema.discriminantOffset * 2, 0);
-      throw new CapnpError(
-        "JSON",
-        `unknown JsonValue type; static_cast<uint>(value.which()) = ${which}`,
-      );
-    }
-    const field = value.get(member);
-    switch (member.discriminantValue) {
-      case 0:
-        return { which: "null" };
-      case 1:
-        return { which: "boolean", value: field.asBool() };
-      case 2:
-        return { which: "number", value: field.asFloat64() };
-      case 3:
-        return { which: "string", value: this.textForAst(field.asTextBytes()) };
-      case 4: {
-        const list = field.asList();
-        const items: JsonAst[] = new Array(list.size());
-        for (let i = 0; i < items.length; i++) {
-          items[i] = this._jsonValueToAst(list.get(i).asStruct());
-        }
-        return { which: "array", value: items };
-      }
-      case 5: {
-        const list = field.asList();
-        const members: Array<{ name: string; value: JsonAst }> = new Array(list.size());
-        for (let i = 0; i < members.length; i++) {
-          const entry = list.get(i).asStruct();
-          members[i] = {
-            name: this.textForAst(entry.get("name").asTextBytes()),
-            value: this._jsonValueToAst(entry.get("value").asStruct()),
-          };
-        }
-        return { which: "object", value: members };
-      }
-      case 6: {
-        const call = field.asStruct();
-        const list = call.get("params").asList();
-        const params: JsonAst[] = new Array(list.size());
-        for (let i = 0; i < params.length; i++) {
-          params[i] = this._jsonValueToAst(list.get(i).asStruct());
-        }
-        return {
-          which: "call",
-          fn: this.textForAst(call.get("function").asTextBytes()),
-          params,
-        };
-      }
-      case 7:
-        return { which: "raw", value: this.textForAst(field.asTextBytes()) };
-      default:
-        throw new CapnpError(
-          "JSON",
-          `unknown JsonValue type; static_cast<uint>(value.which()) = ${member.discriminantValue}`,
-        );
-    }
-  }
-
-  /** @internal Store parsed JSON in a json.capnp `Value`, byte for byte. */
-  _jsonValueFromAst(input: JsonAst, output: DynamicStructBuilder): void {
-    switch (input.which) {
-      case "null":
-        output.set("null", DynamicValueReader.VOID);
-        return;
-      case "boolean":
-        output.set("boolean", input.value);
-        return;
-      case "number":
-        output.set("number", input.value);
-        return;
-      case "string":
-        output.setTextBytes("string", input.bytes ?? UTF8_ENC.encode(input.value));
-        return;
-      case "array": {
-        const list = output.init("array", input.value.length).asList();
-        for (let i = 0; i < input.value.length; i++) {
-          this._jsonValueFromAst(input.value[i]!, list.get(i).asStruct());
-        }
-        return;
-      }
-      case "object": {
-        const list = output.init("object", input.value.length).asList();
-        for (let i = 0; i < input.value.length; i++) {
-          const member = input.value[i]!;
-          const entry = list.get(i).asStruct();
-          entry.setTextBytes("name", member.nameBytes ?? UTF8_ENC.encode(member.name));
-          this._jsonValueFromAst(member.value, entry.init("value").asStruct());
-        }
-        return;
-      }
-      case "call": {
-        const call = output.init("call").asStruct();
-        call.setTextBytes("function", UTF8_ENC.encode(input.fn));
-        const list = call.init("params", input.params.length).asList();
-        for (let i = 0; i < input.params.length; i++) {
-          this._jsonValueFromAst(input.params[i]!, list.get(i).asStruct());
-        }
-        return;
-      }
-      case "raw":
-        output.setTextBytes("raw", UTF8_ENC.encode(input.value));
-        return;
-    }
-  }
-
   /** @internal */
   _encodeValueAst(input: DynamicValueReader, type: Type): JsonAst {
     const th = this.typeHandlers.get(type.canonicalKey());
@@ -1894,7 +1631,12 @@ export class JsonCodec {
       case TypeKind.UInt64:
         return { which: "string", value: input.asUInt64().toString(10) };
       case TypeKind.Text:
-        return { which: "string", value: this.textForAst(input.asTextBytes()) };
+        return {
+          which: "string",
+          value: this.rawText
+            ? rawTextToString(input.asTextBytes())
+            : TEXT_DEC.decode(input.asTextBytes()),
+        };
       case TypeKind.Data: {
         const bytes = input.asData();
         checkJsonArrayLength(bytes.length);
@@ -1982,7 +1724,6 @@ export class JsonCodec {
     input: JsonAst,
     output: DynamicStructBuilder,
   ): void {
-    if (input.which !== "object" && this.recoverDecode(EXPECTED_OBJECT_VALUE)) return;
     assertCapnp(input.which === "object", "JSON", "expected JSON object");
     const schema = output.getSchema();
     for (const prop of input.value) {
@@ -2036,10 +1777,6 @@ export class JsonCodec {
         output.set(field, th.decode(this, value, fType, output.sb.builder));
         return;
       }
-      if (value.which !== "array" && this.recoverDecode(EXPECTED_LIST_VALUE)) {
-        output.init(field, 0);
-        return;
-      }
       assertCapnp(value.which === "array", "JSON", `expected array for '${field.name}'`);
       const lb = output.init(field, value.value.length).asList();
       this.decodeArrayIntoList(value.value, lb);
@@ -2063,10 +1800,6 @@ export class JsonCodec {
       if (elemType.isStruct()) {
         this.decodeStruct(item, lb.get(i).asStruct());
       } else if (elemType.isList()) {
-        if (item.which !== "array" && this.recoverDecode(EXPECTED_LIST_VALUE)) {
-          lb.init(i, 0);
-          continue;
-        }
         assertCapnp(item.which === "array", "JSON", "expected nested JSON array");
         const sub = lb.init(i, item.value.length).asList();
         this.decodeArrayIntoList(item.value, sub);
@@ -2109,12 +1842,9 @@ export class JsonCodec {
         if (input.which === "number") {
           r = DynamicValueReader.fromFloat(input.value);
         } else if (input.which === "string") {
-          return this.quotedInteger(input.value, true, INT_BITS[type.whichCode]!);
+          r = DynamicValueReader.fromInt(parseStrictBigIntString(input.value, true));
         } else {
           throw new CapnpError("JSON", "expected integer value");
-        }
-        if (this.recoverable !== undefined) {
-          return this.floatToInteger(input.value, true, INT_BITS[type.whichCode]!);
         }
         if (type.whichCode === TypeKind.Int8) r.asInt8();
         else if (type.whichCode === TypeKind.Int16) r.asInt16();
@@ -2130,12 +1860,9 @@ export class JsonCodec {
         if (input.which === "number") {
           r = DynamicValueReader.fromFloat(input.value);
         } else if (input.which === "string") {
-          return this.quotedInteger(input.value, false, INT_BITS[type.whichCode]!);
+          r = DynamicValueReader.fromUInt(parseStrictBigIntString(input.value, false));
         } else {
           throw new CapnpError("JSON", "expected unsigned integer value");
-        }
-        if (this.recoverable !== undefined) {
-          return this.floatToInteger(input.value, false, INT_BITS[type.whichCode]!);
         }
         if (type.whichCode === TypeKind.UInt8) r.asUInt8();
         else if (type.whichCode === TypeKind.UInt16) r.asUInt16();
@@ -2179,27 +1906,19 @@ export class JsonCodec {
         return DynamicValueReader.fromData(bytes);
       }
       case TypeKind.List: {
-        let elements: readonly JsonAst[] = [];
-        if (input.which === "array") {
-          elements = input.value;
-        } else if (!this.recoverDecode(EXPECTED_LIST_VALUE)) {
-          throw new CapnpError("JSON", "expected array for list");
-        }
+        assertCapnp(input.which === "array", "JSON", "expected array for list");
         const tmp = new MessageBuilder();
         const slot = tmp.rootSlot();
         const lb = DynamicListBuilder.allocateAtSlot(
           tmp,
           slot,
           type.asList(),
-          elements.length,
+          input.value.length,
         );
-        this.decodeArrayIntoList(elements, lb);
+        this.decodeArrayIntoList(input.value, lb);
         return DynamicValueReader.fromList(lb.asReader());
       }
       case TypeKind.Enum: {
-        if (input.which !== "string" && this.recoverDecode(EXPECTED_ENUM_VALUE)) {
-          return DynamicValueReader.fromEnum(new DynamicEnum(type.asEnum(), 0));
-        }
         assertCapnp(input.which === "string", "JSON", "expected string for enum");
         return DynamicValueReader.fromEnum(
           DynamicEnum.fromEnumerant(type.asEnum().getEnumerantByName(input.value)),
@@ -2241,7 +1960,7 @@ export class JsonCodec {
       case "string":
         return { text: encodeJsonString(value.value, this.rawText), multiline: false };
       case "raw":
-        return { text: value.value, multiline: false };
+        return { text: value.value, multiline: value.value.includes("\n") };
       case "array": {
         const subIndent = indent + (value.value.length > 1 ? 1 : 0);
         let childMultiline = false;
@@ -2265,7 +1984,7 @@ export class JsonCodec {
         const elems = value.value.map((f) => {
           const r = this.renderAst(f.value, subIndent, true);
           if (r.multiline) childMultiline = true;
-          return `${encodeJsonString(f.name, this.rawText)}${colon}${r.text}`;
+          return `${encodeJsonString(f.name)}${colon}${r.text}`;
         });
         const joined = this.renderList(
           elems,

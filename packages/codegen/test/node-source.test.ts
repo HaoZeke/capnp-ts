@@ -6,7 +6,8 @@
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -28,9 +29,7 @@ const usable = node.status === 0 && removesTypes(node.stdout.trim());
 // A missing or older Node skips the tests on a developer's machine only.
 const run = test.skipIf(!usable && process.env.CI === undefined);
 
-// Under the repository, so a module the plugin writes imports "@haozeke/capnp" by package name.
-mkdirSync(join(root, ".tmp-codegen-tests"), { recursive: true });
-const scratch = mkdtempSync(join(root, ".tmp-codegen-tests", "capnp-ts-node-"));
+const scratch = mkdtempSync(join(tmpdir(), "capnp-ts-node-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 /** Import `file` in Node and return the sorted names of what it exports. */

@@ -54,12 +54,6 @@ The process prints =123 Alice alice@example.com=.
 =Message.fromFlat= copies the frame.
 The builder buffer can be reused after =toFlat= returns.
 
-Generated code gives each pointer field =T_hasX=, =T_disownX= and =T_adoptX=, as C++ 1.6.1 does.
-=T_hasX= takes a reader or a builder and is false for a null pointer and for a union arm that is not set.
-=T_disownX= detaches the object and returns an =Orphan=, and =T_adoptX= links it into another pointer field of the same message without copying it.
-=T_adoptX= on a union arm selects that arm.
-=T_disownX= of an unset field with a schema default returns a null orphan, so the field still reads as its default.
-
 * Lists
 
 =initList= allocates a composite =List(Struct)= and returns the first element.
@@ -69,12 +63,7 @@ Generated code gives each pointer field =T_hasX=, =T_disownX= and =T_adoptX=, as
 A pointer-list element is a one-pointer struct view, which is how =setText= fills =List(Text)=.
 Readers use =listLen= and =listGetP=. They also use =listGetU32= and =listGetText=.
 For a loop over a primitive list, =listViewU32(list)= checks the list once, and its =get(i)= checks only the index and the segment.
-=listViewU8=, =listViewU16=, =listViewU64=, =listViewF32=, =listViewF64= and =listViewBool= do the same for the other widths.
-A Float32 or Float64 value read through a getter or a view is a JavaScript number, so a NaN keeps only the bits the engine keeps.
-Use =listCopyF32= or =listCopyF64= when the NaN payload bits matter.
-=getP(i, "list", ElemSize.FourBytes)= checks the element size when it opens the list, as Cap'n Proto C++ does, so an empty list of another encoding throws =SCHEMA= there.
-A list opened without an element size is checked by each getter when an element is read.
-With =Message.onRecoverable= set, these schema errors are reported to it and the read returns an empty list or the default.
+=listViewU8=, =listViewU16=, =listViewU64=, =listViewF64= and =listViewBool= do the same for the other widths.
 
 #+begin_src console
 $ bun examples/guide/list.ts
@@ -120,48 +109,9 @@ console.log(`${people.listLen()} ${prim.listGetU32(1)} ${texts.listGetText(0)}`)
 
 The process prints =2 20 alpha=.
 
-Generated code emits =T_getXsLen(ptr)= and =T_getXsAt(ptr, i)= for every list field, like =getXs().size()= and =getXs()[i]= in C++.
-=T_getXs(ptr)= still returns the list as a =Ptr=.
-=T_getXsAt= returns a =number= for an integer, float or enum element, a =bigint= for a 64-bit integer, a =boolean= for Bool and =undefined= for Void.
-For =List(Data)= it returns a copy of the element bytes, so a write to the result does not change the message.
-For =List(Struct)=, a nested list, =List(Interface)= and =List(AnyPointer)= it returns the element as a =Ptr=.
-The list is opened with the element size of the schema, so a list of a different size gives the error of C++ 1.6.1, or with =onRecoverable= the same recorded error and the same values.
+Generated code emits =init= and element readers for =List(Struct)= and element readers for =List(Text)=.
 A loop over an element reader such as =AddressBook_getPeopleAt(book, i)= follows the pointer of the list once, and its words count once towards the traversal limit.
-C++ counts the words of the list on each =getXs()=, so a loop that calls =getXs()[i]= over a very long =List(Void)= can reach the C++ limit where the generated reader does not.
-
-Each list field also gets the builder accessors that C++ 1.6.1 generates.
-For a field =xs= of struct =T=, =T_initXs(b, n)= allocates a list of =n= elements and =T_getXsBuilder(b)= opens the list that is there.
-Both return a =ListBuilder= with =size()=, typed getters and setters such as =getI32= and =setI32=, =setText=, =setData=, =initList= for a nested list and =getStruct= for a struct element.
-=T_getXsBuilder= on a null field copies the schema default first, and on a null field without a default it returns an empty builder and allocates nothing, as C++ does.
-=T_setXs(b, [1, 2, 3])= writes a primitive, enum, Void, Text, Data or nested list from an array, and =T_setXs(b, ptr)= still copies a list from a reader.
-=T_hasXs=, =T_disownXs= and =T_adoptXs= follow =hasXs=, =disownXs= and =adoptXs= of C++.
-=hasXs= of a union arm is false while another arm is set.
-For =List(Struct)=, =T_initXs= still returns the first element, and =T_getXsBuilderAt(b, i)= returns element =i= as the builder type of the element struct, such as =Inner_Builder=, like =getXs()[i]= in C++.
-=T_getXsBuilderAt= opens the list as =T_getXsBuilder= does, so it copies a schema default first.
-With the module generated from =packages/codegen/test/fixtures/list-builders.capnp=:
-
-#+begin_src typescript
-const root = builder.initRoot(Root_dataWordCount, Root_pointerCount);
-Root_setI32s(root, [-7, 8]);
-const nested = Root_initNested(root, 2);
-nested.initList(0, 1).setI16(0, 3);
-Root_getIntsBuilder(root).setI32(0, 9);
-#+end_src
-
-A schema can already use the name of one of these accessors.
-A field =xsBuilder= has the getter =T_getXsBuilder=, and a const =initXs= inside =T= is =T_initXs=.
-Those older names stay as they are.
-The added accessor, which is =hasX=, =disownX=, =adoptX=, =initX= of a list that is not a struct list, =getXBuilder=, =getXBuilderAt=, =getXBytes=, =getXAtBytes=, =getXLen= or =getXAt= of a list other than a struct, Text, nested or interface list, or the =_BYTES= of a Text const, then takes its name with =_= appended until no other declaration in the module has it, as =T_getXsBuilder_=.
-capnpc-c++ appends =_= in the same way to a name that is a C++ keyword.
-C++ has no rule for the other cases: its accessors are class members, so =getXsBuilder()= and =getXs()= on =T::Builder= never meet.
-Generated modules import the runtime types =Orphan=, =ElemSize= and =ListBuilder= as =__capnp_Orphan=, =__capnp_ElemSize= and =__capnp_ListBuilder=, so a top-level enum or struct with one of those names keeps its name.
-A Cap'n Proto name cannot contain =_=, so no schema declares those names.
-Generated code also uses the globals =Array=, =BigInt=, =Error=, =Infinity=, =NaN=, =Object=, =Uint8Array= and =undefined=.
-A top-level enum, union struct or const, or a type parameter, can have one of those names.
-The module then declares =__capnp_Array= or the like from =globalThis= and uses it in place of the global.
-Modules of other schemas keep their exact output.
-A nested enum or a nested struct with a union named =Builder= or =Ptr= declares the type =T_Builder= or =T_Ptr= itself, so the struct aliases are then =T_Builder_= and =T_Ptr_=.
-capnpc-c++ 1.6.1 output for a nested node named =Builder= does not compile.
+Primitive-list and pointer-list element builders stay on =StructBuilder=.
 
 * Text and Data
 
@@ -169,12 +119,6 @@ capnpc-c++ 1.6.1 output for a nested node named =Builder= does not compile.
 =getText= checks the NUL and returns a string.
 =setData= writes the bytes you pass.
 =getData= returns a view of the segment, so a write through that view changes the message.
-=setTextBytes= stores the bytes you pass plus the NUL, and =getTextBytes= returns the bytes without the NUL.
-=getText= decodes the bytes as UTF-8 and replaces each invalid sequence with U+FFFD, so a Text value that is not valid UTF-8 reads back the same only through =getTextBytes=.
-C++ =Text::Reader= holds the bytes, so =getTextBytes= gives what C++ gives.
-Generated code has both getters: =T_getName= returns the string and =T_getNameBytes= returns the bytes, also for a schema default.
-=T_getTagsAtBytes(ptr, i)= reads one element of a =List(Text)= field, and a Text const =c= has =C_BYTES= beside it.
-=T_setName= takes a string or a =Uint8Array=.
 
 #+begin_src console
 $ bun examples/guide/text-data.ts
@@ -340,7 +284,7 @@ console.log(`${flat.length} ${packed.length} ${canonical.length}`);
 #+end_src
 
 The process prints =24 6 16=.
-AddressBook goldens in =packages/runtime/test/golden/= give the same bytes as Cap'n Proto C++ 1.6.1 for packed frames. They do the same for canonical frames.
+AddressBook goldens in =packages/runtime/test/golden/= give the same bytes as Cap'n Proto C++ 1.4.0 for packed frames. They do the same for canonical frames.
 A builder's own segment layout is a semantic match until you canonicalize it.
 
 * Dynamic reflection
@@ -403,8 +347,6 @@ The sample reads =meta.author=. It sets the =note= union arm. It checks =HasMode
 
 =encodeText= and =decodeText= use Cap'n Proto text format.
 =encodeJson= uses the compat JSON codec and applies =$Json= annotations.
-With annotations, a field of the =json.capnp= type =Value= is written as the JSON it holds, for example =[123, "hello", {"object": true}]=, and raw JSON decodes into it, as in =capnp convert=.
-A =JsonCodec= without =handleByAnnotation= writes =Value= as a plain struct, such as ={"array": [{"number": 123}]}=.
 The dynamic sample above calls both on the same =KitchenSink= builder.
 =encodeTextBytes= and =encodeJsonBytes= keep Text bytes that are not UTF-8.
 =splitTextMessages= and =splitJsonMessages= split a multi-message stream the way the =capnp= tool does.
@@ -415,12 +357,10 @@ Each array counts as one level.
 The root value counts.
 A value of 64 nested objects parses.
 =decodeJson= of that value for =KitchenSink= returns, and unknown field names are ignored.
-A value of 65 nested objects throws =CapnpError= with code =DEPTH= and message =expected ++nestingDepth <= maxNestingDepth [65 <= 64]; JSON message nested too deeply.=, the C++ 1.6.1 text.
+A value of 65 nested objects throws =CapnpError= with code =DEPTH= and message =JSON message nested too deeply=.
 65 nested arrays throw that same =DEPTH= error before the codec asks for an object.
 64 nested arrays pass the depth check and then throw =CapnpError= with code =JSON= and message =expected JSON object=, because =decodeJson= expects a struct.
 Pass =maxNestingDepth= to =decodeJson=, or call =setMaxNestingDepth= on a =JsonCodec=, to change the cap.
-=Infinity= is no limit.
-Any other value that is not a whole number from 0 to =Number.MAX_SAFE_INTEGER= throws =CapnpError= with code =ARG= before anything is decoded.
 In 0.2.5 =decodeText= and =TextCodec= do not apply that cap.
 64 nested parentheses still reach the type check.
 200 empty () decode.
@@ -497,4 +437,4 @@ A two-party connection is the default.
 Pass a =Vat= when the connection should participate in three-party handoff.
 The [[file:rpc.org][RPC]] page is the how-to for pipelining, cancellation, streaming, membranes, persistence, and three-party handoff.
 Its samples are =examples/guide/rpc-pipeline.ts=, =rpc-cancel.ts=, =rpc-stream.ts=, =rpc-membrane.ts=, =rpc-save.ts=, =rpc-restore.ts=, =rpc-tail.ts=, =rpc-tcp.ts=, =rpc-handoff.ts=, and =rpc-join.ts=.
-Live calls against a Cap'n Proto C++ 1.6.1 peer run from =interop/run_rpc_interop.sh= after =pixi run build-peer=.
+Live calls against a Cap'n Proto C++ 1.4.0 peer run from =interop/run_rpc_interop.sh= after =pixi run build-peer=.

@@ -1050,9 +1050,7 @@ describe("SchemaLoader upgrade bookkeeping", () => {
       );
     });
     expect(thrown).toBeInstanceOf(CapnpError);
-    expect((thrown as CapnpError).message).toBe(
-      "expected value.which() == replacement.which() [12 == 13]",
-    );
+    expect((thrown as CapnpError).message).toContain("default value changed");
     expect(fetched.getFields()[0]!.getType().which).toBe("text");
   });
 
@@ -1079,9 +1077,7 @@ describe("SchemaLoader upgrade bookkeeping", () => {
       );
     });
     expect(thrown).toBeInstanceOf(CapnpError);
-    expect((thrown as CapnpError).message).toBe(
-      "expected value.which() == replacement.which() [14 == 13]",
-    );
+    expect((thrown as CapnpError).message).toContain("default value changed");
     expect(loader.get(0x8710n).asStruct().getFields()[0]!.getType().which).toBe("list");
   });
 
@@ -1136,9 +1132,7 @@ describe("SchemaLoader upgrade bookkeeping", () => {
       );
     });
     expect(thrown).toBeInstanceOf(CapnpError);
-    expect((thrown as CapnpError).message).toBe(
-      "expected value.which() == replacement.which() [12 == 18]",
-    );
+    expect((thrown as CapnpError).message).toContain("default value changed");
     expect(fetched.getFields()[0]!.getType().which).toBe("text");
   });
 

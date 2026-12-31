@@ -1,6 +1,6 @@
 /**
  * Generated signed getters sign-extend the unsigned wire read.
- * The bytes come from `capnp encode` on Cap'n Proto 1.6.1.
+ * The bytes come from `capnp encode` on Cap'n Proto 1.4.0.
  */
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -11,9 +11,9 @@ import { Message } from "../../runtime/src/index.ts";
 import { walkCgr } from "../src/cgr-walk.ts";
 import { emitModuleSource } from "../src/emit.ts";
 
-function capnp161(): boolean {
+function capnp140(): boolean {
   const r = spawnSync("capnp", ["--version"], { encoding: "utf8" });
-  return r.status === 0 && `${r.stdout ?? ""}\n${r.stderr ?? ""}`.includes("1.6.1");
+  return r.status === 0 && `${r.stdout ?? ""}\n${r.stderr ?? ""}`.includes("1.4.0");
 }
 
 const SCHEMA = `@0x8a7b6c5d4e3f2099;
@@ -34,8 +34,8 @@ type Gen = {
   Root_getI64(ptr: unknown): bigint;
 };
 
-describe.skipIf(!capnp161())("generated signed getters", () => {
-  test("sign-extend Cap'n Proto 1.6.1 wire values", async () => {
+describe.skipIf(!capnp140())("generated signed getters", () => {
+  test("sign-extend Cap'n Proto 1.4.0 wire values", async () => {
     const dir = mkdtempSync(join(tmpdir(), "capnp-signed-"));
     const schema = join(dir, "signed.capnp");
     writeFileSync(schema, SCHEMA);

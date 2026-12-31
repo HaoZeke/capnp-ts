@@ -1,5 +1,5 @@
 /**
- * Zero-size list amplification and list-init limits, matched to capnproto 1.6.1.
+ * Zero-size list amplification and list-init limits, matched to capnproto 1.4.0.
  *
  * A composite tag stores its element count in 29 bits. A zero-size element
  * still costs one traversal word, so a 72-byte message cannot expand into a
@@ -259,7 +259,7 @@ describe("canonicalize charges amplified lists", () => {
     expect(runBoundedBomb("canon-x03").startsWith("ok ")).toBe(true);
   });
 
-  test("the limit falls where Cap'n Proto 1.6.1 puts it", () => {
+  test("the limit falls where Cap'n Proto 1.4.0 puts it", () => {
     const limit = { traversalWords: 4096 };
     const canon = (bytes: Uint8Array) =>
       canonicalize(Message.fromFlat(bytes, limit), limit).byteLength / 8;

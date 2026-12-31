@@ -1,6 +1,6 @@
 # Conventions for capnp-ts
 
-Towncrier keeps the changelog. Cocogitto bumps the version and makes the tag. A `v*` tag push runs `.github/workflows/release.yml`. That workflow checks that the commit is on `main` and that the version sites agree. It builds and typechecks. It runs the suite against Cap'n Proto C++ 1.6.1. It packs the npm tarballs, publishes the GitHub release, and installs it with the commands of the README. The publish job uses npm trusted publishing. It requests an Actions OpenID Connect token, installs npm 12.2.3, and runs `npm publish --provenance` for each tarball. A missing token fails the job. A rejected publish fails the job. The publisher fields are in the Release section of `docs/orgmode/contributing.org`. The job leaves the GitHub environment unset, and the npm publisher environment name stays empty.
+Towncrier keeps the changelog. Cocogitto bumps the version and makes the tag. A `v*` tag push runs `.github/workflows/release.yml`. That workflow checks that the commit is on `main` and that the version sites agree. It builds and typechecks. It runs the suite against Cap'n Proto C++ 1.4.0. It packs the npm tarballs, publishes the GitHub release, and installs it with the commands of the README. The publish job uses npm trusted publishing. It requests an Actions OpenID Connect token, installs npm 12.2.3, and runs `npm publish --provenance` for each tarball. A missing token fails the job. A rejected publish fails the job. The publisher fields are in the Release section of `docs/orgmode/contributing.org`. The job leaves the GitHub environment unset, and the npm publisher environment name stays empty.
 
 ## Changelog
 
@@ -20,7 +20,7 @@ Versions are semver, with the pre-1.0 caveat in the changelog header. A new feat
 
 ## Issues, PRs and labels
 
-Open one issue per gap or bug class against Cap'n Proto C++ 1.6.1. Give each a reproducer or the C++ behaviour to match, and a plain statement of done. Open one PR per series, titled in the conventional-commit style of the repo log. Its body says `Closes #N` for each issue it fixes. The labels are the GitHub defaults plus `parity`, `wire`, `codegen`, `rpc`, `dynamic`, `interop`, `security`, `ci`, and `dependencies`. `.github/labels.yml` lists them, and `scripts/sync-labels.sh` applies them. A PR merges with green CI and a fragment.
+Open one issue per gap or bug class against Cap'n Proto C++ 1.4.0. Give each a reproducer or the C++ behaviour to match, and a plain statement of done. Open one PR per series, titled in the conventional-commit style of the repo log. Its body says `Closes #N` for each issue it fixes. The labels are the GitHub defaults plus `parity`, `wire`, `codegen`, `rpc`, `dynamic`, `interop`, `security`, `ci`, and `dependencies`. `.github/labels.yml` lists them, and `scripts/sync-labels.sh` applies them. A PR merges with green CI and a fragment.
 
 ## Files
 

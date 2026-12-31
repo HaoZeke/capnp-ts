@@ -65,7 +65,7 @@ From the monorepo root:
 $ bun test packages/runtime
 ```
 
-Goldens under `test/golden/` are produced by `capnp` 1.6.1
+Goldens under `test/golden/` are produced by `capnp` 1.4.0
 (`scripts/gen-sample-fixtures.sh`).
 
 ## Security

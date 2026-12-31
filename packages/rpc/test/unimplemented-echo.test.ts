@@ -1,10 +1,10 @@
 /**
  * The unimplemented echo copies the message with an empty cap table, as
- * Cap'n Proto C++ 1.6.1 `setUnimplemented` does. A wire capability pointer
+ * Cap'n Proto C++ 1.4.0 `setUnimplemented` does. A wire capability pointer
  * makes that copy fail, the peer is sent Abort, and the connection closes.
  * A message with no capability pointer is echoed and the connection stays up.
  *
- * Each case is also sent to a live C++ 1.6.1 two-party vat. The bytes have
+ * Each case is also sent to a live C++ 1.4.0 two-party vat. The bytes have
  * to match.
  */
 import { createHash } from "node:crypto";
@@ -21,7 +21,6 @@ import {
   Orphan,
   wpMakeCap,
   wpMakeFar,
-  wpMakeList,
   wpMakeStruct,
 } from "../../runtime/src/index.ts";
 
@@ -387,12 +386,7 @@ async function sameBytes(frame: Uint8Array, closed: boolean, vat?: Vat, then?: U
   }
 }
 
-/** Join whose keyPart is the word `keyPart`, followed by the words `rest`. */
-function joinKeyWords(keyPart: bigint, ...rest: bigint[]): Uint8Array {
-  return flatSegments([[wpMakeStruct(0, 1, 1), BigInt(Message.join), wpMakeStruct(0, 1, 2), 1n, 0n, keyPart, ...rest]]);
-}
-
-describe("unimplemented echo against a C++ 1.6.1 vat", () => {
+describe("unimplemented echo against a C++ 1.4.0 vat", () => {
   const follow = joinQuestion();
 
   test("a Join whose keyPart is a capability pointer aborts and closes", async () => {
@@ -475,35 +469,6 @@ describe("unimplemented echo against a C++ 1.6.1 vat", () => {
     const root = CapnpMessage.fromFlat(local([frame]).replies[0]!).root();
     expect(root.getP(0) && Exception_getReason(root.getP(0))).toBe(CAP);
     expect(local([frame]).replies[0]!.byteLength).toBe(104);
-  });
-
-  test("a malformed keyPart aborts with the C++ size walk error", async () => {
-    const cases: [Uint8Array, string][] = [
-      [
-        joinKeyWords(wpMakeList(0, ElemSize.Composite, 1), wpMakeList(1, ElemSize.Byte, 0), 5n),
-        "expected elementTag->kind() == WirePointer::STRUCT [1 == 0]; Don't know how to handle non-STRUCT inline composite.",
-      ],
-      [joinKeyWords(7n), "Unknown pointer type."],
-      [
-        flatSegments([
-          [wpMakeStruct(0, 1, 1), BigInt(Message.join), wpMakeStruct(0, 1, 2), 1n, 0n, wpMakeFar(true, 0, 1)],
-          [wpMakeStruct(0, 9, 0), wpMakeStruct(0, 1, 0)],
-        ]),
-        "expected newSegment != nullptr [0 != nullptr]; Message contains double-far pointer to unknown segment.",
-      ],
-    ];
-    for (const [frame, reason] of cases) {
-      await sameBytes(frame, true);
-      const root = CapnpMessage.fromFlat(local([frame]).replies[0]!).root();
-      expect(Exception_getReason(root.getP(0))).toBe(reason);
-    }
-  });
-
-  test("a zero-size keyPart pointing outside the segment is echoed", async () => {
-    for (const keyPart of [wpMakeStruct(500, 0, 0), wpMakeStruct(-50, 0, 0)]) {
-      await sameBytes(joinKeyWords(keyPart), false);
-    }
-    await sameBytes(flatSegments([[wpMakeStruct(0, 1, 1), BigInt(Message.join), wpMakeFar(false, 0, 1)], [wpMakeStruct(0, 1, 2), 1n, 0n, wpMakeStruct(9, 0, 0)]]), false);
   });
 
   test("a copy whose segments land on the traversal limit is refused", async () => {

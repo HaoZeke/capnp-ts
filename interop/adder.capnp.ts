@@ -24,7 +24,6 @@ export const ADDER_ADD_PARAMS_PWORDS = 0;
 export const Adder_add_Params_dataWordCount = 2;
 export const Adder_add_Params_pointerCount = 0;
 export type Adder_add_Params_Ptr = Ptr;
-export type Adder_add_Params_Builder = StructBuilder;
 
 export function Adder_add_Params_getA(ptr: Ptr, dflt: bigint = 0n): bigint {
   return BigInt.asIntN(64, ptr.getU64(0, dflt));
@@ -48,7 +47,6 @@ export const ADDER_ADD_RESULTS_PWORDS = 0;
 export const Adder_add_Results_dataWordCount = 1;
 export const Adder_add_Results_pointerCount = 0;
 export type Adder_add_Results_Ptr = Ptr;
-export type Adder_add_Results_Builder = StructBuilder;
 
 export function Adder_add_Results_getSum(ptr: Ptr, dflt: bigint = 0n): bigint {
   return BigInt.asIntN(64, ptr.getU64(0, dflt));

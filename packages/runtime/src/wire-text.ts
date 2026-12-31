@@ -12,16 +12,6 @@ const SHORT_READ = 24;
 /** Longest text that is written code by code, for the same reason. */
 const SHORT_WRITE = 64;
 
-/**
- * The capnp-C++ `readTextPointer` error for Text of `count` bytes whose last
- * byte is `last`, which is not a NUL. kj prints a `char` as its raw code unit.
- */
-export function textNotNulMessage(count: number, last: number): string {
-  const detail = "Message contains text that is not NUL-terminated.";
-  if (count === 0) return `expected size > ZERO * BYTES [0 > 0]; ${detail}`;
-  return `expected cptr[unboundedSize] == '\\0' [${String.fromCharCode(last)} == ${String.fromCharCode(0)}]; ${detail}`;
-}
-
 /** Text of the bytes from `start` to `end`. Bytes that are not UTF-8 give U+FFFD. */
 export function decodeUtf8(data: Uint8Array, start: number, end: number): string {
   // A text on the wire fills whole words. `shortAscii` reads up to the end of the last one.

@@ -58,7 +58,7 @@ Further samples in `examples/guide/`:
 - **Level 1.** `Vat`, `RpcConnection`, `Client`, `RpcPromise`, explicit reference counts, promise pipelining, `Resolve`, `Disembargo`, cancellation (`Finish`, `allowCancellation`, `CallContext.signal`), tail calls (`CallContext.tailCall`), abort and disconnect, streaming (`RpcStream`, 65536 byte window or `Transport.getSendBufferSize()`, opt-in `AdaptiveStreamWindow`), membranes (`membrane`, `reverseMembrane`, `MembranePolicy`, `RevocablePolicy`).
 - **Level 2.** `Persistent` (`savePersistent`, `servePersistent`, interface id `0xc8cb212fcd9f5691`). You keep SturdyRefs yourself. `ObsoleteSave` and `ObsoleteDelete` are answered `Unimplemented`.
 - **Level 3.** `Provide` and `Accept`, including `Accept.embargo`, over `rpc-threeparty.capnp`, when you pass a `Vat`. A connection with no `Vat` echoes those messages as `Unimplemented`.
-- **Level 4.** Incoming `Join` is echoed as `Unimplemented`, with or without a `Vat`, matching Cap'n Proto C++ 1.6.1.
+- **Level 4.** Incoming `Join` is echoed as `Unimplemented`, with or without a `Vat`, matching Cap'n Proto C++ 1.4.0.
 
 ## Tests
 
@@ -68,7 +68,7 @@ From the repository root, after `bun run build`:
 $ bun test packages/rpc
 ```
 
-Live calls against Cap'n Proto C++ 1.6.1:
+Live calls against Cap'n Proto C++ 1.4.0:
 
 ```console
 $ pixi run rpc-interop

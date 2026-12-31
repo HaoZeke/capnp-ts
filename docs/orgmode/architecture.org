@@ -45,7 +45,7 @@ with hand schema readers over this runtime (no generated TS bootstrap).
 
 =pack= packs a stream frame in chunks. The segment table is one chunk. Each segment is its own chunk.
 A zero run stops at the end of its chunk. A verbatim run stops at the end of its chunk.
-That matches Cap'n Proto 1.6.1 =writePackedMessage=, which calls =PackedOutputStream= once per chunk.
+That matches Cap'n Proto 1.4.0 =writePackedMessage=, which calls =PackedOutputStream= once per chunk.
 One =PackedOutputStream= write of the whole frame differs when a run reaches the next segment.
 An 88-byte frame with segment word counts 4 then 4 then 1 packs to 20 bytes in chunks.
 One write of that frame is 18 bytes.

@@ -6,7 +6,7 @@ abstract: >-
   Pure TypeScript Cap'n Proto wire runtime (@haozeke/capnp), schema compiler
   plugin (@haozeke/capnpc-ts), and Level 1-3 RPC vat (@haozeke/capnp-rpc) with
   zero-copy segment views, packed and canonical codecs, dynamic reflection,
-  and Cap'n Proto C++ 1.6.1 parity tests.
+  and Cap'n Proto C++ 1.4.0 parity tests.
 authors:
   - family-names: Goswami
     given-names: Rohit

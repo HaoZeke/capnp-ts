@@ -9,8 +9,7 @@
     "test": "bun run build && bun test --timeout 10000 packages/runtime packages/codegen packages/rpc",
     "typecheck": "bun run --filter @haozeke/capnp typecheck && bun run --filter @haozeke/capnpc-ts typecheck && bun run --filter @haozeke/capnp-rpc typecheck",
     "build": "bun run --filter @haozeke/capnp build && bun run --filter @haozeke/capnpc-ts build && bun run --filter @haozeke/capnp-rpc build",
-    "fixtures": "bash scripts/gen-sample-fixtures.sh",
-    "diff-fuzz": "bash scripts/diff-fuzz.sh"
+    "fixtures": "bash scripts/gen-sample-fixtures.sh"
   },
   "devDependencies": {
     "typescript": "^5.8.2",

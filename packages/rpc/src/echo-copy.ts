@@ -1,5 +1,5 @@
 /**
- * Copy a message the way C++ 1.6.1 answers an unknown RPC message.
+ * Copy a message the way C++ 1.4.0 answers an unknown RPC message.
  *
  * `handleMessage`'s default calls `totalSize` (which unreads the actual
  * size) and then `setUnimplemented` (which copies, charging the source
@@ -86,16 +86,9 @@ export function echoCopy(src: Message, builder: MessageBuilder, slot: BuilderPoi
     if (!ok) throw new CapnpError("BOUNDS", what);
   };
 
-  // `SegmentReader::checkOffset`: a target outside the segment becomes its end.
-  const target = (seg: number, from: number, offset: number): number => {
-    const t = from + offset;
-    const words = src.segs[seg]!.words;
-    return t >= 0 && t <= words ? t : words;
-  };
-
   const land = (seg: number, word: number, w: bigint, again: boolean): Landed => {
     if (wpKind(w) !== WireKind.Far) {
-      return { seg, word: target(seg, word + 1, wpOffset(w)), tag: w };
+      return { seg, word: word + 1 + wpOffset(w), tag: w };
     }
     const tseg = wpFarSeg(w);
     const toff = wpFarOff(w);
@@ -116,10 +109,16 @@ export function echoCopy(src: Message, builder: MessageBuilder, slot: BuilderPoi
     if (!wpFarTwo(w)) {
       const pad = read(tseg, toff);
       if (wpKind(pad) === WireKind.Far) return { seg: tseg, word: toff, tag: pad };
-      return { seg: tseg, word: target(tseg, toff + 1, wpOffset(pad)), tag: pad };
+      return { seg: tseg, word: toff + 1 + wpOffset(pad), tag: pad };
     }
     const pad = read(tseg, toff);
     const tag = read(tseg, toff + 1);
+    if (wpKind(pad) !== WireKind.Far) {
+      throw new CapnpError(
+        "KIND",
+        `expected pad->kind() == WirePointer::FAR [${wpKind(pad)} == 2]; Second word of double-far pad must be far pointer.`,
+      );
+    }
     const cseg = wpFarSeg(pad);
     if (cseg < 0 || cseg >= src.segs.length || src.segs[cseg]!.words === 0) {
       throw new CapnpError(
@@ -127,13 +126,7 @@ export function echoCopy(src: Message, builder: MessageBuilder, slot: BuilderPoi
         "expected newSegment != nullptr [0 != nullptr]; Message contains double-far pointer to unknown segment.",
       );
     }
-    if (wpKind(pad) !== WireKind.Far) {
-      throw new CapnpError(
-        "KIND",
-        `expected pad->kind() == WirePointer::FAR [${wpKind(pad)} == 2]; Second word of double-far pad must be far pointer.`,
-      );
-    }
-    return { seg: cseg, word: target(cseg, 0, wpFarOff(pad)), tag };
+    return { seg: cseg, word: wpFarOff(pad), tag };
   };
 
   const emit = (
@@ -220,10 +213,7 @@ export function echoCopy(src: Message, builder: MessageBuilder, slot: BuilderPoi
       steps.push(claim);
       const tag = read(landed.seg, landed.word);
       if (wpKind(tag) !== WireKind.Struct) {
-        throw new CapnpError(
-          "KIND",
-          `expected elementTag->kind() == WirePointer::STRUCT [${wpKind(tag)} == 0]; Don't know how to handle non-STRUCT inline composite.`,
-        );
+        throw new CapnpError("KIND", "Don't know how to handle non-STRUCT inline composite.");
       }
       const n = wpCompositeElementCount(tag);
       const dwords = wpStructDwords(tag);

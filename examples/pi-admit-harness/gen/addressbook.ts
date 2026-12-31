@@ -8,8 +8,7 @@
  * Enums are const maps (Bun strip-safe). UInt64/Int64 use getU64/bigint.
  */
 
-import type { Orphan as __capnp_Orphan, Ptr, StructBuilder } from "@haozeke/capnp";
-import { ElemSize as __capnp_ElemSize, ListBuilder as __capnp_ListBuilder } from "@haozeke/capnp";
+import type { Ptr, StructBuilder } from "@haozeke/capnp";
 
 export const __capnpcTsMeta = {
   schemaPath: "schema/addressbook.capnp",
@@ -33,7 +32,6 @@ export const PERSON_PWORDS = 4;
 export const Person_dataWordCount = 1;
 export const Person_pointerCount = 4;
 export type Person_Ptr = Ptr;
-export type Person_Builder = StructBuilder;
 
 export function Person_getId(ptr: Ptr, dflt = 0): number {
   return ptr.getU32(0, dflt);
@@ -47,56 +45,20 @@ export function Person_getName(ptr: Ptr): string {
   return ptr.getText(0);
 }
 
-/** The bytes of the field without the NUL and not decoded, as C++ `Text::Reader` holds them. */
-export function Person_getNameBytes(ptr: Ptr): Uint8Array {
-  return ptr.getTextBytes(0);
-}
-
-export function Person_setName(ptr: StructBuilder, value: string | Uint8Array): void {
-  if (typeof value === "string") ptr.setText(0, value);
-  else ptr.setTextBytes(0, value);
-}
-
-export function Person_hasName(ptr: Ptr | StructBuilder): boolean {
-  return !ptr.isNullP(0);
-}
-
-export function Person_disownName(ptr: StructBuilder): __capnp_Orphan {
-  return ptr.disown(0);
-}
-
-export function Person_adoptName(ptr: StructBuilder, value: __capnp_Orphan): void {
-  ptr.adopt(0, value);
+export function Person_setName(ptr: StructBuilder, value: string): void {
+  ptr.setText(0, value);
 }
 
 export function Person_getEmail(ptr: Ptr): string {
   return ptr.getText(1);
 }
 
-/** The bytes of the field without the NUL and not decoded, as C++ `Text::Reader` holds them. */
-export function Person_getEmailBytes(ptr: Ptr): Uint8Array {
-  return ptr.getTextBytes(1);
-}
-
-export function Person_setEmail(ptr: StructBuilder, value: string | Uint8Array): void {
-  if (typeof value === "string") ptr.setText(1, value);
-  else ptr.setTextBytes(1, value);
-}
-
-export function Person_hasEmail(ptr: Ptr | StructBuilder): boolean {
-  return !ptr.isNullP(1);
-}
-
-export function Person_disownEmail(ptr: StructBuilder): __capnp_Orphan {
-  return ptr.disown(1);
-}
-
-export function Person_adoptEmail(ptr: StructBuilder, value: __capnp_Orphan): void {
-  ptr.adopt(1, value);
+export function Person_setEmail(ptr: StructBuilder, value: string): void {
+  ptr.setText(1, value);
 }
 
 export function Person_getPhones(ptr: Ptr): Ptr {
-  return ptr.readListPointer(2, null, 7) as Ptr;
+  return ptr.readListPointer(2) as Ptr;
 }
 
 export function Person_getPhonesLen(ptr: Ptr): number {
@@ -107,35 +69,12 @@ export function Person_getPhonesAt(ptr: Ptr, index: number): Person_PhoneNumber_
   return Person_getPhones(ptr).listGetStruct(index) as Person_PhoneNumber_Ptr;
 }
 
-const PERSON_PHONES_SHAPE = { esize: __capnp_ElemSize.Composite, dwords: 1, pwords: 1 } as const;
-
 export function Person_setPhones(ptr: StructBuilder, value: Ptr): void {
   ptr.setP(2, value);
 }
 
 export function Person_initPhones(ptr: StructBuilder, count: number): StructBuilder {
   return ptr.initList(2, count, 1, 1);
-}
-
-export function Person_getPhonesBuilder(ptr: StructBuilder): __capnp_ListBuilder {
-  return __capnp_ListBuilder.open(ptr, 2, PERSON_PHONES_SHAPE);
-}
-
-/** Element `index` of the list as a struct builder, like C++ `getPhones()[index]`. */
-export function Person_getPhonesBuilderAt(ptr: StructBuilder, index: number): Person_PhoneNumber_Builder {
-  return Person_getPhonesBuilder(ptr).getStruct(index) as Person_PhoneNumber_Builder;
-}
-
-export function Person_hasPhones(ptr: Ptr | StructBuilder): boolean {
-  return !ptr.isNullP(2);
-}
-
-export function Person_disownPhones(ptr: StructBuilder): __capnp_Orphan {
-  return ptr.disown(2);
-}
-
-export function Person_adoptPhones(ptr: StructBuilder, value: __capnp_Orphan): void {
-  ptr.adopt(2, value);
 }
 
 /** Group field `employment` — same wire Ptr as parent; see group node helpers. */
@@ -156,7 +95,6 @@ export const PERSON_EMPLOYMENT_PWORDS = 4;
 export const Person_employment_dataWordCount = 1;
 export const Person_employment_pointerCount = 4;
 export type Person_employment_Ptr = Ptr;
-export type Person_employment_Builder = StructBuilder;
 /** Union discriminant byte offset (u16). */
 export const Person_employment_discriminantOffset = 4;
 export function Person_employment_which(ptr: Ptr): number {
@@ -178,58 +116,18 @@ export function Person_employment_getEmployer(ptr: Ptr): string {
   return ptr.getText(3);
 }
 
-/** The bytes of the field without the NUL and not decoded, as C++ `Text::Reader` holds them. */
-export function Person_employment_getEmployerBytes(ptr: Ptr): Uint8Array {
-  return ptr.getTextBytes(3);
-}
-
-export function Person_employment_setEmployer(ptr: StructBuilder, value: string | Uint8Array): void {
+export function Person_employment_setEmployer(ptr: StructBuilder, value: string): void {
   ptr.setU16(4, 1);
-  if (typeof value === "string") ptr.setText(3, value);
-  else ptr.setTextBytes(3, value);
-}
-
-export function Person_employment_hasEmployer(ptr: Ptr | StructBuilder): boolean {
-  if (ptr.getU16(4) !== 1) return false;
-  return !ptr.isNullP(3);
-}
-
-export function Person_employment_disownEmployer(ptr: StructBuilder): __capnp_Orphan {
-  return ptr.disown(3);
-}
-
-export function Person_employment_adoptEmployer(ptr: StructBuilder, value: __capnp_Orphan): void {
-  ptr.setU16(4, 1);
-  ptr.adopt(3, value);
+  ptr.setText(3, value);
 }
 
 export function Person_employment_getSchool(ptr: Ptr): string {
   return ptr.getText(3);
 }
 
-/** The bytes of the field without the NUL and not decoded, as C++ `Text::Reader` holds them. */
-export function Person_employment_getSchoolBytes(ptr: Ptr): Uint8Array {
-  return ptr.getTextBytes(3);
-}
-
-export function Person_employment_setSchool(ptr: StructBuilder, value: string | Uint8Array): void {
+export function Person_employment_setSchool(ptr: StructBuilder, value: string): void {
   ptr.setU16(4, 2);
-  if (typeof value === "string") ptr.setText(3, value);
-  else ptr.setTextBytes(3, value);
-}
-
-export function Person_employment_hasSchool(ptr: Ptr | StructBuilder): boolean {
-  if (ptr.getU16(4) !== 2) return false;
-  return !ptr.isNullP(3);
-}
-
-export function Person_employment_disownSchool(ptr: StructBuilder): __capnp_Orphan {
-  return ptr.disown(3);
-}
-
-export function Person_employment_adoptSchool(ptr: StructBuilder, value: __capnp_Orphan): void {
-  ptr.setU16(4, 2);
-  ptr.adopt(3, value);
+  ptr.setText(3, value);
 }
 
 export function Person_employment_setSelfEmployed(ptr: StructBuilder): void {
@@ -242,32 +140,13 @@ export const PERSON_PHONE_NUMBER_PWORDS = 1;
 export const Person_PhoneNumber_dataWordCount = 1;
 export const Person_PhoneNumber_pointerCount = 1;
 export type Person_PhoneNumber_Ptr = Ptr;
-export type Person_PhoneNumber_Builder = StructBuilder;
 
 export function Person_PhoneNumber_getNumber(ptr: Ptr): string {
   return ptr.getText(0);
 }
 
-/** The bytes of the field without the NUL and not decoded, as C++ `Text::Reader` holds them. */
-export function Person_PhoneNumber_getNumberBytes(ptr: Ptr): Uint8Array {
-  return ptr.getTextBytes(0);
-}
-
-export function Person_PhoneNumber_setNumber(ptr: StructBuilder, value: string | Uint8Array): void {
-  if (typeof value === "string") ptr.setText(0, value);
-  else ptr.setTextBytes(0, value);
-}
-
-export function Person_PhoneNumber_hasNumber(ptr: Ptr | StructBuilder): boolean {
-  return !ptr.isNullP(0);
-}
-
-export function Person_PhoneNumber_disownNumber(ptr: StructBuilder): __capnp_Orphan {
-  return ptr.disown(0);
-}
-
-export function Person_PhoneNumber_adoptNumber(ptr: StructBuilder, value: __capnp_Orphan): void {
-  ptr.adopt(0, value);
+export function Person_PhoneNumber_setNumber(ptr: StructBuilder, value: string): void {
+  ptr.setText(0, value);
 }
 
 export function Person_PhoneNumber_getType(ptr: Ptr, dflt = 0): number {
@@ -284,10 +163,9 @@ export const ADDRESS_BOOK_PWORDS = 1;
 export const AddressBook_dataWordCount = 0;
 export const AddressBook_pointerCount = 1;
 export type AddressBook_Ptr = Ptr;
-export type AddressBook_Builder = StructBuilder;
 
 export function AddressBook_getPeople(ptr: Ptr): Ptr {
-  return ptr.readListPointer(0, null, 7) as Ptr;
+  return ptr.readListPointer(0) as Ptr;
 }
 
 export function AddressBook_getPeopleLen(ptr: Ptr): number {
@@ -298,33 +176,10 @@ export function AddressBook_getPeopleAt(ptr: Ptr, index: number): Person_Ptr {
   return AddressBook_getPeople(ptr).listGetStruct(index) as Person_Ptr;
 }
 
-const ADDRESS_BOOK_PEOPLE_SHAPE = { esize: __capnp_ElemSize.Composite, dwords: 1, pwords: 4 } as const;
-
 export function AddressBook_setPeople(ptr: StructBuilder, value: Ptr): void {
   ptr.setP(0, value);
 }
 
 export function AddressBook_initPeople(ptr: StructBuilder, count: number): StructBuilder {
   return ptr.initList(0, count, 1, 4);
-}
-
-export function AddressBook_getPeopleBuilder(ptr: StructBuilder): __capnp_ListBuilder {
-  return __capnp_ListBuilder.open(ptr, 0, ADDRESS_BOOK_PEOPLE_SHAPE);
-}
-
-/** Element `index` of the list as a struct builder, like C++ `getPeople()[index]`. */
-export function AddressBook_getPeopleBuilderAt(ptr: StructBuilder, index: number): Person_Builder {
-  return AddressBook_getPeopleBuilder(ptr).getStruct(index) as Person_Builder;
-}
-
-export function AddressBook_hasPeople(ptr: Ptr | StructBuilder): boolean {
-  return !ptr.isNullP(0);
-}
-
-export function AddressBook_disownPeople(ptr: StructBuilder): __capnp_Orphan {
-  return ptr.disown(0);
-}
-
-export function AddressBook_adoptPeople(ptr: StructBuilder, value: __capnp_Orphan): void {
-  ptr.adopt(0, value);
 }

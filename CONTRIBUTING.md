@@ -10,7 +10,7 @@ contributor page.
 ## Prerequisites
 
 - [Bun](https://bun.sh/) (tests and workspace scripts) or Node ≥ 18
-- Optional: [pixi](https://pixi.sh/) for the Cap'n Proto 1.6.* CLI used by
+- Optional: [pixi](https://pixi.sh/) for the Cap'n Proto 1.4.* CLI used by
   fixture regen
 - Optional: system `capnp` on `PATH` for `scripts/gen-sample-fixtures.sh`
 
@@ -22,7 +22,7 @@ cd capnp-ts
 bun install
 bun run build
 bash scripts/install-capnproto.sh
-export PATH="$HOME/.local/capnproto-1.6.1/bin:$PATH"
+export PATH="$HOME/.local/capnproto-1.4.0/bin:$PATH"
 bun run test
 ```
 
@@ -31,7 +31,7 @@ runtime/codegen/RPC suites; bare `bun test` at the workspace root also
 preloads `scripts/test-preload.ts` when `dist/` is missing. Run `bun run build`
 before invoking `./packages/runtime/bin/capnp-ts.mjs` or
 `./packages/codegen/bin/capnpc-ts.mjs` directly.
-The rpc suite compiles 2 Cap'n Proto 1.6.1 peers.
+The rpc suite compiles 2 Cap'n Proto 1.4.0 peers.
 Those tests take the library prefix from `which capnp`.
 The echo vat sets `LD_LIBRARY_PATH` from that prefix.
 The unix peer sets `PKG_CONFIG_PATH` and `LD_LIBRARY_PATH` from that prefix.
@@ -95,13 +95,13 @@ canonicalization, or field accessors **must** keep the golden suite green:
 | Command | Coverage |
 | ------- | -------- |
 | `bun test --timeout 10000 packages/runtime` | Unit + AddressBook / packed / pointer tests |
-| `./scripts/gen-sample-fixtures.sh` | Regenerate CLI goldens (needs `capnp` 1.6.*) |
+| `./scripts/gen-sample-fixtures.sh` | Regenerate CLI goldens (needs `capnp` 1.4.*) |
 
 Prefer asserting against checked-in bytes under
 `packages/runtime/test/golden/` (`addressbook.bin`, `.packed.bin`,
 `.canonical.bin`) or the encoding.html pack vector. Semantic round-trips are
 fine; byte identity is required where the parity table claims it (packed /
-canonical against Cap'n C++ 1.6.1).
+canonical against Cap'n C++ 1.4.0).
 
 Do not weaken or skip goldens to paper over a divergence. If the oracle is
 wrong, fix the regen script and document why in the commit message.

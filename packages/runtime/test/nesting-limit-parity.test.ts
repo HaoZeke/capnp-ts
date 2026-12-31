@@ -1,5 +1,5 @@
 /**
- * Nesting limits match Cap'n Proto C++ 1.6.1. A level is spent only when a
+ * Nesting limits match Cap'n Proto C++ 1.4.0. A level is spent only when a
  * struct or list is entered, and only after a default is substituted. Text
  * and Data do not spend a level. A composite element's pointer or primitive
  * is not an extra struct entry.
@@ -155,7 +155,7 @@ function hex(bytes: Uint8Array): string {
   return Buffer.from(bytes).toString("hex");
 }
 
-describe("C++ 1.6.1 nesting limit", () => {
+describe("C++ 1.4.0 nesting limit", () => {
   let holder: StructSchema;
   let wrapD: StructSchema;
   let wrapBare: StructSchema;

@@ -212,5 +212,3 @@ coverage/
 .venv-pycapnp/
 # capnp-C++ interop peer build output
 /build-interop/
-# scripts/diff-fuzz.sh oracle, cases and mismatches
-/build-fuzz/

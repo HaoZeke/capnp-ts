@@ -19,8 +19,7 @@ import {
   listStepBits,
   primitiveBodySize,
 } from "./kinds.ts";
-import { readCopyChild } from "./copy-reads.ts";
-import { Ptr } from "./message.ts";
+import type { Ptr } from "./message.ts";
 import {
   BuilderPointer,
   MessageBuilder,
@@ -65,13 +64,7 @@ export function deepCopyPtrToSlot(
     const hook =
       slots !== null && src.count >= 0 && src.count < slots.length ? slots[src.count] : null;
     if (hook == null) {
-      const message = "Message contained invalid capability pointer.";
-      if (src.msg.onRecoverable === undefined) throw new CapnpError("KIND", message);
-      // `copyPointer` writes a null pointer after the error.
-      src.msg.recover(message, "capnp/layout.c++:2097");
-      zeroObject(builder, slot.seg, slot.word);
-      builder.storeW(slot.seg, slot.word, 0n);
-      return;
+      throw new CapnpError("KIND", "Message contained invalid capability pointer.");
     }
     zeroObject(builder, slot.seg, slot.word);
     builder.storeW(slot.seg, slot.word, wpMakeCap(builder.injectCap(hook)));
@@ -86,25 +79,6 @@ export function deepCopyPtrToSlot(
     return;
   }
   throw new CapnpError("KIND", "deep-copy: unhandled pointer kind");
-}
-
-/**
- * Copy pointer `index` of the struct or pointer list `parent` into `slot`.
- * A read error capnp-C++ recovers from leaves a null pointer.
- */
-function copyChild(
-  builder: MessageBuilder,
-  slot: BuilderPointer,
-  parent: Ptr,
-  index: number,
-  fromList: boolean,
-  depth: number,
-): void {
-  if (parent.msg.onRecoverable === undefined) {
-    deepCopyPtrToSlot(builder, slot, fromList ? parent.listGetP(index) : parent.getP(index), depth);
-    return;
-  }
-  deepCopyPtrToSlot(builder, slot, readCopyChild(parent, index, fromList), depth);
 }
 
 function copyStructData(
@@ -176,27 +150,11 @@ function copyStruct(
   for (let k = 0; k < np; k++) {
     const childSlot = new BuilderPointer(builder, bodySeg, bodyWord + nd + k);
     if (k < src.pwords) {
-      copyChild(builder, childSlot, src, k, false, depth + 1);
+      deepCopyPtrToSlot(builder, childSlot, src.getP(k), depth + 1);
     } else {
       builder.storeW(bodySeg, bodyWord + nd + k, 0n);
     }
   }
-}
-
-/**
- * Composite element `i` as C++ `copyPointer` and `totalSize` see it: its
- * pointers are read with the list's own nesting limit, without the level and
- * the check that `getStructElement` adds.
- */
-function copyElement(list: Ptr, i: number): Ptr {
-  return Ptr.struct(
-    list.msg,
-    list.seg,
-    list.word + i * list.stepWords,
-    list.dwords,
-    list.pwords,
-    list.depth,
-  );
 }
 
 function copyList(
@@ -227,13 +185,13 @@ function copyList(
     // Zero-sized elements have no body. C++ totalSize does not walk them.
     if (step > 0) {
       for (let i = 0; i < n; i++) {
-        const el = copyElement(list, i);
+        const el = list.listGetStruct(i);
         const elWord = tagWord + 1 + i * step;
         copyStructData(builder, tagSeg, elWord, el, nd);
         for (let k = 0; k < np; k++) {
           const cslot = new BuilderPointer(builder, tagSeg, elWord + nd + k);
           if (k < el.pwords) {
-            copyChild(builder, cslot, el, k, false, depth + 1);
+            deepCopyPtrToSlot(builder, cslot, el.getP(k), depth + 1);
           } else {
             builder.storeW(tagSeg, elWord + nd + k, 0n);
           }
@@ -260,7 +218,12 @@ function copyList(
       builder.writeListPtr(slot.seg, slot.word, listSeg, listStart, ElemSize.Pointer, n);
     }
     for (let i = 0; i < n; i++) {
-      copyChild(builder, new BuilderPointer(builder, listSeg, listStart + i), list, i, true, depth + 1);
+      deepCopyPtrToSlot(
+        builder,
+        new BuilderPointer(builder, listSeg, listStart + i),
+        list.listGetP(i),
+        depth + 1,
+      );
     }
     return;
   }

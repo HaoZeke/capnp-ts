@@ -31,10 +31,7 @@ export class RpcError extends Error {
   readonly type: ExceptionType;
   /** `Exception.trace` from the peer, as capnp-C++ `setRemoteTrace` keeps it. */
   readonly remoteTrace?: string;
-  /**
-   * Wire `Exception.type` to send in place of `type`. A received exception
-   * never sets it: a value outside the four names is read as `failed`.
-   */
+  /** Wire `Exception.type` when the peer sent a value outside the four names. */
   readonly wireType?: number;
 
   constructor(
