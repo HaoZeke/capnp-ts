@@ -790,6 +790,11 @@ getAnyPointer(index: number): Ptr
 asText(): string
 #+end_src
 
+***** capnp.Ptr.asKind
+#+begin_src text
+asKind(expected: "struct" | "list" | "text" | "data", elementSize?: number): Ptr
+#+end_src
+
 ***** capnp.Ptr.readStructPointer
 #+begin_src text
 readStructPointer(index: number, fallback?: Ptr | null): Ptr
@@ -1093,6 +1098,11 @@ getAnyPointer(index: number): Ptr
 ***** capnp.CapnpPointer.asText
 #+begin_src text
 asText(): string
+#+end_src
+
+***** capnp.CapnpPointer.asKind
+#+begin_src text
+asKind(expected: "struct" | "list" | "text" | "data", elementSize?: number): Ptr
 #+end_src
 
 ***** capnp.CapnpPointer.readStructPointer

@@ -1,0 +1,150 @@
+SETUP	null	0000000000000e00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+RESULT	null	strict	Inner	OK	struct(a=0)
+RESULT	null	strict	Text	OK	text()
+RESULT	null	strict	Data	OK	data()
+RESULT	null	strict	List(UInt32)	OK	list()
+RESULT	null	strict	List(Inner)	OK	list()
+RESULT	null	strict	Iface	OK	cap
+RESULT	null	strict	AnyPointer	OK	any(null)
+RESULT	null	rec	Inner	OK	struct(a=0)
+RESULT	null	rec	Text	OK	text()
+RESULT	null	rec	Data	OK	data()
+RESULT	null	rec	List(UInt32)	OK	list()
+RESULT	null	rec	List(Inner)	OK	list()
+RESULT	null	rec	Iface	OK	cap
+RESULT	null	rec	AnyPointer	OK	any(null)
+SETUP	struct	0000000000000e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001c0000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002a00000000000000000000000000000000000000000000000000000000000000
+RESULT	struct	strict	Inner	OK	struct(a=42)
+RESULT	struct	strict	Text	ERR	expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where text was expected.
+RESULT	struct	strict	Data	ERR	expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where data was expected.
+RESULT	struct	strict	List(UInt32)	ERR	expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+RESULT	struct	strict	List(Inner)	ERR	expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+RESULT	struct	strict	Iface	ERR	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+RESULT	struct	strict	AnyPointer	OK	any(struct)
+RESULT	struct	rec	Inner	OK	struct(a=42)
+RESULT	struct	rec	Text	OK	text()	REC	expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where text was expected. @ capnp/layout.c++:2463
+RESULT	struct	rec	Data	OK	data()	REC	expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where data was expected. @ capnp/layout.c++:2523
+RESULT	struct	rec	List(UInt32)	OK	list()	REC	expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected. @ capnp/layout.c++:2289
+RESULT	struct	rec	List(Inner)	OK	list()	REC	expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected. @ capnp/layout.c++:2289
+RESULT	struct	rec	Iface	OK	cap	REC	Schema mismatch: Message contains non-capability pointer where capability pointer was expected. @ capnp/layout.c++:2234
+RESULT	struct	rec	AnyPointer	OK	any(struct)
+SETUP	text	0000000000000e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001d0000001a00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000006869000000000000000000000000000000000000000000000000000000000000
+RESULT	text	strict	Inner	ERR	expected ref->kind() == WirePointer::STRUCT [1 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected.
+RESULT	text	strict	Text	OK	text(6869)
+RESULT	text	strict	Data	OK	data(686900)
+RESULT	text	strict	List(UInt32)	ERR	expected expectedDataBitsPerElement <= dataSize [32 <= 8]; Schema mismatch: Message contained list with incompatible element type.
+RESULT	text	strict	List(Inner)	OK	list(0,0,0,)
+RESULT	text	strict	Iface	ERR	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+RESULT	text	strict	AnyPointer	OK	any(list)
+RESULT	text	rec	Inner	OK	struct(a=0)	REC	expected ref->kind() == WirePointer::STRUCT [1 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected. @ capnp/layout.c++:2198
+RESULT	text	rec	Text	OK	text(6869)
+RESULT	text	rec	Data	OK	data(686900)
+RESULT	text	rec	List(UInt32)	OK	list()	REC	expected expectedDataBitsPerElement <= dataSize [32 <= 8]; Schema mismatch: Message contained list with incompatible element type. @ capnp/layout.c++:2424
+RESULT	text	rec	List(Inner)	OK	list(0,0,0,)
+RESULT	text	rec	Iface	OK	cap	REC	Schema mismatch: Message contains non-capability pointer where capability pointer was expected. @ capnp/layout.c++:2234
+RESULT	text	rec	AnyPointer	OK	any(list)
+SETUP	bytes	0000000000000e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001d0000001200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000006162000000000000000000000000000000000000000000000000000000000000
+RESULT	bytes	strict	Inner	ERR	expected ref->kind() == WirePointer::STRUCT [1 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected.
+RESULT	bytes	strict	Text	ERR	expected cptr[unboundedSize] == '\0' [b == \0]; Message contains text that is not NUL-terminated.
+RESULT	bytes	strict	Data	OK	data(6162)
+RESULT	bytes	strict	List(UInt32)	ERR	expected expectedDataBitsPerElement <= dataSize [32 <= 8]; Schema mismatch: Message contained list with incompatible element type.
+RESULT	bytes	strict	List(Inner)	OK	list(0,0,)
+RESULT	bytes	strict	Iface	ERR	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+RESULT	bytes	strict	AnyPointer	OK	any(list)
+RESULT	bytes	rec	Inner	OK	struct(a=0)	REC	expected ref->kind() == WirePointer::STRUCT [1 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected. @ capnp/layout.c++:2198
+RESULT	bytes	rec	Text	OK	text()	REC	expected cptr[unboundedSize] == '\0' [b == \0]; Message contains text that is not NUL-terminated. @ capnp/layout.c++:2487
+RESULT	bytes	rec	Data	OK	data(6162)
+RESULT	bytes	rec	List(UInt32)	OK	list()	REC	expected expectedDataBitsPerElement <= dataSize [32 <= 8]; Schema mismatch: Message contained list with incompatible element type. @ capnp/layout.c++:2424
+RESULT	bytes	rec	List(Inner)	OK	list(0,0,)
+RESULT	bytes	rec	Iface	OK	cap	REC	Schema mismatch: Message contains non-capability pointer where capability pointer was expected. @ capnp/layout.c++:2234
+RESULT	bytes	rec	AnyPointer	OK	any(list)
+SETUP	u32	0000000000000e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001d0000001400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000700000009000000000000000000000000000000000000000000000000000000
+RESULT	u32	strict	Inner	ERR	expected ref->kind() == WirePointer::STRUCT [1 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected.
+RESULT	u32	strict	Text	ERR	expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where text was expected.
+RESULT	u32	strict	Data	ERR	expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where data was expected.
+RESULT	u32	strict	List(UInt32)	OK	list(7,9,)
+RESULT	u32	strict	List(Inner)	OK	list(0,0,)
+RESULT	u32	strict	Iface	ERR	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+RESULT	u32	strict	AnyPointer	OK	any(list)
+RESULT	u32	rec	Inner	OK	struct(a=0)	REC	expected ref->kind() == WirePointer::STRUCT [1 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected. @ capnp/layout.c++:2198
+RESULT	u32	rec	Text	OK	text()	REC	expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where text was expected. @ capnp/layout.c++:2468
+RESULT	u32	rec	Data	OK	data()	REC	expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where data was expected. @ capnp/layout.c++:2528
+RESULT	u32	rec	List(UInt32)	OK	list(7,9,)
+RESULT	u32	rec	List(Inner)	OK	list(0,0,)
+RESULT	u32	rec	Iface	OK	cap	REC	Schema mismatch: Message contains non-capability pointer where capability pointer was expected. @ capnp/layout.c++:2234
+RESULT	u32	rec	AnyPointer	OK	any(list)
+SETUP	bits	0000000000000e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001d0000001900000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000500000000000000000000000000000000000000000000000000000000000000
+RESULT	bits	strict	Inner	ERR	expected ref->kind() == WirePointer::STRUCT [1 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected.
+RESULT	bits	strict	Text	ERR	expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where text was expected.
+RESULT	bits	strict	Data	ERR	expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where data was expected.
+RESULT	bits	strict	List(UInt32)	ERR	Found bit list where struct list was expected; upgrading boolean lists to structs is no longer supported.
+RESULT	bits	strict	List(Inner)	ERR	Found bit list where struct list was expected; upgrading boolean lists to structs is no longer supported.
+RESULT	bits	strict	Iface	ERR	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+RESULT	bits	strict	AnyPointer	OK	any(list)
+RESULT	bits	rec	Inner	OK	struct(a=0)	REC	expected ref->kind() == WirePointer::STRUCT [1 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected. @ capnp/layout.c++:2198
+RESULT	bits	rec	Text	OK	text()	REC	expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where text was expected. @ capnp/layout.c++:2468
+RESULT	bits	rec	Data	OK	data()	REC	expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where data was expected. @ capnp/layout.c++:2528
+RESULT	bits	rec	List(UInt32)	OK	list()	REC	Found bit list where struct list was expected; upgrading boolean lists to structs is no longer supported. @ capnp/layout.c++:2407
+RESULT	bits	rec	List(Inner)	OK	list()	REC	Found bit list where struct list was expected; upgrading boolean lists to structs is no longer supported. @ capnp/layout.c++:2407
+RESULT	bits	rec	Iface	OK	cap	REC	Schema mismatch: Message contains non-capability pointer where capability pointer was expected. @ capnp/layout.c++:2234
+RESULT	bits	rec	AnyPointer	OK	any(list)
+SETUP	ptrs	0000000000000e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001d0000000e00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+RESULT	ptrs	strict	Inner	ERR	expected ref->kind() == WirePointer::STRUCT [1 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected.
+RESULT	ptrs	strict	Text	ERR	expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where text was expected.
+RESULT	ptrs	strict	Data	ERR	expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where data was expected.
+RESULT	ptrs	strict	List(UInt32)	ERR	expected expectedDataBitsPerElement <= dataSize [32 <= 0]; Schema mismatch: Message contained list with incompatible element type.
+RESULT	ptrs	strict	List(Inner)	OK	list(0,)
+RESULT	ptrs	strict	Iface	ERR	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+RESULT	ptrs	strict	AnyPointer	OK	any(list)
+RESULT	ptrs	rec	Inner	OK	struct(a=0)	REC	expected ref->kind() == WirePointer::STRUCT [1 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected. @ capnp/layout.c++:2198
+RESULT	ptrs	rec	Text	OK	text()	REC	expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where text was expected. @ capnp/layout.c++:2468
+RESULT	ptrs	rec	Data	OK	data()	REC	expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where data was expected. @ capnp/layout.c++:2528
+RESULT	ptrs	rec	List(UInt32)	OK	list()	REC	expected expectedDataBitsPerElement <= dataSize [32 <= 0]; Schema mismatch: Message contained list with incompatible element type. @ capnp/layout.c++:2424
+RESULT	ptrs	rec	List(Inner)	OK	list(0,)
+RESULT	ptrs	rec	Iface	OK	cap	REC	Schema mismatch: Message contains non-capability pointer where capability pointer was expected. @ capnp/layout.c++:2234
+RESULT	ptrs	rec	AnyPointer	OK	any(list)
+SETUP	composite	0000000000000e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001d00000017000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004000000010001000b0000000000000000000000000000000000000000000000
+RESULT	composite	strict	Inner	ERR	expected ref->kind() == WirePointer::STRUCT [1 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected.
+RESULT	composite	strict	Text	ERR	expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where text was expected.
+RESULT	composite	strict	Data	ERR	expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where data was expected.
+RESULT	composite	strict	List(UInt32)	OK	list(11,)
+RESULT	composite	strict	List(Inner)	OK	list(11,)
+RESULT	composite	strict	Iface	ERR	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+RESULT	composite	strict	AnyPointer	OK	any(list)
+RESULT	composite	rec	Inner	OK	struct(a=0)	REC	expected ref->kind() == WirePointer::STRUCT [1 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected. @ capnp/layout.c++:2198
+RESULT	composite	rec	Text	OK	text()	REC	expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where text was expected. @ capnp/layout.c++:2468
+RESULT	composite	rec	Data	OK	data()	REC	expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where data was expected. @ capnp/layout.c++:2528
+RESULT	composite	rec	List(UInt32)	OK	list(11,)
+RESULT	composite	rec	List(Inner)	OK	list(11,)
+RESULT	composite	rec	Iface	OK	cap	REC	Schema mismatch: Message contains non-capability pointer where capability pointer was expected. @ capnp/layout.c++:2234
+RESULT	composite	rec	AnyPointer	OK	any(list)
+SETUP	cap	0000000000000e00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000030000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+RESULT	cap	strict	Inner	ERR	expected ref->kind() == WirePointer::STRUCT [3 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected.
+RESULT	cap	strict	Text	ERR	expected ref->kind() == WirePointer::LIST [3 == 1]; Schema mismatch: Message contains non-list pointer where text was expected.
+RESULT	cap	strict	Data	ERR	expected ref->kind() == WirePointer::LIST [3 == 1]; Schema mismatch: Message contains non-list pointer where data was expected.
+RESULT	cap	strict	List(UInt32)	ERR	expected ref->kind() == WirePointer::LIST [3 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+RESULT	cap	strict	List(Inner)	ERR	expected ref->kind() == WirePointer::LIST [3 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+RESULT	cap	strict	Iface	ERR	Message contains invalid capability pointer.
+RESULT	cap	strict	AnyPointer	OK	any(cap)
+RESULT	cap	rec	Inner	OK	struct(a=0)	REC	expected ref->kind() == WirePointer::STRUCT [3 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected. @ capnp/layout.c++:2198
+RESULT	cap	rec	Text	OK	text()	REC	expected ref->kind() == WirePointer::LIST [3 == 1]; Schema mismatch: Message contains non-list pointer where text was expected. @ capnp/layout.c++:2463
+RESULT	cap	rec	Data	OK	data()	REC	expected ref->kind() == WirePointer::LIST [3 == 1]; Schema mismatch: Message contains non-list pointer where data was expected. @ capnp/layout.c++:2523
+RESULT	cap	rec	List(UInt32)	OK	list()	REC	expected ref->kind() == WirePointer::LIST [3 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected. @ capnp/layout.c++:2289
+RESULT	cap	rec	List(Inner)	OK	list()	REC	expected ref->kind() == WirePointer::LIST [3 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected. @ capnp/layout.c++:2289
+RESULT	cap	rec	Iface	OK	cap	REC	Message contains invalid capability pointer. @ capnp/layout.c++:2244
+RESULT	cap	rec	AnyPointer	OK	any(cap)
+SETUP	far-oob	0000000000000e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007a0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000009001000001000000000000000000000000000000000000000000000000000000
+RESULT	far-oob	strict	Inner	ERR	expected boundsCheck(segment, ptr, ref->structRef.wordSize()); Message contained out-of-bounds struct pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema.
+RESULT	far-oob	strict	Text	ERR	expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where text was expected.
+RESULT	far-oob	strict	Data	ERR	expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where data was expected.
+RESULT	far-oob	strict	List(UInt32)	ERR	expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+RESULT	far-oob	strict	List(Inner)	ERR	expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+RESULT	far-oob	strict	Iface	ERR	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+RESULT	far-oob	strict	AnyPointer	OK	any(struct)
+RESULT	far-oob	rec	Inner	OK	struct(a=0)	REC	expected boundsCheck(segment, ptr, ref->structRef.wordSize()); Message contained out-of-bounds struct pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema. @ capnp/layout.c++:2204
+RESULT	far-oob	rec	Text	OK	text()	REC	expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where text was expected. @ capnp/layout.c++:2463
+RESULT	far-oob	rec	Data	OK	data()	REC	expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where data was expected. @ capnp/layout.c++:2523
+RESULT	far-oob	rec	List(UInt32)	OK	list()	REC	expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected. @ capnp/layout.c++:2289
+RESULT	far-oob	rec	List(Inner)	OK	list()	REC	expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected. @ capnp/layout.c++:2289
+RESULT	far-oob	rec	Iface	OK	cap	REC	Schema mismatch: Message contains non-capability pointer where capability pointer was expected. @ capnp/layout.c++:2234
+RESULT	far-oob	rec	AnyPointer	OK	any(struct)

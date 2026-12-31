@@ -1676,11 +1676,37 @@ export class Ptr {
     return this.getP(index, "any");
   }
 
-  /** `getAs<Text>`: null is empty, a byte list is the text, anything else mismatches. */
+  /**
+   * `getAs<Text>`: null is empty and a byte list is the text. Another kind
+   * is the C++ schema mismatch, which with `onRecoverable` set is reported
+   * there and reads as empty.
+   */
   asText(): string {
-    if (this.kind === PtrKind.Null) return "";
-    if (this.kind === PtrKind.List && this.esize === ElemSize.Byte) return decodeWireText(this);
-    throw new CapnpError("KIND");
+    const p = this.asKind("text");
+    return p.kind === PtrKind.Null ? "" : decodeWireText(p);
+  }
+
+  /**
+   * This resolved pointer read as C++ `getAs` reads it. A null, or an object
+   * of the `expected` kind and element size, comes back as it is. Another
+   * kind is the schema mismatch of `readStructPointer`, `readListPointer`,
+   * `readTextPointer` or `readDataPointer`: it throws `KIND`, or with
+   * `onRecoverable` set it is reported there and a null pointer comes back.
+   * @internal
+   */
+  asKind(expected: "struct" | "list" | "text" | "data", elementSize?: number): Ptr {
+    if (this.kind === PtrKind.Null) return this;
+    if (expected === "struct") {
+      if (this.kind === PtrKind.Struct) return this;
+    } else if (this.kind === PtrKind.List) {
+      if (expected === "list") {
+        if (elementSize === undefined || listOfSize(this.msg, this, elementSize)) return this;
+        return Ptr.nullPtr(this.msg, this.seg, 0, this.depth);
+      }
+      if (this.esize === ElemSize.Byte) return this;
+      return bytesMismatch(this.msg, this.seg, 0, this.depth, expected);
+    }
+    return kindMismatch(this.msg, this.seg, 0, this.depth, expected, resolvedWireKind(this));
   }
 
   /**
