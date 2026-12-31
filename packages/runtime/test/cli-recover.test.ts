@@ -114,6 +114,39 @@ describe("convert ends on packed input that capnp never finishes", () => {
   });
 });
 
+describe("convert reads flat input shorter than one word as capnp does", () => {
+  // capnp 1.6.1 `capnp convert flat:<to> --quiet cli-recover.capnp Root`
+  // on 1 to 7 zero bytes writes the empty root, reports the missing root
+  // pointer and exits 1.
+  const emptyText =
+    "( u8 = 0,\n  i16 = 0,\n  u32 = 0,\n  i64 = 0,\n  f32 = 0,\n  f64 = 0,\n" +
+    "  b = false,\n  none = void,\n  color = red )\n";
+  const emptyJson =
+    '{"u8": 0, "i16": 0, "u32": 0, "i64": "0", "f32": 0, "f64": 0, "b": false, "color": "red", "none": null}\n';
+  const stderr =
+    "*** ERROR CONVERTING PREVIOUS MESSAGE ***\n" +
+    "The following error occurred while converting the message above.\n" +
+    "This probably means the input data is invalid/corrupted.\n" +
+    "Exception description: expected segment != nullptr && " +
+    "segment->checkObject(segment->getStartPtr(), ONE * WORDS); Message did not contain a root pointer.\n" +
+    "Code location: capnp/message.c++:99\n" +
+    "*** END ERROR ***\n";
+  test.each([
+    ["flat:binary", "0000000001000000fcffffff00000000"],
+    ["flat:packed", "10010ffcffffff"],
+    ["flat:flat", "fcffffff00000000"],
+    ["flat:flat-packed", "0ffcffffff"],
+    ["flat:canonical", "fcffffff00000000"],
+    ["flat:text", Buffer.from(emptyText).toString("hex")],
+    ["flat:json", Buffer.from(emptyJson).toString("hex")],
+  ])("%s", async (pair, stdout) => {
+    for (const length of [1, 4, 7]) {
+      const ts = await convert(pair, new Uint8Array(length));
+      expect([length, ts.code, ts.stdout, ts.stderr]).toEqual([length, 1, stdout, stderr]);
+    }
+  });
+});
+
 describe("convert recovers from JSON values capnp recovers from", () => {
   checkRecorded((c) => c.suite === "json-decode" || c.suite === "cli-json-recover");
 });

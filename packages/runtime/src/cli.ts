@@ -499,6 +499,15 @@ function* iterateMessagesInFormat(
       return yield* wrap(iteratePackedMessages(input));
     case "flat": {
       const wordBytes = (input.byteLength >>> 3) * WORD_BYTES;
+      if (wordBytes === 0 && opts?.recover) {
+        // capnp reads input shorter than one word as a message with no root;
+        // a zero word reads as the empty struct.
+        yield {
+          message: Message.fromSegments([new Uint8Array(WORD_BYTES)], CLI_READ_LIMITS),
+          error: { description: NO_ROOT_POINTER, location: "capnp/message.c++:99" },
+        };
+        return;
+      }
       assertCapnp(wordBytes > 0, "FRAMING", "flat input shorter than one word");
       yield {
         message: Message.fromSegments([input.subarray(0, wordBytes)], CLI_READ_LIMITS),
