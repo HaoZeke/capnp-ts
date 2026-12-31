@@ -9,7 +9,7 @@
  * Internal to the CLI.
  */
 
-import { readSync } from "node:fs";
+import { readSync, writeSync } from "node:fs";
 import { loadU32 } from "./endian.ts";
 import { CapnpError, WORD_BYTES, assertCapnp } from "./kinds.ts";
 import { Message, type SegmentView } from "./message.ts";
@@ -59,6 +59,22 @@ let sleepCell: Int32Array | undefined;
 function pause(): void {
   sleepCell ??= new Int32Array(new SharedArrayBuffer(4));
   Atomics.wait(sleepCell, 0, 0, 1);
+}
+
+/**
+ * Write all of `chunk` to a file descriptor before returning, so output that
+ * a slow reader has not taken yet is not queued in memory.
+ */
+export function writeFdSync(fd: number, chunk: Uint8Array): void {
+  let at = 0;
+  while (at < chunk.byteLength) {
+    try {
+      at += writeSync(fd, chunk, at, chunk.byteLength - at);
+    } catch (err) {
+      if ((err as { code?: unknown }).code !== "EAGAIN") throw err;
+      pause();
+    }
+  }
 }
 
 /**

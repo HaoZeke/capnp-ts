@@ -133,6 +133,53 @@ describe("the CLI writes each message before it reads the rest of stdin", () => 
   }
 });
 
+/**
+ * Feed frames for `ms` while nothing reads stdout and return the bytes the
+ * CLI took from stdin.
+ */
+function feedWithoutReading(runtime: string, ms: number): Promise<number> {
+  return new Promise((done) => {
+    const p = spawn(runtime, [cliBin, "decode", schema, "AddressBook"], {
+      stdio: ["pipe", "pipe", "ignore"],
+    });
+    p.stdout.pause();
+    p.stdin.on("error", () => {});
+    const batch = Buffer.concat(Array.from({ length: 1024 }, () => FRAME));
+    let accepted = 0;
+    let stopped = false;
+    const pump = () => {
+      while (!stopped) {
+        const ok = p.stdin.write(batch, () => {
+          if (!stopped) accepted += batch.byteLength;
+        });
+        if (!ok) return;
+      }
+    };
+    p.stdin.on("drain", pump);
+    pump();
+    setTimeout(() => {
+      stopped = true;
+      p.kill("SIGKILL");
+    }, ms);
+    p.on("close", () => done(accepted));
+  });
+}
+
+describe("the CLI waits for a slow reader of stdout", () => {
+  for (const [runtimeName, runtime] of runtimes) {
+    test(
+      runtimeName,
+      async () => {
+        // Each 88-byte frame gives 95 bytes of text, so a CLI that queued its
+        // output would take frames as fast as it converts them.
+        const accepted = await feedWithoutReading(runtime, 3000);
+        expect(accepted).toBeLessThan(1024 * 1024);
+      },
+      30_000,
+    );
+  }
+});
+
 /** An endless input that counts the bytes taken from it. */
 class EndlessSource implements ByteSource {
   taken = 0;

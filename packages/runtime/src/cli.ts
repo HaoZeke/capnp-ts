@@ -27,6 +27,7 @@ import {
   readJsonMessages,
   readRecoveringStream,
   readTextMessages,
+  writeFdSync,
 } from "./cli-stream.ts";
 import { deepCopyPtrToSlot } from "./copy.ts";
 import { readFlatPackedWords } from "./flat-packed.ts";
@@ -2094,10 +2095,8 @@ export async function runCli(
   argv: readonly string[],
   io?: CliIo,
 ): Promise<number> {
-  const writeOut =
-    io?.stdout ?? ((chunk: Uint8Array) => process.stdout.write(chunk));
-  const writeErr =
-    io?.stderr ?? ((msg: string) => process.stderr.write(`${msg}\n`));
+  const writeOut = io?.stdout ?? ((chunk: Uint8Array) => writeFdSync(1, chunk));
+  const writeErr = io?.stderr ?? ((msg: string) => writeFdSync(2, UTF8_ENC.encode(`${msg}\n`)));
 
   let command: string | null = null;
   try {
