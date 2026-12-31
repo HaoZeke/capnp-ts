@@ -2980,6 +2980,22 @@ function placeholderNode(
   return Message.fromFlat(builder.toFlat()).root();
 }
 
+const STREAM_RESULT_ID = 0x995f9a3377c0b16en;
+
+/** The node C++ 1.6.1 compiles into `capnp::StreamResult`, from `capnp/stream.capnp`. */
+function streamResultNode(): Ptr {
+  const builder = new MessageBuilder();
+  const node = builder.initRoot(6, 6);
+  node.setU64(0, STREAM_RESULT_ID);
+  node.setText(0, "capnp/stream.capnp:StreamResult");
+  node.setU32(8, 19);
+  node.setU16(12, NODE_WHICH_BY_TAG.indexOf("struct"));
+  node.setU64(16, 0x86c366a91393f3f8n);
+  node.setU16(26, ElemSize.Composite);
+  node.initList(1, 0, 1, 1);
+  return Message.fromFlat(builder.toFlat()).root();
+}
+
 function initZeroValue(field: StructBuilder, tag: number): void {
   field.initStruct(3, 2, 1).setU16(0, tag);
 }
@@ -3277,6 +3293,11 @@ export class SchemaLoader {
       },
       (id, which) => {
         if (this.rawNodes.has(id)) return;
+        // C++ `makeDep` loads the native StreamResult for a dependency on it.
+        if (id === STREAM_RESULT_ID && which === "struct") {
+          this.ingest(streamResultNode(), false);
+          return;
+        }
         this.ingest(
           placeholderNode(id, `(unknown type used by ${raw.displayName})`, which),
           true,
