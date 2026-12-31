@@ -6,6 +6,8 @@
  * printed by canonical-reader-limits-oracle.c++ linked against capnp 1.6.1.
  */
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { Message, MessageBuilder, canonicalize, deepCopyPtrToSlot, isCanonical } from "../src/index.ts";
 
 function bytes(hex: string): Uint8Array {
@@ -357,5 +359,29 @@ describe("canonicalize with onRecoverable past the copy buffer like capnp 1.6.1"
     }
     expect(got).toBe(expected);
     expect(recorded[0]).toBe(firstRecord);
+  });
+});
+
+describe("canonicalize with onRecoverable and a small traversal limit like capnp 1.6.1", () => {
+  // golden/canonical-small-limits-161.txt: a CASE line gives the name, the
+  // traversal and nesting limits and the framed message; the RESULT lines
+  // that follow are what canonical-small-limits-oracle.c++ linked against
+  // capnp 1.6.1 prints for it.
+  const cases: [string, number, number, string, string[]][] = [];
+  for (const line of readFileSync(join(import.meta.dir, "golden", "canonical-small-limits-161.txt"), "utf8").split("\n")) {
+    const cols = line.split("\t");
+    if (cols[0] === "CASE") cases.push([cols[1]!, Number(cols[2]), Number(cols[3]), cols[4]!, []]);
+    else if (cols[0] === "RESULT") cases.at(-1)![4].push(cols[1]!);
+  }
+
+  test.each(cases)("%s", (_name, traversalWords, depthLimit, hex, expected) => {
+    const msg = Message.fromFlat(bytes(hex), { traversalWords, depthLimit, onRecoverable: () => {} });
+    let got: string;
+    try {
+      got = `canon ${Buffer.from(canonicalize(msg)).toString("hex")}`;
+    } catch (e) {
+      got = `canon THROW ${(e as Error).message}`;
+    }
+    expect([got, `left ${msg.traversalLeft}`]).toEqual(expected);
   });
 });

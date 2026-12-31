@@ -177,6 +177,11 @@ export class Message {
    */
   deferredCopyWords: number | null = null;
   /**
+   * Set while `canonicalize` reads the message as the C++ copy alone reads
+   * it, after `totalSize`: copy reads charge only what `copyPointer` charges.
+   */
+  copyOnly = false;
+  /**
    * Views of segment data for the 64-bit list getters. A builder replaces a
    * segment's `data` when it grows, so an entry is used only while its `src`
    * is the segment's current `data`.
@@ -739,6 +744,10 @@ const AMPLIFIED_VOID = kjExpected(
   "amplifiedRead(segment, elementCount * (ONE * WORDS / ELEMENTS))",
   "Message contains amplified list pointer.",
 );
+const AMPLIFIED_COPY = kjExpected(
+  "amplifiedRead(srcSegment, elementCount * (ONE * WORDS / ELEMENTS))",
+  "Message contains amplified list pointer.",
+);
 const AMPLIFIED_STRUCTS = kjExpected(
   "amplifiedRead(segment, size * (ONE * WORDS / ELEMENTS))",
   "Message contains amplified list pointer.",
@@ -935,9 +944,11 @@ function resolveWord(
   // A plain read of a capability does not consult the limit. A struct or list
   // read checks it before the kind, and the copy walk checks it too: a
   // capability at the limit is "Message is too deeply-nested."
+  // `copyPointer` alone follows a far pointer before the check.
   if (
     depth >= m.depthLimit &&
     expected !== "any" &&
+    !(m.copyOnly && kind === WireKind.Far && !fromFar) &&
     (kind !== WireKind.Cap || expected === "copy" || expected === "struct" || expected === "list")
   ) {
     if (expected === "list" || expected === "struct") {
@@ -972,7 +983,7 @@ function resolveWord(
         return Ptr.nullPtr(m, seg, word, depth);
       }
       if (!chargeRead(m, 2, expected, FAR_OOB, 587)) return Ptr.nullPtr(m, seg, word, depth);
-      if (expected === "copy") chargeCopyWords(m, 2);
+      if (expected === "copy" && !m.copyOnly) chargeCopyWords(m, 2);
       const target = m.segs[tseg]!.data;
       const pad = loOf(target, toff);
       const cseg = idOf(hiOf(target, toff));
@@ -989,6 +1000,10 @@ function resolveWord(
       // C++ checks kind == FAR and does not reject a landing pad with the double-far bit set.
       if (kindOf(pad) !== WireKind.Far) {
         readFault(m, expected, "KIND", farPadMessage(kindOf(pad)), 610);
+        return Ptr.nullPtr(m, seg, word, depth);
+      }
+      if (m.copyOnly && depth >= m.depthLimit && (tagKind === WireKind.Struct || tagKind === WireKind.List)) {
+        readFault(m, expected, "DEPTH", nestingLimitMessage(m.depthLimit - depth, true), tagKind === WireKind.Struct ? 1979 : 2000);
         return Ptr.nullPtr(m, seg, word, depth);
       }
       if (tagKind === WireKind.Struct) {
@@ -1039,7 +1054,7 @@ function resolveWord(
     if (!wordInBounds(m, tseg, toff, expected, FAR_OOB, 587) || !chargeRead(m, 1, expected, FAR_OOB, 587)) {
       return Ptr.nullPtr(m, seg, word, depth);
     }
-    if (expected === "copy") chargeCopyWords(m, 1);
+    if (expected === "copy" && !m.copyOnly) chargeCopyWords(m, 1);
     return resolveWord(m, tseg, toff, depth, true, expected);
   }
 
@@ -1157,7 +1172,11 @@ function finishList(
         );
         return Ptr.nullPtr(m, seg, start, depth);
       }
-      if (copyReadLog.reads === null) {
+      if (m.copyOnly) {
+        if (step === 0 && !chargeRead(m, nelem, expected, AMPLIFIED_COPY, 2033)) {
+          return Ptr.nullPtr(m, seg, start, depth);
+        }
+      } else if (copyReadLog.reads === null) {
         chargeCopyWords(m, contentWords - actual + (step === 0 ? nelem : 0));
       } else {
         recordCopyObject(actual + 1, contentWords + 1);
@@ -1213,7 +1232,9 @@ function finishList(
   if (esize === ElemSize.Void) {
     // The reader and copyPointer charge one word per void element so a huge
     // count cannot slip past the traversal limit. totalSize charges nothing.
-    if (copy) chargeCopyWords(m, wireCount);
+    if (copy && m.copyOnly) {
+      if (!chargeRead(m, wireCount, expected, AMPLIFIED_COPY, 2062)) return Ptr.nullPtr(m, seg, start, depth);
+    } else if (copy) chargeCopyWords(m, wireCount);
     else if (!chargeRead(m, wireCount, expected, AMPLIFIED_VOID, 2399)) return Ptr.nullPtr(m, seg, start, depth);
     return Ptr.list(m, seg, start, esize, wireCount, 0, 0, 0, depth);
   }

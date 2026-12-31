@@ -570,6 +570,11 @@ capSlots: unknown[] | null
 deferredCopyWords: number | null
 #+end_src
 
+***** capnp.Message.copyOnly
+#+begin_src text
+copyOnly: boolean
+#+end_src
+
 ***** capnp.Message.segmentCount
 #+begin_src text
 segmentCount: number

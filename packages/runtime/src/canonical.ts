@@ -78,6 +78,8 @@ function hasElementPointer(list: Ptr): boolean {
 
 /** Set while `canonicalCopy` models the C++ copy alone, without the `totalSize` checks. */
 let copyOnlyWalk = false;
+/** Set when the copy reads of a canonicalize with `onRecoverable` exceed the budget. */
+let copyOverran = false;
 
 /**
  * Uniform trimmed element sizes for a composite list: max over all elements
@@ -132,9 +134,13 @@ class CopyOnly {
 
 // --- single-segment builder --------------------------------------------------
 
+const BUFFER_MSG = "expected !allocated; FlatMessageBuilder's buffer was not large enough.";
+
 class CanonBuilder {
   data: Uint8Array;
   words = 0;
+  /** The C++ `FlatMessageBuilder` buffer that `cppCopy` models. */
+  limit = Number.POSITIVE_INFINITY;
 
   constructor(initialWords = 16) {
     this.data = new Uint8Array(Math.max(initialWords, 1) * WORD_BYTES);
@@ -153,6 +159,7 @@ class CanonBuilder {
   /** Allocate `n` zeroed words; return starting word index. */
   alloc(n: number): number {
     if (n === 0) return this.words;
+    if (this.words + n > this.limit) throw new CapnpError("CANONICAL", BUFFER_MSG);
     this.ensure(this.words + n);
     const start = this.words;
     this.words += n;
@@ -408,15 +415,18 @@ function canonicalizeFresh(fresh: Message): Uint8Array {
     handler(error);
   };
   let out: Uint8Array;
+  copyOverran = false;
   try {
     out = canonicalCopy(fresh);
   } finally {
     fresh.onRecoverable = handler;
   }
-  if (recorded) {
-    if (overrunsCppBuffer(fresh, startLeft)) {
-      throw new CapnpError("CANONICAL", "expected !allocated; FlatMessageBuilder's buffer was not large enough.");
-    }
+  const overran = copyOverran;
+  copyOverran = false;
+  if (recorded || overran) {
+    const copied = cppCopy(fresh, startLeft);
+    if (copied !== null) out = copied;
+    else if (overran) chargeCopyReads(fresh);
     const built = Message.fromSegments([out], {
       traversalWords: Number.POSITIVE_INFINITY,
       depthLimit: Number.POSITIVE_INFINITY,
@@ -427,12 +437,13 @@ function canonicalizeFresh(fresh: Message): Uint8Array {
 }
 
 /**
- * C++ canonicalize copies into a buffer of `totalSize() + 1` words. When
- * `totalSize` stops on the traversal budget it counts less and gives the
- * counted words back, and the copy that follows can read and write more than
- * was counted.
+ * The copy of C++ canonicalize, into a buffer of `totalSize() + 1` words.
+ * When `totalSize` stops on the traversal budget it counts less and gives the
+ * counted words back, and the copy that follows reads with the budget left:
+ * it can leave other pointers null than the size walk did, or write more than
+ * was counted and overrun the buffer. Null when the root cannot be read.
  */
-function overrunsCppBuffer(fresh: Message, startLeft: number): boolean {
+function cppCopy(fresh: Message, startLeft: number): Uint8Array | null {
   const open = (traversalWords: number) => {
     const m = Message.fromSegments(fresh.segments, {
       traversalWords,
@@ -442,24 +453,37 @@ function overrunsCppBuffer(fresh: Message, startLeft: number): boolean {
     m.onRecoverable = () => {};
     return m;
   };
+  let buffer: number;
+  let copy: Message;
   try {
     const sized = open(startLeft);
     let rootFailed = false;
     sized.onRecoverable = () => void (rootFailed = true);
     const root = sized.root("struct");
-    if (rootFailed) return false;
+    if (rootFailed) return null;
     const rootCharge = startLeft - sized.traversalLeft;
     sized.onRecoverable = () => {};
-    const buffer = totalSize(root).wordCount + 1;
-    // The copy reads with the budget `totalSize` leaves; `canonicalCopy` reads the root again.
-    const copied = canonicalCopy(open(sized.traversalLeft + rootCharge), true);
-    return copied.byteLength / 8 > buffer;
+    buffer = totalSize(root).wordCount + 1;
+    // `canonicalCopy` reads the root again.
+    copy = open(sized.traversalLeft + rootCharge);
   } catch {
-    return false;
+    return null;
+  }
+  copy.copyOnly = true;
+  try {
+    const copied = canonicalCopy(copy, buffer);
+    fresh.traversalLeft = copy.traversalLeft;
+    return copied;
+  } catch (e) {
+    if (e instanceof CapnpError && e.message === BUFFER_MSG) {
+      fresh.traversalLeft = copy.traversalLeft;
+      throw e;
+    }
+    return null;
   }
 }
 
-function canonicalCopy(fresh: Message, copyOnly = false): Uint8Array {
+function canonicalCopy(fresh: Message, bufferWords?: number): Uint8Array {
   // `getRoot<AnyStruct>` rejects another kind before it reads the object.
   const root = strictRoot(fresh);
   const b = new CanonBuilder(Math.max(64, estimateWords(fresh)));
@@ -469,7 +493,8 @@ function canonicalCopy(fresh: Message, copyOnly = false): Uint8Array {
     b.storeWord(rootWord, wpMakeStruct(-1, 0, 0));
     return b.finish();
   }
-  if (copyOnly) {
+  if (bufferWords !== undefined) {
+    b.limit = bufferWords;
     copyOnlyWalk = true;
     try {
       copyPtrToWord(b, rootWord, root, 0);
@@ -492,6 +517,8 @@ function canonicalCopy(fresh: Message, copyOnly = false): Uint8Array {
   fresh.traversalLeft += root.dwords + root.pwords;
   if (fresh.deferredCopyWords <= fresh.traversalLeft) {
     fresh.traversalLeft -= fresh.deferredCopyWords;
+  } else if (fresh.onRecoverable !== undefined) {
+    copyOverran = true;
   } else {
     chargeCopyReads(fresh);
   }
