@@ -40,10 +40,6 @@ function loadPy(name: string): Uint8Array {
   return new Uint8Array(readFileSync(join(pyDir, name)));
 }
 
-function hasPycapnp(): boolean {
-  return existsSync(py) && existsSync(script);
-}
-
 /**
  * Why `python` cannot run the interop script, or "" when its `check`
  * command imports pycapnp and loads both schemas.
@@ -102,7 +98,22 @@ function decodeAbWithTs(bytes: Uint8Array) {
   return out;
 }
 
-const pycapnpDescribe = hasPycapnp() || requirePycapnp ? describe : describe.skip;
+/** Why the interop tests cannot run here, or "" when the venv imports pycapnp. */
+function pycapnpMissing(): string {
+  if (!existsSync(script)) return `${script} is missing`;
+  if (!existsSync(py)) return `${py} is missing`;
+  return capnpImportError(py).trim();
+}
+
+function hasPycapnp(): boolean {
+  return pycapnpMissing() === "";
+}
+
+const pycapnpReason = pycapnpMissing();
+if (pycapnpReason !== "" && !requirePycapnp) {
+  console.warn(`pycapnp interop skipped: ${pycapnpReason}`);
+}
+const pycapnpDescribe = pycapnpReason === "" || requirePycapnp ? describe : describe.skip;
 const python = existsSync(py) ? py : "python3";
 const hasPython = !spawnSync(python, ["-c", ""]).error;
 

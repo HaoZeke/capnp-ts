@@ -24,7 +24,7 @@ This package depends on `@haozeke/capnp`, so the consumer `package.json` puts `h
 ## Requirements
 
 - Node.js ≥ 18 on `PATH` for direct `capnp compile -ots` or `./packages/codegen/bin/capnpc-ts.mjs` execution (plugin shebang: `#!/usr/bin/env node`), or [Bun](https://bun.sh) via `bun run` / `bunx --no-install capnpc-ts`
-- Cap'n Proto CLI **1.4.x** (`capnp compile`). Workspace pin: root `pixi.toml`
+- Cap'n Proto CLI **1.6.x** (`capnp compile`). Workspace pin: root `pixi.toml`
 
 ```console
 $ pixi install          # from monorepo root

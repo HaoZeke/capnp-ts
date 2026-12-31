@@ -8,7 +8,7 @@
  * Enums are const maps (Bun strip-safe). UInt64/Int64 use getU64/bigint.
  */
 
-import type { Ptr, StructBuilder } from "@haozeke/capnp";
+import type { Orphan as __capnp_Orphan, Ptr, StructBuilder } from "@haozeke/capnp";
 
 export const __capnpcTsMeta = {
   schemaPath: "schema/rpc-threeparty.capnp",
@@ -29,13 +29,32 @@ export const VAT_ID_PWORDS = 1;
 export const VatId_dataWordCount = 1;
 export const VatId_pointerCount = 1;
 export type VatId_Ptr = Ptr;
+export type VatId_Builder = StructBuilder;
 
 export function VatId_getHost(ptr: Ptr): string {
   return ptr.getText(0);
 }
 
-export function VatId_setHost(ptr: StructBuilder, value: string): void {
-  ptr.setText(0, value);
+/** The bytes of the field without the NUL and not decoded, as C++ `Text::Reader` holds them. */
+export function VatId_getHostBytes(ptr: Ptr): Uint8Array {
+  return ptr.getTextBytes(0);
+}
+
+export function VatId_setHost(ptr: StructBuilder, value: string | Uint8Array): void {
+  if (typeof value === "string") ptr.setText(0, value);
+  else ptr.setTextBytes(0, value);
+}
+
+export function VatId_hasHost(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function VatId_disownHost(ptr: StructBuilder): __capnp_Orphan {
+  return ptr.disown(0);
+}
+
+export function VatId_adoptHost(ptr: StructBuilder, value: __capnp_Orphan): void {
+  ptr.adopt(0, value);
 }
 
 export function VatId_getPort(ptr: Ptr, dflt = 0): number {
@@ -52,6 +71,7 @@ export const PROVISION_ID_PWORDS = 0;
 export const ProvisionId_dataWordCount = 1;
 export const ProvisionId_pointerCount = 0;
 export type ProvisionId_Ptr = Ptr;
+export type ProvisionId_Builder = StructBuilder;
 
 export function ProvisionId_getNonce(ptr: Ptr, dflt: bigint = 0n): bigint {
   return ptr.getU64(0, dflt);
@@ -67,6 +87,7 @@ export const RECIPIENT_ID_PWORDS = 1;
 export const RecipientId_dataWordCount = 1;
 export const RecipientId_pointerCount = 1;
 export type RecipientId_Ptr = Ptr;
+export type RecipientId_Builder = StructBuilder;
 
 export function RecipientId_getVat(ptr: Ptr): VatId_Ptr {
   return ptr.readStructPointer(0) as VatId_Ptr;
@@ -78,6 +99,18 @@ export function RecipientId_setVat(ptr: StructBuilder, value: VatId_Ptr): void {
 
 export function RecipientId_initVat(ptr: StructBuilder): StructBuilder {
   return ptr.initStruct(0, 1, 1);
+}
+
+export function RecipientId_hasVat(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function RecipientId_disownVat(ptr: StructBuilder): __capnp_Orphan {
+  return ptr.disown(0);
+}
+
+export function RecipientId_adoptVat(ptr: StructBuilder, value: __capnp_Orphan): void {
+  ptr.adopt(0, value);
 }
 
 export function RecipientId_getNonce(ptr: Ptr, dflt: bigint = 0n): bigint {
@@ -94,6 +127,7 @@ export const THIRD_PARTY_CAP_ID_PWORDS = 1;
 export const ThirdPartyCapId_dataWordCount = 1;
 export const ThirdPartyCapId_pointerCount = 1;
 export type ThirdPartyCapId_Ptr = Ptr;
+export type ThirdPartyCapId_Builder = StructBuilder;
 
 export function ThirdPartyCapId_getVat(ptr: Ptr): VatId_Ptr {
   return ptr.readStructPointer(0) as VatId_Ptr;
@@ -105,6 +139,18 @@ export function ThirdPartyCapId_setVat(ptr: StructBuilder, value: VatId_Ptr): vo
 
 export function ThirdPartyCapId_initVat(ptr: StructBuilder): StructBuilder {
   return ptr.initStruct(0, 1, 1);
+}
+
+export function ThirdPartyCapId_hasVat(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function ThirdPartyCapId_disownVat(ptr: StructBuilder): __capnp_Orphan {
+  return ptr.disown(0);
+}
+
+export function ThirdPartyCapId_adoptVat(ptr: StructBuilder, value: __capnp_Orphan): void {
+  ptr.adopt(0, value);
 }
 
 export function ThirdPartyCapId_getNonce(ptr: Ptr, dflt: bigint = 0n): bigint {
@@ -121,6 +167,7 @@ export const JOIN_KEY_PART_PWORDS = 0;
 export const JoinKeyPart_dataWordCount = 1;
 export const JoinKeyPart_pointerCount = 0;
 export type JoinKeyPart_Ptr = Ptr;
+export type JoinKeyPart_Builder = StructBuilder;
 
 export function JoinKeyPart_getJoinId(ptr: Ptr, dflt = 0): number {
   return ptr.getU32(0, dflt);
@@ -152,6 +199,7 @@ export const JOIN_RESULT_PWORDS = 1;
 export const JoinResult_dataWordCount = 1;
 export const JoinResult_pointerCount = 1;
 export type JoinResult_Ptr = Ptr;
+export type JoinResult_Builder = StructBuilder;
 
 export function JoinResult_getJoinId(ptr: Ptr, dflt = 0): number {
   return ptr.getU32(0, dflt);
@@ -175,4 +223,16 @@ export function JoinResult_getCap(ptr: Ptr): CapnpCapability {
 
 export function JoinResult_setCap(ptr: StructBuilder, value: CapnpCapability): void {
   ptr.setP(0, value);
+}
+
+export function JoinResult_hasCap(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function JoinResult_disownCap(ptr: StructBuilder): __capnp_Orphan {
+  return ptr.disown(0);
+}
+
+export function JoinResult_adoptCap(ptr: StructBuilder, value: __capnp_Orphan): void {
+  ptr.adopt(0, value);
 }

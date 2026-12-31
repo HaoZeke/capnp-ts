@@ -47,7 +47,7 @@ const entries: Entry[] = [
 
 Scalar =get*= and =set*= take an optional schema default and store =value XOR dflt=. A read past the struct's data section returns that default. Pointer reads past the pointer section return null. =getText= then returns its default string.
 
-Traversal spends words up to =DEFAULT_TRAVERSAL_WORDS= (8 Mi words). Nesting stops at =DEFAULT_DEPTH_LIMIT= (64). The root read starts at depth 0. A far hop stays at the current level. The struct reached after the far pointer costs one level. A struct child uses the next level. A list child uses the next level. Text and Data stay at the caller's level. A word-budget breach gives =TRAVERSAL=. A void list of =DEFAULT_TRAVERSAL_WORDS= elements is that case. A nesting breach gives =DEPTH=. A struct child read at depthLimit 1 is that case. =fromSegments= rejects more than =MAX_SEGMENTS= (512) segments. =fromFlat= applies a segment cap only when =maxSegments= is set. =pack= rejects a length that is not a multiple of 8. =unpack= stops at =MAX_UNPACKED_WORDS=. =unpack= of 512 zero-length segments returns 2056 bytes. The first uint32 of that buffer is 511. The same segment count with a 1-word first segment throws =CapnpError= code =FRAMING=. List allocation rejects a count above =MAX_LIST_ELEMENTS= (2^29 - 1). Text size stops at =MAX_TEXT_BYTES= (2^29 - 2). Data size stops at =MAX_BLOB_BYTES= (2^29 - 1). One builder segment holds at most =MAX_SEGMENT_WORDS= (2^29) words.
+Traversal spends words up to =DEFAULT_TRAVERSAL_WORDS= (8 Mi words). Nesting stops at =DEFAULT_DEPTH_LIMIT= (64). The root read starts at depth 0. A far hop stays at the current level. The struct reached after the far pointer costs one level. A struct child uses the next level. A list child uses the next level. Text and Data stay at the caller's level. A word-budget breach gives =TRAVERSAL=. A void list of =DEFAULT_TRAVERSAL_WORDS= elements is that case. A nesting breach gives =DEPTH=. A struct child read at depthLimit 1 is that case. Each limit option, =traversalWords=, =depthLimit=, =maxSegments=, =segmentLimit= and the =maxWords= of =unpack=, takes =Infinity= for no limit. A word or segment count is otherwise a whole number from 0 to =Number.MAX_SAFE_INTEGER=. =depthLimit= is a C++ =int=, a whole number from -2147483648 to 2147483647, and a limit of 0 or less fails the first read with the limit as given. Any other value, such as =NaN=, =-Infinity=, a negative count or a fraction, throws =CapnpError= code =ARG= before anything is read. =fromSegments= rejects more than =MAX_SEGMENTS= (512) segments. =fromFlat= applies a segment cap only when =maxSegments= is set. =pack= rejects a length that is not a multiple of 8. =unpack= stops at =MAX_UNPACKED_WORDS=. =unpack= of 512 zero-length segments returns 2056 bytes. The first uint32 of that buffer is 511. The same segment count with a 1-word first segment throws =CapnpError= code =FRAMING=. List allocation rejects a count above =MAX_LIST_ELEMENTS= (2^29 - 1). Text size stops at =MAX_TEXT_BYTES= (2^29 - 2). Data size stops at =MAX_BLOB_BYTES= (2^29 - 1). One builder segment holds at most =MAX_SEGMENT_WORDS= (2^29) words.
 
 Failures throw =CapnpError=. The =code= field is one of these values.
 
@@ -109,7 +109,9 @@ const fileOrder = [
   "serialize.ts",
   "packed.ts",
   "canonical.ts",
+  "size.ts",
   "builder.ts",
+  "blob.ts",
   "copy.ts",
   "schema.ts",
   "dynamic.ts",
@@ -146,11 +148,15 @@ const fileBlurbs: Record<string, string> = {
   "serialize.ts":
     "Stream framing. =frameSegments= writes the segment table and bodies. =serializeToFlat= frames an existing =Message=.",
   "packed.ts":
-    "Packed codec. =pack= encodes the bytes it is given. =compactFramed: true= copies reachable objects into one segment and then packs that frame. A one-segment frame with a 16000-byte Data field stays 16024 bytes and 1 segment. Cap'n Proto 1.4.0 =capnp convert binary:packed= uses a 1024-word first segment, so that blob spills. The tool writes 16040 bytes and 2 segments. =unpack(pack(x))= keeps the input bytes when that option is omitted.",
+    "Packed codec. =pack= encodes the bytes it is given. =compactFramed: true= copies reachable objects into one segment and then packs that frame. A one-segment frame with a 16000-byte Data field stays 16024 bytes and 1 segment. Cap'n Proto 1.6.1 =capnp convert binary:packed= uses a 1024-word first segment, so that blob spills. The tool writes 16040 bytes and 2 segments. =unpack(pack(x))= keeps the input bytes when that option is omitted. =unpack= decodes words and does not check the frame. =readPackedFrame= and =readPackedMessage= read one packed message the way Cap'n Proto 1.6.1 =PackedMessageReader= does, with its segment count and traversal limits.",
   "canonical.ts":
-    "Canonical form is one raw segment that starts at the root pointer, with no segment table. =canonicalize= requires a struct root and throws =KIND= for a list or capability root. =isCanonical= reports whether a message already has that shape. It returns false for an empty message.",
+    "Canonical form is one raw segment that starts at the root pointer, with no segment table. =canonicalize= requires a struct root and throws =KIND= for a list or capability root. =isCanonical= reports whether a message already has that shape. It returns false for an empty message. Without =limits=, =canonicalize= reads with the message's nesting limit and charges the words it reads to the message's traversal budget. With =limits=, it reads with a fresh budget of those limits and leaves the message's budget alone.",
+  "size.ts":
+    "Message sizes as Cap'n Proto 1.6.1 counts them. =totalSize(ptr)= is C++ =AnyStruct::Reader::totalSize()= for a struct and =AnyList::Reader::totalSize()= for a list. It charges the words it reads to the message's traversal budget and gives the counted words back. =targetSize(message)= is =getRoot<AnyPointer>().targetSize()=, and =targetSize(ptr, i)= reads pointer field =i= of a struct or element =i= of a pointer list. =targetSize= gives nothing back. A struct list counts the size of its elements rather than its claimed word count. Far pointer landing pads are charged and not counted. A non-null pointer past the nesting limit throws =Message is too deeply-nested.=",
   "builder.ts":
     "Builders and orphans. =initRoot= reserves the root pointer and allocates the struct body, writing a far pointer when the body is larger than the root segment. =initList= allocates a composite list and returns the first element. =nextElement= steps by =dwords + pwords=. =toFlat= throws =ARG= for an unreserved root pointer. Data setters write only inside the struct data section. A store past the data section is dropped while it stays inside the live segment, and one past the live segment throws =BOUNDS=.",
+  "blob.ts":
+    "Text and Data writers for any pointer slot of a builder. =writeText= stores UTF-8 and the NUL, =writeTextBytes= stores the given bytes and the NUL, and =writeData= stores the bytes alone. A slot is a struct pointer field from =StructBuilder.slot= or an element of =StructBuilder.initPointerList= reached with =add(i)=, so a List(Text) is built with one call per element. Writing a slot first zeroes the object it pointed to.",
   "copy.ts":
     "Deep copy into a destination arena. A capability is copied when the source cap table contains it. The destination table assigns the index stored on the wire. A missing cap table entry throws =CapnpError=.",
   "schema.ts":
@@ -187,12 +193,12 @@ A value inside 64 parentheses is a parse error, =64-64: Parse error.=
     `JSON codec matching =capnp/compat/json.h=. =encodeJson= applies =$Json= annotations unless =annotations= is false. =decodeJson= rejects a document whose nesting exceeds =maxNestingDepth=, which defaults to =DEFAULT_DEPTH_LIMIT=. Unknown fields are ignored. =decodeJson= of a KitchenSink object that adds extra and nope to title Note gives the same bytes as title Note alone. =encodeJson= of that message matches =encodeJson= of title Note alone. Setting =rejectUnknownFields= throws =CapnpError= with code =JSON=.
 
 64 nested objects decode through =JsonCodec.decodeRaw=.
-65 nested objects throw =CapnpError= with code =DEPTH= and message =JSON message nested too deeply=.
+65 nested objects throw =CapnpError= with code =DEPTH= and message =expected ++nestingDepth <= maxNestingDepth [65 <= 64]; JSON message nested too deeply.=, the C++ 1.6.1 text.
 64 nested arrays decode.
 65 nested arrays throw the same error.
 The default cap is =DEFAULT_DEPTH_LIMIT=, which is 64.
 =decodeJson=, =JsonCodec.decode=, =JsonCodec.decodeStruct=, and =JsonCodec.decodeValue= call =decodeRaw=.
-=JsonCodecOptions.maxNestingDepth= and =JsonCodec.setMaxNestingDepth= set the cap.
+=JsonCodecOptions.maxNestingDepth= and =JsonCodec.setMaxNestingDepth= set the cap. =Infinity= is no limit. Any other value that is not a whole number from 0 to =Number.MAX_SAFE_INTEGER= throws =CapnpError= with code =ARG= before anything is decoded.
 =maxNestingDepth= 3 accepts 3 nested objects and rejects 4.
 The accepted text is ={"a":{"b":{"c":1}}}=.
 The rejected text is ={"a":{"b":{"c":{"d":1}}}}=.
@@ -204,7 +210,7 @@ The rejected text is ={"a":{"b":{"c":{"d":1}}}}=.
   "cgr-walk.ts":
     "Code-generator request walk. =walkCgr= uses the runtime reader. =summarizeViaHandWalk= is the offset walk used when only a summary is required.",
   "emit.ts":
-    "TypeScript module emit. Generated list helpers cover composite structs and Text elements. Primitive-list and pointer-list element builders are left to =StructBuilder=.",
+    "TypeScript module emit. Each list field gets =initX=, =getXBuilder=, =setX= from an array or a reader, =hasX=, =disownX= and =adoptX=, as C++ 1.6.1 generates them.",
   "transport.ts":
     "Frame transport. =send= on =MemoryTransportPair= copies the frame. =receive= returns the next frame. It returns null when none is waiting.",
   "socket.ts":
@@ -528,6 +534,7 @@ function renderReference(): { text: string; names: string[] } {
   body.push("| JSON format | =decodeJson=, =encodeJson=, =JsonCodec= |");
   body.push("| Packed bytes | =pack=, =unpack= |");
   body.push("| Canonical bytes | =canonicalize=, =canonicalizeFlat= |");
+  body.push("| The size of a message | =totalSize=, =targetSize= |");
   body.push("| One RPC call | =Client.call=, which returns an =RpcPromise= |");
   body.push("| A connection | =RpcConnection=, =pump=, =pumpOnce=, =bootstrap= |");
   body.push("| In-memory frames | =MemoryTransportPair= |");

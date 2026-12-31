@@ -40,17 +40,17 @@ jobs:
 
       # Install before tests: live capnp compile paths use test.skipIf(!hasCapnp).
       # Critical codegen suites use offline CGR fixtures and must not soft-pass.
-      # Ubuntu's capnproto package is 1.1.0; goldens and the suite target 1.4.0.
+      # Ubuntu's capnproto package is 1.1.0; goldens and the suite target 1.6.1.
       # The prefix is cached by that version so a hit skips the rebuild.
-      - name: Cache Cap'n Proto 1.4.0
+      - name: Cache Cap'n Proto 1.6.1
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: ${{ runner.tool_cache }}/capnproto-1.4.0
-          key: capnproto-1.4.0-${{ runner.os }}-${{ runner.arch }}
+          path: ${{ runner.tool_cache }}/capnproto-1.6.1
+          key: capnproto-1.6.1-${{ runner.os }}-${{ runner.arch }}
 
-      - name: Install Cap'n Proto 1.4.0
+      - name: Install Cap'n Proto 1.6.1
         run: |
-          prefix="${{ runner.tool_cache }}/capnproto-1.4.0"
+          prefix="${{ runner.tool_cache }}/capnproto-1.6.1"
           bash scripts/install-capnproto.sh "$prefix"
           echo "$prefix/bin" >> "$GITHUB_PATH"
           echo "PKG_CONFIG_PATH=$prefix/lib/pkgconfig" >> "$GITHUB_ENV"
@@ -98,6 +98,52 @@ jobs:
           "$GITHUB_WORKSPACE/packages/codegen/bin/capnpc-ts.mjs" addressbook.cgr.bin
           test -s addressbook.ts
 
+  # Packed streams, canonicalize on large and shared lists, and the CLI, each
+  # read by the built packages and by capnp 1.6.1. The CLI cases include
+  # streams and messages that capnp rejects. The seed and the case
+  # counts are fixed; scripts/diff-fuzz/run.mjs lists the variables that
+  # change them for a longer run.
+  diff-fuzz:
+    name: differential fuzz against capnp-C++
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.5"
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+
+      - name: Cache Cap'n Proto 1.6.1
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.tool_cache }}/capnproto-1.6.1
+          key: capnproto-1.6.1-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Install Cap'n Proto 1.6.1
+        run: |
+          prefix="${{ runner.tool_cache }}/capnproto-1.6.1"
+          bash scripts/install-capnproto.sh "$prefix"
+          echo "$prefix/bin" >> "$GITHUB_PATH"
+          echo "PKG_CONFIG_PATH=$prefix/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$prefix/lib" >> "$GITHUB_ENV"
+          "$prefix/bin/capnp" --version
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build packages
+        run: bun run build
+
+      - name: Built packages match capnp 1.6.1 on fuzzed input
+        env:
+          FUZZ_CLI_MALFORMED: "1"
+        run: bash scripts/diff-fuzz.sh
+
   node-smoke:
     name: Node ${{ matrix.node-version }} tarball smoke
     runs-on: ubuntu-latest
@@ -116,15 +162,15 @@ jobs:
         with:
           bun-version: "1.4.5"
 
-      - name: Cache Cap'n Proto 1.4.0
+      - name: Cache Cap'n Proto 1.6.1
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: ${{ runner.tool_cache }}/capnproto-1.4.0
-          key: capnproto-1.4.0-${{ runner.os }}-${{ runner.arch }}
+          path: ${{ runner.tool_cache }}/capnproto-1.6.1
+          key: capnproto-1.6.1-${{ runner.os }}-${{ runner.arch }}
 
-      - name: Install Cap'n Proto 1.4.0
+      - name: Install Cap'n Proto 1.6.1
         run: |
-          prefix="${{ runner.tool_cache }}/capnproto-1.4.0"
+          prefix="${{ runner.tool_cache }}/capnproto-1.6.1"
           bash scripts/install-capnproto.sh "$prefix"
           echo "$prefix/bin" >> "$GITHUB_PATH"
           "$prefix/bin/capnp" --version

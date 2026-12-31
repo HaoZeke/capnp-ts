@@ -264,6 +264,19 @@ describe("capability pointer reserved bits", () => {
     } catch (e) {
       expect(e).toBeInstanceOf(CapnpError);
       expect((e as CapnpError).code).toBe("KIND");
+      expect((e as CapnpError).message).toBe(
+        "expected ref->kind() == WirePointer::STRUCT [3 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected.",
+      );
+    }
+    const field = new Uint8Array(16);
+    storeU64(field, 0, 0x0001_0000_0000_0000n);
+    storeU64(field, 8, bad);
+    try {
+      Message.fromSegments([field]).root().getP(0);
+      expect.unreachable("expected CapnpError KIND");
+    } catch (e) {
+      expect(e).toBeInstanceOf(CapnpError);
+      expect((e as CapnpError).code).toBe("KIND");
       expect((e as CapnpError).message).toBe("Unknown pointer type.");
     }
   });

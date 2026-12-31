@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# Install the Cap'n Proto 1.4.0 release the test suite targets.
+# Install the Cap'n Proto 1.6.1 release the test suite targets.
 # Usage: install-capnproto.sh [prefix]
 # A prefix that already contains bin/capnp is left in place, so a
 # version-keyed CI cache can skip the build.
 set -euo pipefail
 
-version=1.4.0
-# Published SHA-256 of https://capnproto.org/capnproto-c++-1.4.0.tar.gz
-# (Debian orig tarball and the upstream release are the same bytes).
-sha256=fa02378ad522b318916b9ad928d1372fc9abd43dd1f4f0392e50450f5c87828f
+version=1.6.1
+# SHA-256 of https://capnproto.org/capnproto-c++-1.6.1.tar.gz. Upstream
+# publishes no checksum for this tarball, so the value is that of the file
+# capnproto.org serves.
+sha256=7df1c88ff3923b90355186751f6cbe0a4720965229c86602ab2dc24dd0e7ac50
 prefix=${1:-"${HOME}/.local/capnproto-${version}"}
 url="https://capnproto.org/capnproto-c++-${version}.tar.gz"
 

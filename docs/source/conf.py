@@ -89,7 +89,7 @@ html_theme_options = {
         {
             "title": "Parity",
             "url": "parity",
-            "summary": "Cap'n Proto 1.4.0 coverage",
+            "summary": "Cap'n Proto 1.6.1 coverage",
         },
         {
             "title": "Reference",

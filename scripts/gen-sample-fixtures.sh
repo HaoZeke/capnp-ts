@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regenerate Cap'n sample golden frames with system `capnp` CLI (1.4.0).
+# Regenerate Cap'n sample golden frames with system `capnp` CLI (1.6.1).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 REAL="$ROOT/packages/runtime/test/golden"
@@ -94,6 +94,11 @@ mkdir -p "$FIX/eval-json"
 EVAL_JSON_FILES="eval-unions.cgr.bin"
 (cd "$ROOT/schema" && capnp compile -o- capability-fields.capnp) >"$FIX/capability-fields.cgr.bin"
 EVAL_JSON_FILES="$EVAL_JSON_FILES capability-fields.cgr.bin"
+# Requests the dynamic and amplification tests load, compiled from the
+# repository root so the file names keep their schema/ prefix.
+(cd "$ROOT" && capnp compile -o- schema/addressbook.capnp) >"$FIX/addressbook.cgr.bin"
+(cd "$ROOT" && capnp compile -o- schema/dynamic-kitchen.capnp) >"$FIX/dynamic-kitchen.cgr.bin"
+EVAL_JSON_FILES="$EVAL_JSON_FILES addressbook.cgr.bin dynamic-kitchen.cgr.bin"
 capnp eval -o json "$ROOT/schema/dynamic-kitchen.capnp" extremeConst >"$FIX/eval-json/extremeConst.json"
 capnp eval --short -o json "$ROOT/schema/dynamic-kitchen.capnp" extremeConst >"$FIX/eval-json/extremeConst.short.json"
 EVAL_JSON_FILES="$EVAL_JSON_FILES eval-json/extremeConst.json eval-json/extremeConst.short.json"

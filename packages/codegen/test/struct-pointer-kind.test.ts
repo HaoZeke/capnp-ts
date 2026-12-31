@@ -1,7 +1,7 @@
 /**
  * Struct pointer getters pass the wire kind to getP.
  *
- * The CI test job installs Cap'n Proto 1.4.0 before bun test, so a missing
+ * The CI test job installs Cap'n Proto 1.6.1 before bun test, so a missing
  * CLI fails this file. Other suites may skip live capnp checks.
  */
 import { describe, expect, test } from "bun:test";
@@ -65,7 +65,7 @@ describe("struct pointer kind", () => {
       "rest",
     );
     expect(src).toContain(
-      "export function Root_getNums(ptr: Ptr): Ptr {\n  return ptr.readListPointer(0) as Ptr;\n}",
+      "export function Root_getNums(ptr: Ptr): Ptr {\n  return ptr.readListPointer(0, null, 4) as Ptr;\n}",
     );
     expect(src).toContain(
       "export function Root_getCalc(ptr: Ptr): Calc_Capability {\n  return ptr.getP(1) as Calc_Capability;\n}",
@@ -73,5 +73,17 @@ describe("struct pointer kind", () => {
     expect(src).toContain(
       "export function Root_getRaw(ptr: Ptr): CapnpAnyPointer {\n  return ptr.getAnyPointer(2) as CapnpAnyPointer;\n}",
     );
+  });
+
+  test("list getters pass the element size of the schema type", async () => {
+    const src = await emit(
+      "@0x8a7b6c5d4e3f2011;\nstruct Item { n @0 :UInt32; }\nenum Color { red @0; }\nstruct Root { flags @0 :List(Bool); colors @1 :List(Color); items @2 :List(Item); names @3 :List(Text); wide @4 :List(Float64) = [1.5]; }\n",
+      "sizes",
+    );
+    expect(src).toContain("return ptr.readListPointer(0, null, 1) as Ptr;");
+    expect(src).toContain("return ptr.readListPointer(1, null, 3) as Ptr;");
+    expect(src).toContain("return ptr.readListPointer(2, null, 7) as Ptr;");
+    expect(src).toContain("return ptr.readListPointer(3, null, 6) as Ptr;");
+    expect(src).toContain("return ptr.readListPointer(4, ROOT_WIDE_DEFAULT_PTR, 5) as Ptr;");
   });
 });

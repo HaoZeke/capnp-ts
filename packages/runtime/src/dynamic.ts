@@ -14,6 +14,9 @@ import {
 } from "./builder.ts";
 import { writeData, writeTextBytes } from "./blob.ts";
 import { deepCopyPtrToSlot } from "./copy.ts";
+import { recoveringCopyRead } from "./copy-reads.ts";
+import { nestingLimitMessage } from "./limits.ts";
+import { hiOf, loOf } from "./halves.ts";
 import { writeCap, zeroObject, zeroPointerAndFars } from "./zero-object.ts";
 import {
   bitsToF32,
@@ -43,7 +46,8 @@ import {
   structDataFieldInRange,
 } from "./kinds.ts";
 import { Message, Ptr } from "./message.ts";
-import { wpCompositeElementCount, wpMakeFar, wpMakeList, wpMakeStruct } from "./pointer.ts";
+import { type MessageSize, totalSize } from "./size.ts";
+import { wpCompositeElementCount } from "./pointer.ts";
 import {
   AppliedAnnotation,
   ConstSchema,
@@ -58,7 +62,15 @@ import {
   Type,
   TypeKind,
 } from "./schema.ts";
-import { decodeUtf8, encodeUtf8 } from "./wire-text.ts";
+import { decodeUtf8, encodeUtf8, textNotNulMessage } from "./wire-text.ts";
+import {
+  allocCompositeAtSlot,
+  assertWritableListKind,
+  assertWritablePrimitiveListShape,
+  assertWritableStructListShape,
+  builderMessageView,
+  upgradeStructListAt,
+} from "./list-write.ts";
 
 export const HasMode = {
   NON_NULL: "nonNull",
@@ -98,6 +110,20 @@ const UINT32_MAX = 4294967295n;
 const UINT64_MAX = 18446744073709551615n;
 
 const EMPTY_BYTES = new Uint8Array(0);
+const NOT_A_CAPABILITY =
+  "Schema mismatch: Message contains non-capability pointer where capability pointer was expected.";
+/** The capability C++ reads from a pointer of another kind once the error is reported. */
+const NOT_A_CAPABILITY_HOOK: DynamicCapabilityHook = {
+  call() {
+    throw new CapnpError("FAILED", "Calling capability extracted from a non-capability pointer.");
+  },
+};
+/** The capability C++ reads from a capability pointer that the cap table does not hold. */
+const INVALID_CAPABILITY_HOOK: DynamicCapabilityHook = {
+  call() {
+    throw new CapnpError("FAILED", "Calling invalid capability pointer.");
+  },
+};
 const ZERO_SEGMENT = new Uint8Array(8);
 
 function emptyMessageView(): Message {
@@ -105,21 +131,6 @@ function emptyMessageView(): Message {
     traversalWords: 1_073_741_824,
     depthLimit: 256,
   });
-}
-
-function builderMessageView(builder: MessageBuilder): Message {
-  const msg = Message.fromSegments(
-    builder.segs.map((s) => ({
-      data: s.data.subarray(0, s.words * WORD_BYTES),
-      words: s.words,
-    })),
-    {
-      traversalWords: 1_073_741_824,
-      depthLimit: 256,
-    },
-  );
-  msg.capSlots = builder.capSlots; // the builder's own cap table
-  return msg;
 }
 
 function checkSignedRange(v: bigint, min: bigint, max: bigint, label: string): void {
@@ -361,6 +372,8 @@ export type DynamicSetValue =
   | null
   | undefined;
 
+let anyPointerPayload: (v: DynamicValueReader) => Ptr | AnyPointerField;
+
 /** Read-only tagged dynamic value (models capnp::DynamicValue::Reader). */
 export class DynamicValueReader {
   readonly type: DynamicValueType;
@@ -468,6 +481,16 @@ export class DynamicValueReader {
 
   static fromAnyPointer(v: Ptr): DynamicValueReader {
     return new DynamicValueReader(DynamicValueType.ANY_POINTER, v);
+  }
+
+  /**
+   * AnyPointer field `index` of `parent`, which is not followed until it is
+   * read, like the C++ `AnyPointer::Reader` that `DynamicStruct::Reader::get`
+   * returns.
+   * @internal
+   */
+  static fromAnyPointerField(parent: Ptr, index: number): DynamicValueReader {
+    return new DynamicValueReader(DynamicValueType.ANY_POINTER, new AnyPointerField(parent, index));
   }
 
   static fromConst(constant: ConstSchema): DynamicValueReader {
@@ -659,9 +682,34 @@ export class DynamicValueReader {
     return this.payload as DynamicCapabilityClient;
   }
 
+  /**
+   * The `PtrKind` of an AnyPointer value, like C++
+   * `AnyPointer::Reader::getPointerType`. Far pointers are followed, but the
+   * target object is not read, so a pointer past the end of its segment
+   * still gives its kind. Throws `KIND` for a value of another type.
+   */
+  getPointerType(): number {
+    assertCapnp(
+      this.type === DynamicValueType.ANY_POINTER,
+      "KIND",
+      `expected anyPointer, got ${this.type}`,
+    );
+    const v = this.payload as Ptr | AnyPointerField;
+    return v instanceof AnyPointerField ? v.parent.pointerTypeP(v.index) : v.kind;
+  }
+
+  /**
+   * The pointer of an AnyPointer, struct or list value. An AnyPointer field
+   * is followed here, so a pointer that fails a check throws now.
+   */
+  static {
+    anyPointerPayload = (v) => v.payload as Ptr | AnyPointerField;
+  }
+
   asAnyPointer(): Ptr {
     if (this.type === DynamicValueType.ANY_POINTER) {
-      return this.payload as Ptr;
+      const v = this.payload as Ptr | AnyPointerField;
+      return v instanceof AnyPointerField ? v.resolve() : v;
     }
     if (this.type === DynamicValueType.STRUCT) {
       return (this.payload as DynamicStructReader).ptr;
@@ -671,6 +719,68 @@ export class DynamicValueReader {
     }
     throw new CapnpError("KIND", `expected pointer value, got ${this.type}`);
   }
+}
+
+/** An AnyPointer struct field or list element, followed on the first `resolve`. */
+class AnyPointerField {
+  readonly parent: Ptr;
+  readonly index: number;
+  private resolved: Ptr | null = null;
+
+  constructor(parent: Ptr, index: number) {
+    this.parent = parent;
+    this.index = index;
+  }
+
+  resolve(): Ptr {
+    this.resolved ??= this.read("any");
+    return this.resolved;
+  }
+
+  private read(expected?: "copy" | "any"): Ptr {
+    const parent = this.parent;
+    return parent.kind === PtrKind.List
+      ? parent.listGetPointerElement(this.index, expected)
+      : parent.getP(this.index, expected);
+  }
+
+  /** The slot read as C++ `copyPointer` reads it, which checks the nesting limit for a byte list too. */
+  forCopy(): Ptr {
+    const parent = this.parent;
+    const m = parent.msg;
+    if (m.onRecoverable === undefined) return this.read();
+    const depth = parent.depth < 0 ? -1 : parent.depth + 1;
+    if (depth < 0 || depth < m.depthLimit) return recoveringCopyRead(() => this.read("copy"));
+    // `copyPointer` checks the limit after a far hop, with the reader's text, and not for a capability.
+    const type = parent.pointerTypeP(this.index);
+    if (type === PtrKind.Cap) return this.read("any");
+    if (type === PtrKind.Struct || type === PtrKind.List) {
+      m.recoverMismatch(
+        "DEPTH",
+        nestingLimitMessage(m.depthLimit - depth),
+        type === PtrKind.Struct ? 1979 : 2000,
+      );
+    }
+    return Ptr.nullPtr(m, parent.seg, 0, depth);
+  }
+}
+
+/**
+ * Whether the list `p` is within the nesting limit. An AnyPointer read does
+ * not count a byte list against the limit, because it may be read as text or
+ * data. Opening it as a list does, as in C++ `readListPointer`.
+ */
+function listWithinNesting(p: Ptr, line: number): boolean {
+  if (p.kind !== PtrKind.List || p.depth < 0 || p.depth < p.msg.depthLimit) return true;
+  p.msg.recoverMismatch("DEPTH", nestingLimitMessage(p.msg.depthLimit - p.depth), line);
+  return false;
+}
+
+/** The source of a copy of the AnyPointer value `val`. */
+function anyPointerCopySource(val: DynamicValueReader): Ptr {
+  const v = anyPointerPayload(val);
+  if (v instanceof AnyPointerField) return v.forCopy();
+  return listWithinNesting(v, 2000) ? v : Ptr.nullPtr(v.msg, v.seg, 0, v.depth);
 }
 
 /** Mutable tagged dynamic value handle (models capnp::DynamicValue::Builder). */
@@ -900,7 +1010,11 @@ export function schemaValueToDynamic(
   }
 }
 
-function readPtrAsTextBytes(p: Ptr): Uint8Array {
+/**
+ * Text bytes before the NUL. With `onRecoverable` set, a missing NUL is
+ * reported there and `dflt` is read, as capnp-C++ reads the default.
+ */
+function readPtrAsTextBytes(p: Ptr, dflt: () => Uint8Array = () => new Uint8Array(0)): Uint8Array {
   if (p.kind === PtrKind.Null) return new Uint8Array(0);
   assertCapnp(
     p.kind === PtrKind.List && p.esize === ElemSize.Byte,
@@ -909,12 +1023,60 @@ function readPtrAsTextBytes(p: Ptr): Uint8Array {
   );
   const s = p.msg.segs[p.seg]!;
   const start = p.word * WORD_BYTES;
-  assertCapnp(
-    p.count > 0 && s.data[start + p.count - 1] === 0,
-    "TEXT",
-    "Text pointer is not NUL-terminated",
-  );
+  const last = p.count === 0 ? 0 : s.data[start + p.count - 1]!;
+  if (p.count === 0 || last !== 0) {
+    p.msg.recoverMismatch("TEXT", textNotNulMessage(p.count, last), p.count === 0 ? 2480 : 2487);
+    return dflt();
+  }
   return s.data.subarray(start, start + p.count - 1);
+}
+
+/**
+ * C++ `readCapabilityPointer`. The pointer word is not followed. A word that
+ * is not a capability, or a capability that the reader cap table does not
+ * hold, throws KIND. With `Message.onRecoverable` set it is reported instead
+ * and reads as a broken capability. Without the handler, a message with no
+ * cap table returns the index, where C++ throws.
+ */
+function readCapabilityField(
+  ptr: Ptr,
+  index: number,
+  schema: InterfaceSchema,
+): DynamicCapabilityClient {
+  if (ptr.kind !== PtrKind.Struct || !(index >= 0 && index < ptr.pwords)) {
+    return new DynamicCapabilityClient(schema, null);
+  }
+  return readCapabilityWord(ptr.msg, ptr.seg, ptr.word + ptr.dwords + index, schema);
+}
+
+/** `readCapabilityField` for the pointer word at `seg`/`word`. */
+function readCapabilityWord(
+  m: Message,
+  seg: number,
+  word: number,
+  schema: InterfaceSchema,
+): DynamicCapabilityClient {
+  const data = m.segs[seg]!.data;
+  const lo = loOf(data, word);
+  const hi = hiOf(data, word);
+  if ((lo | hi) === 0) return new DynamicCapabilityClient(schema, null);
+  if (lo !== WireKind.Cap) {
+    m.recover(NOT_A_CAPABILITY, "capnp/layout.c++:2234");
+    return new DynamicCapabilityClient(schema, null, NOT_A_CAPABILITY_HOOK);
+  }
+  const capIndex = hi >>> 0;
+  const slots = m.capSlots;
+  // A strict read of a message with no cap table keeps the index, which
+  // TextCodec and other readers of `fromFlat` messages use.
+  const missing =
+    slots === null
+      ? m.onRecoverable !== undefined
+      : capIndex >= slots.length || slots[capIndex] == null;
+  if (missing) {
+    m.recover("Message contains invalid capability pointer.", "capnp/layout.c++:2244");
+    return new DynamicCapabilityClient(schema, null, INVALID_CAPABILITY_HOOK);
+  }
+  return new DynamicCapabilityClient(schema, capIndex);
 }
 
 function readPtrAsData(p: Ptr, dflt: Uint8Array): Uint8Array {
@@ -1009,6 +1171,13 @@ export class DynamicOrphan {
       if (this.listSchema) {
         return DynamicValueReader.fromList(
           DynamicListReader.empty(this.listSchema),
+        );
+      }
+      if (this.type === DynamicValueType.TEXT) return DynamicValueReader.fromText("");
+      if (this.type === DynamicValueType.DATA) return DynamicValueReader.fromData(EMPTY_BYTES);
+      if (this.type === DynamicValueType.CAPABILITY && this.interfaceSchema) {
+        return DynamicValueReader.fromCapability(
+          new DynamicCapabilityClient(this.interfaceSchema, null),
         );
       }
       return DynamicValueReader.UNKNOWN;
@@ -1118,6 +1287,11 @@ export class DynamicStructReader {
 
   getSchema(): StructSchema {
     return this.schema;
+  }
+
+  /** C++ `DynamicStruct::Reader::totalSize()`. See {@link totalSize}. */
+  totalSize(): MessageSize {
+    return totalSize(this.ptr);
   }
 
   private resolveField(fieldOrName: StructField | string): StructField {
@@ -1285,16 +1459,12 @@ export class DynamicStructReader {
       }
       case TypeKind.Text: {
         const p = slotPtr("text");
-        if (p.isNull) {
-          if (dval.which === "text") {
-            return DynamicValueReader.fromTextBytes(readPtrAsTextBytes(dval.ptr));
-          }
-          if (dval.which === "anyPointer" && !dval.ptr.isNull) {
-            return DynamicValueReader.fromTextBytes(readPtrAsTextBytes(dval.ptr));
-          }
-          return DynamicValueReader.fromText("");
-        }
-        return DynamicValueReader.fromTextBytes(readPtrAsTextBytes(p));
+        const textDefault = (): Uint8Array =>
+          dval.which === "text" || (dval.which === "anyPointer" && !dval.ptr.isNull)
+            ? readPtrAsTextBytes(dval.ptr)
+            : new Uint8Array(0);
+        if (p.isNull) return DynamicValueReader.fromTextBytes(textDefault());
+        return DynamicValueReader.fromTextBytes(readPtrAsTextBytes(p, textDefault));
       }
       case TypeKind.Data: {
         const p = slotPtr("data");
@@ -1318,32 +1488,22 @@ export class DynamicStructReader {
         return DynamicValueReader.fromList(
           new DynamicListReader(
             t.asList(),
-            this.ptr.readListPointer(field.offset, pointerFallback("list")),
+            this.ptr.readListPointer(
+              field.offset,
+              pointerFallback("list"),
+              expectedListSize(t.asList().getElementType().whichCode),
+            ),
           ),
         );
-      case TypeKind.Interface: {
-        const p = slotPtr();
-        if (p.isNull) {
-          return DynamicValueReader.fromCapability(
-            new DynamicCapabilityClient(t.asInterface(), null),
-          );
-        }
-        assertCapnp(
-          p.kind === PtrKind.Cap,
-          "KIND",
-          `expected capability pointer for '${field.name}'`,
-        );
+      case TypeKind.Interface:
         return DynamicValueReader.fromCapability(
-          new DynamicCapabilityClient(t.asInterface(), p.count),
+          readCapabilityField(this.ptr, field.offset, t.asInterface()),
         );
-      }
-      case TypeKind.AnyPointer: {
-        const p = this.ptr.getAnyPointer(field.offset);
-        if (p.isNull && dval.which === "anyPointer" && !dval.ptr.isNull) {
+      case TypeKind.AnyPointer:
+        if (dval.which === "anyPointer" && !dval.ptr.isNull && this.ptr.isNullP(field.offset)) {
           return DynamicValueReader.fromAnyPointer(dval.ptr);
         }
-        return DynamicValueReader.fromAnyPointer(p);
-      }
+        return DynamicValueReader.fromAnyPointerField(this.ptr, field.offset);
       default:
         return DynamicValueReader.UNKNOWN;
     }
@@ -1374,6 +1534,14 @@ export class DynamicStructBuilder {
       this.sb.pwords,
     );
     return new DynamicStructReader(this.schema, p);
+  }
+
+  /** C++ `DynamicStruct::Builder::totalSize()`. A builder has no nesting limit. */
+  totalSize(): MessageSize {
+    const msg = builderMessageView(this.sb.builder);
+    return totalSize(
+      Ptr.struct(msg, this.sb.seg, this.sb.word, this.sb.dwords, this.sb.pwords, -1),
+    );
   }
 
   private resolveField(fieldOrName: StructField | string): StructField {
@@ -1481,7 +1649,7 @@ export class DynamicStructBuilder {
             new DynamicStructBuilder(subSchema, childSb),
           );
         }
-        assertCapnp(resolved.kind === PtrKind.Struct, "KIND", "slot is not a struct");
+        assertWritableStructKind(resolved);
         if (
           resolved.dwords < subSchema.dataWordCount ||
           resolved.pwords < subSchema.pointerCount
@@ -1551,7 +1719,6 @@ export class DynamicStructBuilder {
             DynamicListBuilder.empty(this.sb.builder, listSchema),
           );
         }
-        assertCapnp(resolved.kind === PtrKind.List, "KIND", "slot is not a list");
         if (listSchema.getElementType().isStruct()) {
           const upgraded = upgradeStructListAtSlot(
             this.sb.builder,
@@ -1573,14 +1740,20 @@ export class DynamicStructBuilder {
         );
       }
       case TypeKind.Text:
-        return new DynamicValueBuilder(
-          DynamicValueType.TEXT,
-          this.asReader().get(field).asText(),
+        return writableBlobValue(
+          this.sb.builder,
+          slot,
+          true,
+          dval.which === "text" ? readPtrAsTextBytes(dval.ptr) : EMPTY_BYTES,
+          resolved,
         );
       case TypeKind.Data:
-        return new DynamicValueBuilder(
-          DynamicValueType.DATA,
-          this.asReader().get(field).asData(),
+        return writableBlobValue(
+          this.sb.builder,
+          slot,
+          false,
+          dval.which === "data" ? dval.value : EMPTY_BYTES,
+          resolved,
         );
       case TypeKind.Interface:
         return new DynamicValueBuilder(
@@ -1970,6 +2143,9 @@ export class DynamicStructBuilder {
       });
     }
 
+    // C++ opens a pointer field for writing before it disowns it, which checks
+    // the pointer kind, upgrades an older struct and copies a default.
+    this.get(field);
     const rawOrphan = this.sb.disown(field.offset);
     switch (t.whichCode) {
       case TypeKind.Struct:
@@ -2105,7 +2281,7 @@ function writeAnyPointerValue(
       deepCopyPtrToSlot(sb.builder, slot, val.asList().ptr, 0);
       return;
     case DynamicValueType.ANY_POINTER:
-      deepCopyPtrToSlot(sb.builder, slot, val.asAnyPointer(), 0);
+      deepCopyPtrToSlot(sb.builder, slot, anyPointerCopySource(val), 0);
       return;
     case DynamicValueType.CAPABILITY:
       writeCap(sb.builder, slot.seg, slot.word, val.asCapability().isNull ? null : val.asCapability());
@@ -2128,6 +2304,85 @@ function copyDynamicStructFields(
       dst.set(f, src.get(f));
     }
   }
+}
+
+function wireKindOf(resolved: Orphan): number {
+  if (resolved.kind === PtrKind.Struct) return WireKind.Struct;
+  return resolved.kind === PtrKind.List ? WireKind.List : WireKind.Cap;
+}
+
+/** C++ `getWritableStructPointer` refuses an existing pointer that is not a struct. */
+function assertWritableStructKind(resolved: Orphan): void {
+  if (resolved.kind === PtrKind.Struct) return;
+  throw new CapnpError(
+    "KIND",
+    `expected oldRef->kind() == WirePointer::STRUCT [${wireKindOf(resolved)} == 0]; Schema mismatch: Message contains non-struct pointer where struct pointer was expected.`,
+  );
+}
+
+/**
+ * C++ `getWritableTextPointer` and `getWritableDataPointer`. A null pointer
+ * takes a copy of a nonempty default. Any other pointer must be a list of
+ * bytes, and Text must end in NUL.
+ */
+function writableBlobValue(
+  builder: MessageBuilder,
+  slot: BuilderPointer,
+  isText: boolean,
+  dflt: Uint8Array,
+  resolved: Orphan = builder.resolveSlot(slot),
+): DynamicValueBuilder {
+  const what = isText ? "Text" : "Data";
+  let bytes: Uint8Array = EMPTY_BYTES;
+  if (resolved.isNull && dflt.length > 0) {
+    if (isText) writeTextBytes(slot, dflt);
+    else writeData(slot, dflt);
+    resolved = builder.resolveSlot(slot);
+  }
+  if (!resolved.isNull) {
+    if (resolved.kind !== PtrKind.List) {
+      throw new CapnpError(
+        "KIND",
+        `expected ref->kind() == WirePointer::LIST [${wireKindOf(resolved)} == 1]; Schema mismatch: Called get${what}{Field,Element}() but existing pointer is not a list.`,
+      );
+    }
+    if (resolved.esize !== ElemSize.Byte) {
+      throw new CapnpError(
+        "KIND",
+        `expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Called get${what}{Field,Element}() but existing list pointer is not byte-sized.`,
+      );
+    }
+    const start = resolved.word * WORD_BYTES;
+    bytes = builder.segBytes(resolved.seg).subarray(start, start + resolved.count);
+    if (isText) {
+      if (resolved.count === 0) {
+        throw new CapnpError("TEXT", "zero-size blob can't be text (need NUL terminator)");
+      }
+      const last = bytes[resolved.count - 1]!;
+      if (last !== 0) {
+        throw new CapnpError(
+          "TEXT",
+          `expected *(bptr + *size) == '\\0' [${last} == ${String.fromCharCode(0)}]; Text blob missing NUL terminator.`,
+        );
+      }
+      bytes = bytes.subarray(0, resolved.count - 1);
+    }
+  }
+  return isText
+    ? new DynamicValueBuilder(DynamicValueType.TEXT, DynamicValueReader.fromTextBytes(bytes).asText())
+    : new DynamicValueBuilder(DynamicValueType.DATA, bytes);
+}
+
+/** C++ `getWritableListPointer` checks for an existing struct list opened as a list of `kind`. */
+function assertWritableStructList(kind: number, dataWords: number, pointerWords: number): void {
+  const [bits, pointers] = expectedListShape(kind);
+  assertWritableStructListShape(bits, pointers, kind === TypeKind.Bool, dataWords, pointerWords);
+}
+
+/** C++ `getWritableListPointer` checks for an existing list of `esize` opened as a list of `kind`. */
+function assertWritablePrimitiveList(kind: number, esize: number): void {
+  const [bits, pointers] = expectedListShape(kind);
+  assertWritablePrimitiveListShape(bits, pointers, kind === TypeKind.Bool, esize);
 }
 
 /**
@@ -2164,6 +2419,39 @@ function expectedListShape(kind: number): [bits: number, pointers: number] {
   }
 }
 
+/** The `ElemSize` a list reader expects for an element type, as C++ `elementSizeForType`. */
+function expectedListSize(kind: number): ElemSize {
+  switch (kind) {
+    case TypeKind.Void:
+      return ElemSize.Void;
+    case TypeKind.Bool:
+      return ElemSize.Bit;
+    case TypeKind.Int8:
+    case TypeKind.UInt8:
+      return ElemSize.Byte;
+    case TypeKind.Int16:
+    case TypeKind.UInt16:
+    case TypeKind.Enum:
+      return ElemSize.TwoBytes;
+    case TypeKind.Int32:
+    case TypeKind.UInt32:
+    case TypeKind.Float32:
+      return ElemSize.FourBytes;
+    case TypeKind.Int64:
+    case TypeKind.UInt64:
+    case TypeKind.Float64:
+      return ElemSize.EightBytes;
+    case TypeKind.Text:
+    case TypeKind.Data:
+    case TypeKind.List:
+    case TypeKind.Interface:
+    case TypeKind.AnyPointer:
+      return ElemSize.Pointer;
+    default:
+      return ElemSize.Composite;
+  }
+}
+
 /** Read-only view over a list governed by a ListSchema, supporting list evolution. */
 export class DynamicListReader implements Iterable<DynamicValueReader> {
   readonly schema: ListSchema;
@@ -2176,11 +2464,12 @@ export class DynamicListReader implements Iterable<DynamicValueReader> {
       "expected list or null pointer",
     );
     this.schema = schema;
-    this.ptr = ptr;
-    if (ptr.kind === PtrKind.List) {
-      const [bits, pointers] = expectedListShape(schema.getElementType().whichCode);
-      ptr.assertListCompat(bits, pointers);
-    }
+    const [bits, pointers] = expectedListShape(schema.getElementType().whichCode);
+    // With onRecoverable set a failure is reported and the list reads as empty.
+    this.ptr =
+      ptr.kind !== PtrKind.List || (listWithinNesting(ptr, 2277) && ptr.checkListCompat(bits, pointers))
+        ? ptr
+        : Ptr.nullPtr(ptr.msg, ptr.seg, 0, ptr.depth);
   }
 
   static empty(schema: ListSchema): DynamicListReader {
@@ -2322,21 +2611,15 @@ export class DynamicListReader implements Iterable<DynamicValueReader> {
         );
       }
       case TypeKind.Interface: {
-        const p = this.ptr.listGetPointerElement(index);
-        if (p.isNull) {
-          return DynamicValueReader.fromCapability(
-            new DynamicCapabilityClient(elemType.asInterface(), null),
-          );
-        }
-        assertCapnp(p.kind === PtrKind.Cap, "KIND", "expected capability pointer");
+        // The constructor accepts a pointer list or a struct list with a pointer.
+        const p = this.ptr;
+        const word = isComposite ? p.word + index * p.stepWords + p.dwords : p.word + index;
         return DynamicValueReader.fromCapability(
-          new DynamicCapabilityClient(elemType.asInterface(), p.count),
+          readCapabilityWord(p.msg, p.seg, word, elemType.asInterface()),
         );
       }
-      case TypeKind.AnyPointer: {
-        const p = this.ptr.listGetPointerElement(index, "any");
-        return DynamicValueReader.fromAnyPointer(p);
-      }
+      case TypeKind.AnyPointer:
+        return DynamicValueReader.fromAnyPointerField(this.ptr, index);
       default:
         return DynamicValueReader.UNKNOWN;
     }
@@ -2440,11 +2723,14 @@ export class DynamicListBuilder implements Iterable<DynamicValueBuilder> {
     schema: ListSchema,
     orphan: Orphan,
   ): DynamicListBuilder {
+    const elementType = schema.getElementType();
+    assertWritableListKind(orphan, elementType.isStruct());
     if (orphan.esize === ElemSize.Composite) {
       const tag = builder.loadW(orphan.seg, orphan.word);
       const nelem = wpCompositeElementCount(tag);
       const dw = Number((tag >> 32n) & 0xffffn);
       const pw = Number((tag >> 48n) & 0xffffn);
+      if (!elementType.isStruct()) assertWritableStructList(elementType.whichCode, dw, pw);
       return new DynamicListBuilder({
         builder,
         schema,
@@ -2456,6 +2742,7 @@ export class DynamicListBuilder implements Iterable<DynamicValueBuilder> {
         elemPwords: pw,
       });
     }
+    if (!elementType.isStruct()) assertWritablePrimitiveList(elementType.whichCode, orphan.esize);
     return new DynamicListBuilder({
       builder,
       schema,
@@ -2479,55 +2766,12 @@ export class DynamicListBuilder implements Iterable<DynamicValueBuilder> {
     cppPlace = false,
     reserved?: ReturnType<MessageBuilder["allocLikeCpp"]>,
   ): DynamicListBuilder {
-    // cppPlace leaves the old body for the caller to copy and then clear.
-    if (!cppPlace) zeroObject(builder, slot.seg, slot.word);
-    const step = dw + pw;
-    const contentWords = compositeContentWords(count, step);
-    let tagSeg: number;
-    let tagWord: number;
-    if (cppPlace) {
-      const alloc = reserved ?? builder.allocLikeCpp(slot.seg, 1 + contentWords);
-      tagSeg = alloc.seg;
-      tagWord = alloc.word;
-      if (alloc.pad) {
-        const off = tagWord - alloc.pad.word - 1;
-        builder.storeW(
-          alloc.pad.seg,
-          alloc.pad.word,
-          wpMakeList(off, ElemSize.Composite, contentWords),
-        );
-        builder.storeW(
-          slot.seg,
-          slot.word,
-          wpMakeFar(false, alloc.pad.word, alloc.pad.seg),
-        );
-      } else {
-        builder.writeListPtr(
-          slot.seg,
-          slot.word,
-          tagSeg,
-          tagWord,
-          ElemSize.Composite,
-          contentWords,
-        );
-      }
-    } else {
-      ({ seg: tagSeg, word: tagWord } = builder.allocWords(1 + contentWords));
-      builder.writeListPtr(
-        slot.seg,
-        slot.word,
-        tagSeg,
-        tagWord,
-        ElemSize.Composite,
-        contentWords,
-      );
-    }
-    builder.storeW(tagSeg, tagWord, wpMakeStruct(count | 0, dw, pw));
+    const at = allocCompositeAtSlot(builder, slot, count, dw, pw, cppPlace, reserved);
     return new DynamicListBuilder({
       builder,
       schema,
-      seg: tagSeg,
-      word: tagWord + 1,
+      seg: at.seg,
+      word: at.tag + 1,
       esize: ElemSize.Composite,
       count,
       elemDwords: dw,
@@ -2711,6 +2955,11 @@ export class DynamicListBuilder implements Iterable<DynamicValueBuilder> {
         DynamicValueType.ANY_POINTER,
         new BuilderPointer(this.builder, this.seg, this.pointerWord(index)),
       );
+    }
+
+    if (elemType.isText() || elemType.isData()) {
+      const slot = new BuilderPointer(this.builder, this.seg, this.pointerWord(index));
+      return writableBlobValue(this.builder, slot, elemType.isText(), EMPTY_BYTES);
     }
 
     const r = this.asReader().get(index);
@@ -3019,6 +3268,7 @@ export class DynamicListBuilder implements Iterable<DynamicValueBuilder> {
       return new DynamicOrphan({ type: r.getType(), scalarReader: r });
     }
 
+    this.get(index);
     const slot = new BuilderPointer(this.builder, this.seg, this.pointerWord(index));
     const rawOrphan = this.builder.disown(slot);
     if (elemType.isList()) {
@@ -3254,7 +3504,7 @@ export function readDynamicRoot(
   msg: Message,
   schema: StructSchema,
 ): DynamicStructReader {
-  return new DynamicStructReader(schema, msg.root());
+  return new DynamicStructReader(schema, msg.root("struct"));
 }
 
 /** Allocate and return a root DynamicStructBuilder on a fresh MessageBuilder. */
@@ -3266,196 +3516,22 @@ export function initDynamicRoot(
   return new DynamicStructBuilder(schema, sb);
 }
 
-/**
- * Check the upgraded size and reserve its words. Both can throw. The caller
- * clears the old pointer only after this returns, so a throw leaves that word.
- */
-function reserveUpgradedList(
-  builder: MessageBuilder,
-  slotSeg: number,
-  count: number,
-  dw: number,
-  pw: number,
-): ReturnType<MessageBuilder["allocLikeCpp"]> {
-  const words = compositeContentWords(count, dw + pw);
-  return builder.allocLikeCpp(slotSeg, 1 + words);
-}
-
+/** Open the struct list at `slot` for writing, upgrading it as C++ does. */
 function upgradeStructListAtSlot(
   builder: MessageBuilder,
   slot: BuilderPointer,
   listSchema: ListSchema,
   resolved: Orphan,
 ): DynamicListBuilder | null {
-  const subSchema = listSchema.getStructElementType();
-
-  if (resolved.esize === ElemSize.Composite) {
-    const tag = builder.loadW(resolved.seg, resolved.word);
-    const nelem = wpCompositeElementCount(tag);
-    const dw = Number((tag >> 32n) & 0xffffn);
-    const pw = Number((tag >> 48n) & 0xffffn);
-    if (dw >= subSchema.dataWordCount && pw >= subSchema.pointerCount) {
-      return null;
-    }
-
-    const newDw = Math.max(dw, subSchema.dataWordCount);
-    const newPw = Math.max(pw, subSchema.pointerCount);
-    const reserved = reserveUpgradedList(builder, slot.seg, nelem, newDw, newPw);
-    const oldPtr = builder.loadW(slot.seg, slot.word);
-    const oldOrphan = builder.disown(slot);
-    const lb = DynamicListBuilder.allocateCompositeAtSlot(
-      builder,
-      slot,
-      listSchema,
-      nelem,
-      newDw,
-      newPw,
-      true,
-      reserved,
-    );
-    const oldStep = dw + pw;
-    const newStep = newDw + newPw;
-    const dstSeg = builder.segBytes(lb.seg);
-    const srcSeg = builder.segBytes(oldOrphan.seg);
-    for (let i = 0; i < nelem; i++) {
-      const srcElWord = oldOrphan.word + 1 + i * oldStep;
-      const dstElWord = lb.word + i * newStep;
-      if (dw > 0) {
-        dstSeg.set(
-          srcSeg.subarray(srcElWord * WORD_BYTES, (srcElWord + dw) * WORD_BYTES),
-          dstElWord * WORD_BYTES,
-        );
-      }
-      for (let k = 0; k < pw; k++) {
-        transferUpgradedPointer(
-          builder,
-          lb.seg,
-          dstElWord + newDw + k,
-          oldOrphan.seg,
-          srcElWord + dw + k,
-        );
-      }
-    }
-    clearOldList(builder, slot, oldPtr);
-    oldOrphan.consume();
-    return lb;
-  }
-
-  if (resolved.esize === ElemSize.Bit) {
-    throw new CapnpError("KIND", "List(Bool) cannot upgrade to struct list");
-  }
-
-  const elemBytes =
-    resolved.esize === ElemSize.Byte
-      ? 1
-      : resolved.esize === ElemSize.TwoBytes
-        ? 2
-        : resolved.esize === ElemSize.FourBytes
-          ? 4
-          : resolved.esize === ElemSize.EightBytes
-            ? 8
-            : 0;
-  const nelem = resolved.count;
-  const newDw = Math.max(subSchema.dataWordCount, elemBytes > 0 ? 1 : 0);
-  const newPw = Math.max(
-    subSchema.pointerCount,
-    resolved.esize === ElemSize.Pointer ? 1 : 0,
-  );
-  const reserved = reserveUpgradedList(builder, slot.seg, nelem, newDw, newPw);
-  const oldPtr = builder.loadW(slot.seg, slot.word);
-  const oldOrphan = builder.disown(slot);
-  const lb = DynamicListBuilder.allocateCompositeAtSlot(
+  const sub = listSchema.getStructElementType();
+  const at = upgradeStructListAt(builder, slot, resolved, sub.dataWordCount, sub.pointerCount);
+  if (at === null) return null;
+  const words = compositeContentWords(at.count, at.dwords + at.pwords);
+  return DynamicListBuilder.fromResolvedOrphan(
     builder,
-    slot,
     listSchema,
-    nelem,
-    newDw,
-    newPw,
-    true,
-    reserved,
+    Orphan.list(builder, at.seg, at.tag, ElemSize.Composite, words),
   );
-  const newStep = newDw + newPw;
-  if (resolved.esize === ElemSize.Pointer) {
-    for (let i = 0; i < nelem; i++) {
-      transferUpgradedPointer(
-        builder,
-        lb.seg,
-        lb.word + i * newStep + newDw,
-        oldOrphan.seg,
-        oldOrphan.word + i,
-      );
-    }
-  } else if (elemBytes > 0) {
-    const srcSeg = builder.segBytes(oldOrphan.seg);
-    const dstSeg = builder.segBytes(lb.seg);
-    for (let i = 0; i < nelem; i++) {
-      const srcOff = oldOrphan.word * WORD_BYTES + i * elemBytes;
-      const dstOff = (lb.word + i * newStep) * WORD_BYTES;
-      dstSeg.set(srcSeg.subarray(srcOff, srcOff + elemBytes), dstOff);
-    }
-  }
-  clearOldList(builder, slot, oldPtr);
-  oldOrphan.consume();
-  return lb;
-}
-
-/** Zero the list that was copied away. zeroObject follows the old pointer. */
-function clearOldList(builder: MessageBuilder, slot: BuilderPointer, oldPtr: bigint): void {
-  const kept = builder.loadW(slot.seg, slot.word);
-  builder.storeW(slot.seg, slot.word, oldPtr);
-  zeroObject(builder, slot.seg, slot.word);
-  builder.storeW(slot.seg, slot.word, kept);
-}
-
-/**
- * Move one element pointer the way `transferPointer` does. A far pointer is
- * copied as-is. A near pointer that changes segment gets a landing pad only
- * when the source segment still has capacity, otherwise a double-far pad.
- */
-function transferUpgradedPointer(
-  builder: MessageBuilder,
-  dstSeg: number,
-  dstWord: number,
-  srcSeg: number,
-  srcWord: number,
-): void {
-  const w = builder.loadW(srcSeg, srcWord);
-  const orphan = builder.disown(new BuilderPointer(builder, srcSeg, srcWord));
-  const kind = Number(w & 3n);
-  if (w === 0n || (kind !== WireKind.Struct && kind !== WireKind.List)) {
-    builder.storeW(dstSeg, dstWord, w);
-    orphan.consume();
-    return;
-  }
-  if (dstSeg === srcSeg) {
-    builder.adopt(new BuilderPointer(builder, dstSeg, dstWord), orphan);
-    return;
-  }
-  const padWord = builder.allocWithin(srcSeg, 1);
-  if (padWord !== null) {
-    const off = orphan.word - padWord - 1;
-    builder.storeW(
-      srcSeg,
-      padWord,
-      orphan.kind === PtrKind.Struct
-        ? wpMakeStruct(off, orphan.dwords, orphan.pwords)
-        : wpMakeList(off, orphan.esize, orphan.count),
-    );
-    builder.storeW(dstSeg, dstWord, wpMakeFar(false, padWord, srcSeg));
-    orphan.consume();
-    return;
-  }
-  const pad = builder.allocArena(2);
-  builder.storeW(pad.seg, pad.word, wpMakeFar(false, orphan.word, orphan.seg));
-  builder.storeW(
-    pad.seg,
-    pad.word + 1,
-    orphan.kind === PtrKind.Struct
-      ? wpMakeStruct(0, orphan.dwords, orphan.pwords)
-      : wpMakeList(0, orphan.esize, orphan.count),
-  );
-  builder.storeW(dstSeg, dstWord, wpMakeFar(true, pad.word, pad.seg));
-  orphan.consume();
 }
 
 /** Deep-copy a DynamicStructReader as the root of a fresh MessageBuilder. */
