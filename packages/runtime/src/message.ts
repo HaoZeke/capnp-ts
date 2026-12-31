@@ -682,9 +682,10 @@ function enforceNesting(m: Message, depth: number, expected?: Expect): void {
 }
 
 /**
- * A malformed pointer met by a read. A list, text or data read reports it
- * through `recoverMismatch`, so with `onRecoverable` set it goes on with the
- * default as capnp-C++ does. Other reads throw. False once reported.
+ * A malformed pointer met by a read. A struct, list, text or data read
+ * reports it through `recoverMismatch`, so with `onRecoverable` set it goes
+ * on with the default as capnp-C++ does. Other reads throw. False once
+ * reported.
  */
 function readFault(
   m: Message,
@@ -693,9 +694,7 @@ function readFault(
   description: string,
   line: number,
 ): false {
-  if (expected !== "list" && expected !== "text" && expected !== "data") {
-    throw new CapnpError(code, description);
-  }
+  if (!isTypedRead(expected)) throw new CapnpError(code, description);
   m.recoverMismatch(code, description, line);
   return false;
 }
@@ -726,13 +725,39 @@ function chargeRead(
   if (
     words <= m.traversalLeft ||
     handler === undefined ||
-    (expected !== "list" && expected !== "text" && expected !== "data")
+    !isTypedRead(expected)
   ) {
     chargeWords(m, words);
     return true;
   }
   handler({ description: TRAVERSAL_MSG, location: "capnp/arena.c++:153" });
   return readFault(m, expected, "BOUNDS", description, line);
+}
+
+/** The nesting check of C++ `readStructPointer` or `readListPointer`. */
+function nestingLine(expected: "struct" | "list"): number {
+  return expected === "struct" ? 2186 : 2277;
+}
+
+/**
+ * The bounds check of a struct body of `words` words at `seg`/`start`, which
+ * charges the words. False once a fault is reported.
+ */
+function structInBounds(
+  m: Message,
+  seg: number,
+  start: number,
+  words: number,
+  expected: Expect | undefined,
+): boolean {
+  if (
+    words > 0 &&
+    (!wordInBounds(m, seg, start, expected, STRUCT_OOB, 2204) ||
+      !wordInBounds(m, seg, start + words - 1, expected, STRUCT_OOB, 2204))
+  ) {
+    return false;
+  }
+  return chargeRead(m, words, expected, STRUCT_OOB, 2204);
 }
 
 /** `boundsWord` for a read that `readFault` may recover. */
@@ -878,8 +903,8 @@ function resolveWord(
     expected !== "any" &&
     (kind !== WireKind.Cap || expected === "copy")
   ) {
-    if (expected === "list") {
-      readFault(m, expected, "DEPTH", nestingLimitMessage(m.depthLimit - depth), 2277);
+    if (expected === "list" || expected === "struct") {
+      readFault(m, expected, "DEPTH", nestingLimitMessage(m.depthLimit - depth), nestingLine(expected));
       return Ptr.nullPtr(m, seg, word, depth);
     }
     enforceNesting(m, depth, expected);
@@ -931,12 +956,9 @@ function resolveWord(
         if (expected === "any") enforceNesting(m, depth);
         const dwords = dwordsOf(tagHi);
         const pwords = pwordsOf(tagHi);
-        if (dwords || pwords) {
-          const end = coff + dwords + pwords;
-          boundsWord(m, cseg, coff, STRUCT_OOB);
-          if (end > 0) boundsWord(m, cseg, end - 1, STRUCT_OOB);
+        if (!structInBounds(m, cseg, coff, dwords + pwords, expected)) {
+          return Ptr.nullPtr(m, seg, word, depth);
         }
-        chargeWords(m, dwords + pwords);
         if (copyReadLog.reads !== null && expected === "copy") {
           recordCopyObject(dwords + pwords, dwords + pwords);
         }
@@ -985,12 +1007,7 @@ function resolveWord(
     const body = word + 1 + offsetOf(lo);
     const dwords = dwordsOf(hi);
     const pwords = pwordsOf(hi);
-    if (dwords || pwords) {
-      const end = body + dwords + pwords;
-      boundsWord(m, seg, body, STRUCT_OOB);
-      if (end > 0) boundsWord(m, seg, end - 1, STRUCT_OOB);
-    }
-    chargeWords(m, dwords + pwords);
+    if (!structInBounds(m, seg, body, dwords + pwords, expected)) return Ptr.nullPtr(m, seg, word, depth);
     if (copyReadLog.reads !== null && expected === "copy") {
       recordCopyObject(dwords + pwords, dwords + pwords);
     }
@@ -1637,9 +1654,9 @@ export class Ptr {
   }
 
   /**
-   * `open` is C++ nestingLimit 0x7fffffff, applied before the check. A list
-   * default past the nesting limit is reported as C++ reports it, and reads
-   * as an empty list once recovered.
+   * `open` is C++ nestingLimit 0x7fffffff, applied before the check. A struct
+   * or list default past the nesting limit is reported as C++ reports it, and
+   * reads as an empty struct or list once recovered.
    */
   private finishDefault(fallback: Ptr | null, open: boolean, expected?: "struct" | "list"): Ptr {
     if (fallback === null || (fallback.kind !== PtrKind.Struct && fallback.kind !== PtrKind.List)) {
@@ -1647,8 +1664,9 @@ export class Ptr {
     }
     if (open) return Ptr.viewed(fallback, OPEN_DEPTH);
     const depth = this.depth + 1;
-    if (expected === "list" && depth >= this.msg.depthLimit) {
-      readFault(this.msg, expected, "DEPTH", nestingLimitMessage(this.msg.depthLimit - depth), 2277);
+    if (expected !== undefined && depth >= this.msg.depthLimit) {
+      const description = nestingLimitMessage(this.msg.depthLimit - depth);
+      readFault(this.msg, expected, "DEPTH", description, nestingLine(expected));
       return Ptr.nullPtr(this.msg, this.seg, 0, OPEN_DEPTH);
     }
     enforceNesting(this.msg, depth);

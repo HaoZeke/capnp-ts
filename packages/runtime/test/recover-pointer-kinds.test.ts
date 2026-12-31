@@ -93,6 +93,7 @@ function generated(h: Ptr, name: string): string {
 
 function run(field: string, kind: string, op: string): string {
   const msg = Message.fromFlat(setups.get(`${field}\t${kind}`)!);
+  msg.capSlots = [{}];
   const recs: string[] = [];
   const recover = op === "dyn" || op === "gen";
   if (recover) msg.onRecoverable = (e) => recs.push(`REC ${escape(e.description)} @ ${e.location}`);

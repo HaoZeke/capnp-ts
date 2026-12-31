@@ -14,6 +14,7 @@ import {
 } from "./builder.ts";
 import { writeData, writeTextBytes } from "./blob.ts";
 import { deepCopyPtrToSlot } from "./copy.ts";
+import { hiOf, loOf } from "./halves.ts";
 import { writeCap, zeroObject, zeroPointerAndFars } from "./zero-object.ts";
 import {
   bitsToF32,
@@ -112,6 +113,12 @@ const NOT_A_CAPABILITY =
 const NOT_A_CAPABILITY_HOOK: DynamicCapabilityHook = {
   call() {
     throw new CapnpError("FAILED", "Calling capability extracted from a non-capability pointer.");
+  },
+};
+/** The capability C++ reads from a capability pointer that the cap table does not hold. */
+const INVALID_CAPABILITY_HOOK: DynamicCapabilityHook = {
+  call() {
+    throw new CapnpError("FAILED", "Calling invalid capability pointer.");
   },
 };
 const ZERO_SEGMENT = new Uint8Array(8);
@@ -922,6 +929,39 @@ function readPtrAsTextBytes(p: Ptr, dflt: () => Uint8Array = () => new Uint8Arra
   return s.data.subarray(start, start + p.count - 1);
 }
 
+/**
+ * C++ `readCapabilityPointer` with `Message.onRecoverable` set. The pointer
+ * word is not followed. A word that is not a capability, or a capability
+ * that the reader cap table does not hold, is reported and reads as a broken
+ * capability.
+ */
+function recoverCapabilityField(
+  ptr: Ptr,
+  index: number,
+  schema: InterfaceSchema,
+): DynamicCapabilityClient {
+  if (ptr.kind !== PtrKind.Struct || !(index >= 0 && index < ptr.pwords)) {
+    return new DynamicCapabilityClient(schema, null);
+  }
+  const m = ptr.msg;
+  const data = m.segs[ptr.seg]!.data;
+  const word = ptr.word + ptr.dwords + index;
+  const lo = loOf(data, word);
+  const hi = hiOf(data, word);
+  if ((lo | hi) === 0) return new DynamicCapabilityClient(schema, null);
+  if (lo !== WireKind.Cap) {
+    m.recover(NOT_A_CAPABILITY, "capnp/layout.c++:2234");
+    return new DynamicCapabilityClient(schema, null, NOT_A_CAPABILITY_HOOK);
+  }
+  const capIndex = hi >>> 0;
+  const slots = m.capSlots;
+  if (slots === null || capIndex >= slots.length || slots[capIndex] == null) {
+    m.recover("Message contains invalid capability pointer.", "capnp/layout.c++:2244");
+    return new DynamicCapabilityClient(schema, null, INVALID_CAPABILITY_HOOK);
+  }
+  return new DynamicCapabilityClient(schema, capIndex);
+}
+
 function readPtrAsData(p: Ptr, dflt: Uint8Array): Uint8Array {
   if (p.kind === PtrKind.Null) return dflt;
   assertCapnp(
@@ -1334,18 +1374,18 @@ export class DynamicStructReader {
           ),
         );
       case TypeKind.Interface: {
+        if (this.ptr.msg.onRecoverable !== undefined) {
+          return DynamicValueReader.fromCapability(
+            recoverCapabilityField(this.ptr, field.offset, t.asInterface()),
+          );
+        }
         const p = slotPtr();
         if (p.isNull) {
           return DynamicValueReader.fromCapability(
             new DynamicCapabilityClient(t.asInterface(), null),
           );
         }
-        if (p.kind !== PtrKind.Cap) {
-          p.msg.recover(NOT_A_CAPABILITY, "capnp/layout.c++:2234");
-          return DynamicValueReader.fromCapability(
-            new DynamicCapabilityClient(t.asInterface(), null, NOT_A_CAPABILITY_HOOK),
-          );
-        }
+        if (p.kind !== PtrKind.Cap) throw new CapnpError("KIND", NOT_A_CAPABILITY);
         return DynamicValueReader.fromCapability(
           new DynamicCapabilityClient(t.asInterface(), p.count),
         );
