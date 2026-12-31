@@ -1942,13 +1942,15 @@ export class Ptr {
       return resolvePtr(this.msg, this.seg, this.word + i, this.childDepth(), 0, expected);
     }
     if (this.esize === ElemSize.Composite) {
+      const depth = this.elementDepth();
+      if (depth === null) return Ptr.nullPtr(this.msg, this.seg, 0, OPEN_DEPTH);
       return Ptr.struct(
         this.msg,
         this.seg,
         this.word + i * this.stepWords,
         this.dwords,
         this.pwords,
-        this.elementDepth(),
+        depth,
       );
     }
     throw new CapnpError("KIND");
@@ -1962,12 +1964,17 @@ export class Ptr {
 
   /**
    * Depth of a struct element. ListReader::getStructElement requires a
-   * remaining nesting budget and hands the element one level less.
+   * remaining nesting budget and hands the element one level less. Past the
+   * limit it throws, or with `onRecoverable` set it reports the limit and
+   * returns null, for which the caller reads an empty struct.
    */
-  private elementDepth(): number {
+  private elementDepth(): number | null {
     if (this.depth < 0) return this.depth;
     const depth = this.depth + 1;
-    enforceNesting(this.msg, depth);
+    if (depth >= this.msg.depthLimit) {
+      this.msg.recoverMismatch("DEPTH", nestingLimitMessage(this.msg.depthLimit - depth), 3165);
+      return null;
+    }
     return depth;
   }
 
@@ -2023,6 +2030,7 @@ export class Ptr {
     assertCapnp(this.kind === PtrKind.List, "KIND");
     const i = this.elementIndex(index);
     const depth = this.elementDepth();
+    if (depth === null) return Ptr.nullPtr(this.msg, this.seg, 0, OPEN_DEPTH);
 
     if (this.esize === ElemSize.Composite) {
       return Ptr.struct(

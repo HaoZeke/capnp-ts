@@ -118,3 +118,35 @@ describe("canonical error texts against capnp 1.6.1", () => {
     expect(isCanonical(Message.fromSegments([bytes(CAP_IN_TEXT_SLOT)]))).toBe(false);
   });
 });
+
+/**
+ * Root struct with 7 pointers; pointer 6 is a List(Struct) of 1 element with
+ * 1 data word (a = 5) and 1 pointer. C++ 1.6.1 `List<Struct>::Reader::operator[]`
+ * past the limit reports at capnp/layout.c++:3165 and reads an empty struct.
+ */
+const ELEMENT_A5 =
+  "00000000000007000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000017000000040000000100010005000000000000000000000000000000";
+
+describe("struct list element at the nesting limit against capnp 1.6.1", () => {
+  const read = (limit: number, recs?: string[]) => {
+    const msg = Message.fromSegments([bytes(ELEMENT_A5)], { depthLimit: limit });
+    if (recs) msg.onRecoverable = (e) => recs.push(`${e.location} ${e.description}`);
+    return msg.root().getP(6, "list").listGetStruct(0).getU32(0);
+  };
+
+  test("recovering reads an empty struct and reports the limit", () => {
+    const recs: string[] = [];
+    expect(read(2, recs)).toBe(0);
+    expect(recs).toEqual([`capnp/layout.c++:3165 ${CYCLES.slice("error ".length)}`]);
+  });
+
+  test("strict throws the limit", () => {
+    expect(result(() => String(read(2)))).toBe(CYCLES);
+  });
+
+  test("one more level reads the element", () => {
+    const recs: string[] = [];
+    expect(read(3, recs)).toBe(5);
+    expect(recs).toEqual([]);
+  });
+});
