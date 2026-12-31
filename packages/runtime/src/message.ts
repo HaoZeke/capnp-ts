@@ -179,6 +179,7 @@ export class Message {
   /**
    * Set while `canonicalize` reads the message as the C++ copy alone reads
    * it, after `totalSize`: copy reads charge only what `copyPointer` charges.
+   * @internal
    */
   copyOnly = false;
   /**
