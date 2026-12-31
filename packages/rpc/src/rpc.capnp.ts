@@ -839,7 +839,7 @@ export function Payload_setContent(ptr: StructBuilder, value: CapnpAnyPointer): 
 }
 
 export function Payload_getCapTable(ptr: Ptr): Ptr {
-  return ptr.readListPointer(1) as Ptr;
+  return ptr.readListPointer(1, null, 7) as Ptr;
 }
 
 export function Payload_getCapTableLen(ptr: Ptr): number {
@@ -874,7 +874,7 @@ export function PromisedAnswer_setQuestionId(ptr: StructBuilder, value: number, 
 }
 
 export function PromisedAnswer_getTransform(ptr: Ptr): Ptr {
-  return ptr.readListPointer(0) as Ptr;
+  return ptr.readListPointer(0, null, 7) as Ptr;
 }
 
 export function PromisedAnswer_getTransformLen(ptr: Ptr): number {

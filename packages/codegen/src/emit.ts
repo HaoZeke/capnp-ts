@@ -262,6 +262,35 @@ function buildOwnerFileMap(ast: CgrAst, byId: Map<bigint, NodeAst>): Map<bigint,
   return memo;
 }
 
+/** The `ElemSize` a list of `elem` is read as. */
+function listElementSize(elem: TypeAst): number {
+  switch (elem.which) {
+    case "void":
+      return 0;
+    case "bool":
+      return 1;
+    case "int8":
+    case "uint8":
+      return 2;
+    case "int16":
+    case "uint16":
+    case "enum":
+      return 3;
+    case "int32":
+    case "uint32":
+    case "float32":
+      return 4;
+    case "int64":
+    case "uint64":
+    case "float64":
+      return 5;
+    case "struct":
+      return 7;
+    default:
+      return 6;
+  }
+}
+
 function collectReferencedTypeIds(t: TypeAst, out: Set<bigint>): void {
   if (t.which === "list") {
     collectReferencedTypeIds(t.elementType, out);
@@ -1036,9 +1065,8 @@ function emitFieldGetter(
             : `ptr.readStructPointer(${off}, ${fallback})`;
         }
         if (t.which === "list") {
-          return fallback === null
-            ? `ptr.readListPointer(${off})`
-            : `ptr.readListPointer(${off}, ${fallback})`;
+          const size = listElementSize(t.elementType);
+          return `ptr.readListPointer(${off}, ${fallback ?? "null"}, ${size})`;
         }
         if (t.which === "anyPointer") return `ptr.getAnyPointer(${off})`;
         return `ptr.getP(${off}${kindArg})`;
