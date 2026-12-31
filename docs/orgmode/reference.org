@@ -1455,6 +1455,46 @@ compactFramed: boolean | undefined
 pack(input: Uint8Array, opts?: PackOptions): Uint8Array
 #+end_src
 
+**** capnp.PackedReadOptions
+#+begin_src text
+interface PackedReadOptions
+#+end_src
+
+***** capnp.PackedReadOptions.offset
+#+begin_src text
+offset: number | undefined
+#+end_src
+
+***** capnp.PackedReadOptions.traversalWords
+#+begin_src text
+traversalWords: number | undefined
+#+end_src
+
+**** capnp.PackedFrame
+#+begin_src text
+interface PackedFrame
+#+end_src
+
+***** capnp.PackedFrame.frame
+#+begin_src text
+frame: Uint8Array<ArrayBufferLike>
+#+end_src
+
+***** capnp.PackedFrame.end
+#+begin_src text
+end: number
+#+end_src
+
+**** capnp.readPackedFrame
+#+begin_src text
+readPackedFrame(input: Uint8Array, opts?: PackedReadOptions): PackedFrame
+#+end_src
+
+**** capnp.readPackedMessage
+#+begin_src text
+readPackedMessage(input: Uint8Array, opts?: PackedReadOptions & { depthLimit?: number; }): Message
+#+end_src
+
 **** capnp.unpack
 #+begin_src text
 unpack(input: Uint8Array, opts?: { maxWords?: number; }): Uint8Array

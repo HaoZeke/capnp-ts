@@ -361,18 +361,14 @@ function readEnd(input: Uint8Array, start: number, size: number): number {
   let pos = start;
   let left = size;
   while (left > 0) {
-    if (pos >= input.length) {
-      throw new CapnpError("PACKED", "Premature end of packed input.");
-    }
+    if (pos >= input.length) throw prematureEof();
     const tag = input[pos++]!;
     pos += PAYLOAD_BYTES[tag]!;
-    if (pos > input.length) throw new CapnpError("PACKED", "truncated tag payload");
+    if (pos > input.length) throw prematureEof();
     left -= WORD_BYTES;
     if (tag !== 0 && tag !== 0xff) continue;
 
-    if (pos >= input.length) {
-      throw new CapnpError("PACKED", tag === 0 ? "truncated zero run" : "truncated verbatim count");
-    }
+    if (pos >= input.length) throw prematureEof();
     const run = input[pos++]! * WORD_BYTES;
     if (run > left) {
       throw new CapnpError(
@@ -383,10 +379,15 @@ function readEnd(input: Uint8Array, start: number, size: number): number {
     left -= run;
     if (tag === 0xff) {
       pos += run;
-      if (pos > input.length) throw new CapnpError("PACKED", "truncated verbatim run");
+      if (pos > input.length) throw prematureEof();
     }
   }
   return pos;
+}
+
+/** What C++ throws when packed input ends inside a read, at a tag or inside one. */
+function prematureEof(): CapnpError {
+  return new CapnpError("PACKED", "Premature EOF");
 }
 
 /**
@@ -456,9 +457,14 @@ function expand(input: Uint8Array, start: number, end: number, size: number): Ui
  * `InputStreamMessageReader` does: the first word, the rest of the segment
  * table, then all segments at once.
  */
-function measureFrame(input: Uint8Array, maxWords: number): { end: number; size: number } {
-  let end = readEnd(input, 0, WORD_BYTES);
-  const first = expand(input, 0, end, WORD_BYTES);
+function measureFrame(
+  input: Uint8Array,
+  maxWords: number,
+  start = 0,
+  tooLarge: (words: number, maxWords: number) => CapnpError = wordCapError,
+): { end: number; size: number } {
+  let end = readEnd(input, start, WORD_BYTES);
+  const first = expand(input, start, end, WORD_BYTES);
   const others = loadU32(first, 0);
   // InputStreamMessageReader: segmentCount-1 < 511, so at most 511 segments.
   if (others >= 511) {
@@ -471,19 +477,86 @@ function measureFrame(input: Uint8Array, maxWords: number): { end: number; size:
   let size = WORD_BYTES;
   const rest = Math.ceil(others / 2) * WORD_BYTES;
   if (rest > 0) {
-    const start = end;
-    end = readEnd(input, start, rest);
-    const sizes = expand(input, start, end, rest);
+    const tableStart = end;
+    end = readEnd(input, tableStart, rest);
+    const sizes = expand(input, tableStart, end, rest);
     for (let i = 0; i < others; i++) words += loadU32(sizes, 4 * i);
     size += rest;
   }
-  if (words > maxWords) throw new CapnpError("PACKED", "expanded size exceeds word cap");
+  if (words > maxWords) throw tooLarge(words, maxWords);
   end = readEnd(input, end, words * WORD_BYTES);
   size += words * WORD_BYTES;
-  if (size > maxWords * WORD_BYTES) {
-    throw new CapnpError("PACKED", "expanded size exceeds word cap");
-  }
   return { end, size };
+}
+
+function wordCapError(): CapnpError {
+  return new CapnpError("PACKED", "expanded size exceeds word cap");
+}
+
+function messageTooLarge(words: number, maxWords: number): CapnpError {
+  return new CapnpError(
+    "FRAMING",
+    `expected totalWords <= options.traversalLimitInWords [${words} <= ${maxWords}]; ` +
+      "Message is too large.  To increase " +
+      "the limit on the receiving end, see capnp::ReaderOptions.",
+  );
+}
+
+/** Options for {@link readPackedFrame} and {@link readPackedMessage}. */
+export interface PackedReadOptions {
+  /** Byte offset in `input` where the packed message starts. Default 0. */
+  offset?: number;
+  /**
+   * Most words the segments may hold together, like
+   * `ReaderOptions::traversalLimitInWords` (default 8 Mi words). A larger
+   * frame throws before anything is allocated. {@link readPackedMessage}
+   * also uses it as the traversal budget of the message.
+   */
+  traversalWords?: number;
+}
+
+/** One packed message unpacked to its stream frame. */
+export interface PackedFrame {
+  /** The segment table and the segments, as `Message.fromFlat` reads them. */
+  frame: Uint8Array;
+  /** Byte offset in the input just past the packed message. */
+  end: number;
+}
+
+/**
+ * Read one packed message the way C++ `PackedMessageReader` reads it from a
+ * buffer. The first word, the rest of the segment table and the segments are
+ * separate reads, and a zero or verbatim run may not cross the end of a read.
+ * At most 511 segments are allowed. Input after the message is left for the
+ * next read.
+ *
+ * Unlike {@link unpack}, which decodes every tag in the buffer, this throws
+ * `CapnpError` for every input that `PackedMessageReader` rejects, including
+ * empty input.
+ */
+export function readPackedFrame(input: Uint8Array, opts?: PackedReadOptions): PackedFrame {
+  const start = opts?.offset ?? 0;
+  if (!Number.isInteger(start) || start < 0 || start > input.length) {
+    throw new CapnpError("ARG", "offset must be a whole number inside the input");
+  }
+  const maxWords = opts?.traversalWords ?? DEFAULT_TRAVERSAL_WORDS;
+  const { end, size } = measureFrame(input, maxWords, start, messageTooLarge);
+  return { frame: expand(input, start, end, size), end };
+}
+
+/**
+ * Read one packed message like C++ `PackedMessageReader`. See
+ * {@link readPackedFrame} for what is accepted.
+ */
+export function readPackedMessage(
+  input: Uint8Array,
+  opts?: PackedReadOptions & { depthLimit?: number },
+): Message {
+  const { frame } = readPackedFrame(input, opts);
+  return Message.viewFlat(frame, {
+    traversalWords: opts?.traversalWords,
+    depthLimit: opts?.depthLimit,
+  });
 }
 
 function hardPackedFrameError(err: unknown): err is CapnpError {
@@ -504,7 +577,9 @@ function hardPackedFrameError(err: unknown): err is CapnpError {
  * Output matches a flat decode of every tag. When the result opens with a
  * stream frame, the first message must also satisfy the reads that
  * `InputStreamMessageReader` issues: a zero or verbatim run may not straddle
- * the segment table or a segment end.
+ * the segment table or a segment end. Other inputs that C++
+ * `PackedMessageReader` rejects, such as empty input, still unpack here. Use
+ * {@link readPackedFrame} or {@link readPackedMessage} to read a message.
  * @param opts.maxWords Cap on expanded words (default {@link MAX_UNPACKED_WORDS}).
  *   Exceeding the cap throws `CapnpError("PACKED")` before unbounded allocation.
  */
@@ -516,7 +591,9 @@ export function unpack(
   let frame: { end: number; size: number } | undefined;
   let frameError: unknown;
   try {
-    frame = measureFrame(input, maxWords);
+    const measured = measureFrame(input, maxWords);
+    if (measured.size > maxWords * WORD_BYTES) throw wordCapError();
+    frame = measured;
   } catch (err) {
     frameError = err;
   }
