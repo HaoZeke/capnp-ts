@@ -510,7 +510,9 @@ export interface PackedReadOptions {
    * Most words the segments may hold together, like
    * `ReaderOptions::traversalLimitInWords` (default 8 Mi words). A larger
    * frame throws before anything is allocated. {@link readPackedMessage}
-   * also uses it as the traversal budget of the message.
+   * also uses it as the traversal budget of the message. A value that is not
+   * a whole number from 0 to `Number.MAX_SAFE_INTEGER` throws
+   * `CapnpError("ARG")` before anything is read.
    */
   traversalWords?: number;
 }
@@ -540,18 +542,26 @@ export function readPackedFrame(input: Uint8Array, opts?: PackedReadOptions): Pa
     throw new CapnpError("ARG", "offset must be a whole number inside the input");
   }
   const maxWords = opts?.traversalWords ?? DEFAULT_TRAVERSAL_WORDS;
+  if (!Number.isSafeInteger(maxWords) || maxWords < 0) {
+    throw new CapnpError("ARG", "traversalWords must be a whole number, 0 or more");
+  }
   const { end, size } = measureFrame(input, maxWords, start, messageTooLarge);
   return { frame: expand(input, start, end, size), end };
 }
 
 /**
  * Read one packed message like C++ `PackedMessageReader`. See
- * {@link readPackedFrame} for what is accepted.
+ * {@link readPackedFrame} for what is accepted. `depthLimit` is the nesting
+ * limit of the message, and a value that is not a whole number throws
+ * `CapnpError("ARG")` before anything is read.
  */
 export function readPackedMessage(
   input: Uint8Array,
   opts?: PackedReadOptions & { depthLimit?: number },
 ): Message {
+  if (opts?.depthLimit != null && !Number.isSafeInteger(opts.depthLimit)) {
+    throw new CapnpError("ARG", "depthLimit must be a whole number");
+  }
   const { frame } = readPackedFrame(input, opts);
   return Message.viewFlat(frame, {
     traversalWords: opts?.traversalWords,

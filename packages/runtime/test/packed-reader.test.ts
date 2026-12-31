@@ -147,6 +147,44 @@ describe("packed message reads that C++ 1.6.1 rejects", () => {
     expect(() => readPackedFrame(zeroSegment(5), { traversalWords: 4 })).toThrow("[5 <= 4]");
   });
 
+  function argError(read: () => unknown): string {
+    try {
+      read();
+    } catch (err) {
+      expect(err).toBeInstanceOf(CapnpError);
+      return `${(err as CapnpError).code} ${(err as CapnpError).message}`;
+    }
+    throw new Error("expected the read to throw");
+  }
+
+  test("a traversal limit that is not a whole number of 0 or more throws before reading", () => {
+    const tooLarge = zeroSegment(8388609);
+    for (const traversalWords of [NaN, Infinity, -Infinity, -1, 1.5, 2 ** 53]) {
+      for (const read of [readPackedFrame, readPackedMessage]) {
+        expect(argError(() => read(tooLarge, { traversalWords }))).toBe(
+          "ARG traversalWords must be a whole number, 0 or more",
+        );
+      }
+    }
+    expect(readPackedFrame(zeroSegment(0), { traversalWords: 0 }).frame.byteLength).toBe(8);
+  });
+
+  test("a nesting limit that is not a whole number throws before reading", () => {
+    for (const depthLimit of [NaN, Infinity, -Infinity, 1.5]) {
+      expect(argError(() => readPackedMessage(zeroSegment(8388609), { depthLimit }))).toBe(
+        "ARG depthLimit must be a whole number",
+      );
+    }
+    // capnp 1.6.1 getRoot with nestingLimit 0, from canonical-reader-limits-oracle.c++.
+    const small = pack(
+      hex("0000000004000000" + "00000000010001008877665544332211010000001a0000000102030000000000"),
+    );
+    expect(argError(() => readPackedMessage(small, { depthLimit: 0 }).root())).toBe(
+      "DEPTH expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.",
+    );
+    expect(readPackedMessage(small, { depthLimit: 1 }).root().dwords).toBe(1);
+  });
+
   test("unpack still decodes the raw words of input the reader rejects", () => {
     expect(unpack(hex(""))).toEqual(new Uint8Array(0));
     expect(unpack(hex("0010"))).toEqual(new Uint8Array(136));
