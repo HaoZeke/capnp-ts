@@ -7,7 +7,10 @@
  * named Ptr. fixtures/name-collisions-lists.capnp gives the names of list
  * readers to a field and a const. Each fixtures/name-collisions-<name>-enum.capnp
  * and -union.capnp declares a top-level enum or union struct with the name of a
- * runtime type the generated module imports. Each `.cgr.bin` is `capnp compile -o- <schema>`.
+ * runtime type the generated module imports. fixtures/name-collisions-globals-enum.capnp
+ * and -union.capnp declare top-level nodes, consts and a type parameter named
+ * after each global the generated code refers to. Each `.cgr.bin` is
+ * `capnp compile -o- <schema>`.
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -43,6 +46,8 @@ const importStems = ["elemsize", "listbuilder", "orphan"].flatMap((name) =>
   ["enum", "union"].map((kind) => `name-collisions-${name}-${kind}`),
 );
 const importCases = await Promise.all(importStems.map((stem) => emit(stem)));
+const globalStems = ["enum", "union"].map((kind) => `name-collisions-globals-${kind}`);
+const globalCases = await Promise.all(globalStems.map((stem) => emit(stem)));
 const gen = (await import(main.file)) as Gen;
 const utf8 = new TextEncoder();
 const bytes = (s: string) => utf8.encode(s);
@@ -210,6 +215,62 @@ describe("added accessor names", () => {
     expect(importCases[4]!.src).toContain("export function Holder_disownT(ptr: StructBuilder): __capnp_Orphan {");
   });
 
+  test("a schema name does not hide a global the module refers to", async () => {
+    for (const [i, { src, file }] of globalCases.entries()) {
+      const g = (await import(file)) as Gen;
+      for (const name of ["Array", "BigInt", "Error", "Infinity", "NaN", "Object", "Uint8Array"]) {
+        expect(g[name]).toEqual(i === 0 ? { a: 0 } : { a: 0, b: 1 });
+      }
+      expect(g.undefined).toBe(7);
+      expect(g.bytes).toEqual(new Uint8Array([1, 2]));
+      expect(g.BYTES_APPLIED_ANNOTATIONS[0].value).toEqual(new Uint8Array([3]));
+      expect(g.GREETING_BYTES).toEqual(bytes("hi"));
+      expect(g.notANumber).toBeNaN();
+      expect(g.positive).toBe(Infinity);
+      expect(g.negative).toBe(-Infinity);
+      expect(g.nothing).toBeUndefined();
+
+      const builder = new MessageBuilder();
+      const root: StructBuilder = builder.initRoot(g.Holder_dataWordCount, g.Holder_pointerCount);
+      g.Holder_setNums(root, [1, 2]);
+      g.Holder_setBigs(root, [-1n, -9223372036854775808n]);
+      g.Holder_setLabel(root, new Uint8Array([0xff]));
+      g.Holder_setBlobs(root, [new Uint8Array([9])]);
+      g.Holder_setVoids(root, [undefined, undefined]);
+      const boxMessage = new MessageBuilder();
+      g.Box_setBlob(boxMessage.initRoot(g.Box_dataWordCount, g.Box_pointerCount), new Uint8Array([4]));
+      const box = Message.fromFlat(boxMessage.toFlat()).root();
+      const r = Message.fromFlat(builder.toFlat()).root();
+      expect(g.Holder_getNumsAt(r, 1)).toBe(2);
+      expect(g.Holder_getBig(r)).toBe(-5n);
+      expect(g.Holder_getBigsAt(r, 1)).toBe(-9223372036854775808n);
+      expect(g.Holder_getLabelBytes(r)).toEqual(new Uint8Array([0xff]));
+      expect(g.Holder_getBlob(r)).toEqual(new Uint8Array([10, 11]));
+      expect(g.Holder_getBlobsAt(r, 0)).toEqual(new Uint8Array([9]));
+      expect(g.Holder_getVoidsAt(r, 1)).toBeUndefined();
+      expect(g.Holder_getRatio(r)).toBeNaN();
+      expect(g.Holder_getFloor(r)).toBe(-Infinity);
+      expect(g.Box_getBlob(box)).toEqual(new Uint8Array([4]));
+
+      const server = new (class extends g.SubServer {
+        call() {}
+        more() {}
+      })();
+      expect(() => server.dispatch(g.SUB_INTERFACE_ID, 9, r, root)).toThrow("Method not implemented.");
+      expect(() => server.dispatch(1n, 0, r, root)).toThrow("Requested interface not implemented.");
+      expect(src).not.toContain("\u0001");
+    }
+    expect(globalCases[0]!.src).toContain("const __capnp_Array = globalThis.Array;\n");
+    expect(globalCases[0]!.src).toContain("type __capnp_Uint8Array = globalThis.Uint8Array;\n");
+    expect(globalCases[1]!.src).toContain(
+      'const __capnp_Array: globalThis.ArrayConstructor = (0, eval)("this").Array;\n',
+    );
+    for (const { src } of [main, ptrCase, listCase, ...importCases]) {
+      expect(src).not.toContain("globalThis");
+      expect(src).not.toContain("\u0001");
+    }
+  });
+
   test("every module type-checks under strict tsc", () => {
     writeFileSync(
       join(outDir, "tsconfig.json"),
@@ -229,6 +290,7 @@ describe("added accessor names", () => {
           "name-collisions-ptr.ts",
           "name-collisions-lists.ts",
           ...importStems.map((stem) => `${stem}.ts`),
+          ...globalStems.map((stem) => `${stem}.ts`),
         ],
       }),
     );

@@ -114,9 +114,9 @@ function dataByteOffset(typeWhich: string, slotOffset: number): number {
 
 /** JS literal for a number (finite / NaN / ±Infinity / -0). */
 function jsNumberLiteral(n: number): string {
-  if (Number.isNaN(n)) return "NaN";
-  if (n === Infinity) return "Infinity";
-  if (n === -Infinity) return "-Infinity";
+  if (Number.isNaN(n)) return globalValue("NaN");
+  if (n === Infinity) return globalValue("Infinity");
+  if (n === -Infinity) return `-${globalValue("Infinity")}`;
   if (Object.is(n, -0)) return "-0";
   return String(n);
 }
@@ -264,10 +264,7 @@ class AddedNames {
   }
 
   resolve(source: string): string {
-    const declared = new Set<string>();
-    const declaration =
-      /^(?:export\s+)?(?:declare\s+)?(?:abstract\s+)?(?:const|let|var|function|type|interface|class|enum)\s+([A-Za-z_$][\w$]*)/gm;
-    for (const m of source.matchAll(declaration)) declared.add(m[1]!);
+    const declared = declaredNames(source);
     const resolved: string[] = [];
     return source.replace(/\u0000(\d+)\u0000/g, (_, i: string) => {
       const k = Number(i);
@@ -281,6 +278,82 @@ class AddedNames {
       return name;
     });
   }
+}
+
+/** Names declared at the top level of a generated module. */
+function declaredNames(source: string): Set<string> {
+  const declared = new Set<string>();
+  const declaration =
+    /^(?:export\s+)?(?:declare\s+)?(?:abstract\s+)?(?:const|let|var|function|type|interface|class|enum)\s+([A-Za-z_$][\w$]*)/gm;
+  for (const m of source.matchAll(declaration)) declared.add(m[1]!);
+  return declared;
+}
+
+/**
+ * The globals that generated code names, with the type of each value. A
+ * top-level enum, union struct or const declares its name in the module, and a
+ * type parameter declares its name for types, so a schema can hide any of
+ * them. The emitter writes each use with `globalValue` or `globalType`, and
+ * `resolveGlobals` then writes the global's own name, or `__capnp_<name>` with
+ * an alias when the module declares that name. A Cap'n Proto name cannot
+ * contain "_", so no schema declares the alias.
+ */
+const GLOBALS = {
+  Array: "globalThis.ArrayConstructor",
+  BigInt: "globalThis.BigIntConstructor",
+  Error: "globalThis.ErrorConstructor",
+  Infinity: "number",
+  NaN: "number",
+  Object: "globalThis.ObjectConstructor",
+  Uint8Array: "globalThis.Uint8ArrayConstructor",
+  undefined: "undefined",
+} as const;
+
+type GlobalName = keyof typeof GLOBALS;
+
+function globalValue(name: GlobalName): string {
+  return `\u0001v${name}\u0001`;
+}
+
+function globalType(name: "Uint8Array"): string {
+  return `\u0001t${name}\u0001`;
+}
+
+/** Line of the module where `resolveGlobals` puts the aliases. */
+const GLOBAL_ALIASES = "\u0001aliases\u0001";
+
+function resolveGlobals(source: string): string {
+  const declared = declaredNames(source);
+  const typeParams = new Set<string>(declared);
+  for (const m of source.matchAll(/([A-Za-z_$][\w$]*) extends CapnpAnyPointer\b/g)) {
+    typeParams.add(m[1]!);
+  }
+  const values = new Set<GlobalName>();
+  const types = new Set<GlobalName>();
+  const body = source.replace(/\u0001([vt])(\w+)\u0001/g, (_, kind: string, raw: string) => {
+    const name = raw as GlobalName;
+    if (kind === "v" ? !declared.has(name) : !typeParams.has(name)) return name;
+    (kind === "v" ? values : types).add(name);
+    return `__capnp_${name}`;
+  });
+  const aliases: string[] = [];
+  for (const name of Object.keys(GLOBALS) as GlobalName[]) {
+    if (values.has(name)) {
+      // A const named globalThis hides it as a value but not as a namespace
+      // in types. Indirect eval runs in the global scope, and strict code
+      // cannot declare the name eval.
+      aliases.push(
+        declared.has("globalThis")
+          ? `const __capnp_${name}: ${GLOBALS[name]} = (0, eval)("this").${name};`
+          : `const __capnp_${name} = globalThis.${name};`,
+      );
+    }
+    if (types.has(name)) aliases.push(`type __capnp_${name} = globalThis.${name};`);
+  }
+  return body.replace(
+    `${GLOBAL_ALIASES}\n`,
+    aliases.length === 0 ? "" : `\n${aliases.join("\n")}\n`,
+  );
 }
 
 /**
@@ -795,10 +868,10 @@ function fieldPointerDefaultBytes(field: FieldAst): number[] | undefined {
 /** `as const` is rejected on these expressions (TS1355). */
 function constAssertion(expr: string): string {
   if (
-    expr === "undefined" ||
-    expr === "NaN" ||
-    expr === "Infinity" ||
-    expr === "-Infinity"
+    expr === globalValue("undefined") ||
+    expr === globalValue("NaN") ||
+    expr === globalValue("Infinity") ||
+    expr === `-${globalValue("Infinity")}`
   ) {
     return "";
   }
@@ -826,7 +899,7 @@ function annotationValueLiteral(v: ValueAst): string | undefined {
     case "text":
       return JSON.stringify(v.value);
     case "data":
-      return `new Uint8Array([${Array.from(v.value).join(", ")}])`;
+      return `new ${globalValue("Uint8Array")}([${Array.from(v.value).join(", ")}])`;
     case "enum":
       return String(v.value);
     case "list":
@@ -835,7 +908,7 @@ function annotationValueLiteral(v: ValueAst): string | undefined {
     case "anyPointer": {
       const bytes = v.pointerBytes;
       if (!bytes || bytes.length === 0) return undefined;
-      return `new Uint8Array([${bytes.join(", ")}])`;
+      return `new ${globalValue("Uint8Array")}([${bytes.join(", ")}])`;
     }
     default:
       return undefined;
@@ -868,7 +941,7 @@ function emitConst(node: NodeAst, names: AddedNames, lines: string[]): void {
   );
   switch (v.which) {
     case "void": {
-      const expr = "undefined";
+      const expr = globalValue("undefined");
       lines.push(`export const ${name} = ${expr}${constAssertion(expr)};`, ``);
       emitApplied(upperSnake(name), node.appliedAnnotations, lines);
       return;
@@ -918,7 +991,7 @@ function emitConst(node: NodeAst, names: AddedNames, lines: string[]): void {
     }
     case "data":
       lines.push(
-        `export const ${name} = new Uint8Array([${Array.from(v.value).join(", ")}]);`,
+        `export const ${name} = new ${globalValue("Uint8Array")}([${Array.from(v.value).join(", ")}]);`,
         ``,
       );
       emitApplied(upperSnake(name), node.appliedAnnotations, lines);
@@ -934,7 +1007,7 @@ function emitConst(node: NodeAst, names: AddedNames, lines: string[]): void {
       }
       const base = upperSnake(name);
       lines.push(
-        `const ${base}_BYTES = new Uint8Array([${v.pointerBytes.join(", ")}]);`,
+        `const ${base}_BYTES = new ${globalValue("Uint8Array")}([${v.pointerBytes.join(", ")}]);`,
         `const ${base}_PTR = CapnpMessage.fromFlat(${base}_BYTES).root();`,
         `export const ${name}: Ptr = ${base}_PTR;`,
         ``,
@@ -1058,7 +1131,7 @@ function emitFieldGetter(
       // CRITICAL: full u64 path (bigint). Never getU32 for 64-bit fields.
       lines.push(
         `export function ${fn}${generic}(${recv}, dflt: bigint = ${dfltExpr}): bigint {`,
-        `  return BigInt.asIntN(64, ptr.getU64(${byteOff}, dflt));`,
+        `  return ${globalValue("BigInt")}.asIntN(64, ptr.getU64(${byteOff}, dflt));`,
         `}`,
         ``,
       );
@@ -1099,7 +1172,7 @@ function emitFieldGetter(
           `}`,
           ``,
           `/** The bytes of the field without the NUL and not decoded, as C++ \`Text::Reader\` holds them. */`,
-          `export function ${ctx.names.name(`${fn}Bytes`)}${generic}(${recv}): Uint8Array {`,
+          `export function ${ctx.names.name(`${fn}Bytes`)}${generic}(${recv}): ${globalType("Uint8Array")} {`,
           `  return ptr.getTextBytes(${off}, ${dfltBytes});`,
           `}`,
           ``,
@@ -1111,7 +1184,7 @@ function emitFieldGetter(
           `}`,
           ``,
           `/** The bytes of the field without the NUL and not decoded, as C++ \`Text::Reader\` holds them. */`,
-          `export function ${ctx.names.name(`${fn}Bytes`)}${generic}(${recv}): Uint8Array {`,
+          `export function ${ctx.names.name(`${fn}Bytes`)}${generic}(${recv}): ${globalType("Uint8Array")} {`,
           `  return ptr.getTextBytes(${off});`,
           `}`,
           ``,
@@ -1122,15 +1195,15 @@ function emitFieldGetter(
       if (field.slot.hadExplicitDefault && dv?.which === "data") {
         const dflt = `${upperSnake(typeName)}_${upperSnake(fname)}_DEFAULT`;
         lines.push(
-          `const ${dflt} = new Uint8Array([${Array.from(dv.value).join(", ")}]);`,
-          `export function ${fn}${generic}(${recv}): Uint8Array {`,
+          `const ${dflt} = new ${globalValue("Uint8Array")}([${Array.from(dv.value).join(", ")}]);`,
+          `export function ${fn}${generic}(${recv}): ${globalType("Uint8Array")} {`,
           `  return ptr.getData(${off}, ${dflt});`,
           `}`,
           ``,
         );
       } else {
         lines.push(
-          `export function ${fn}${generic}(${recv}): Uint8Array {`,
+          `export function ${fn}${generic}(${recv}): ${globalType("Uint8Array")} {`,
           `  return ptr.getData(${off});`,
           `}`,
           ``,
@@ -1172,7 +1245,7 @@ function emitFieldGetter(
           ? `  return ${readField(`${dflt}_PTR`)} as ${retType};`
           : `  const p = ${readField(null)};\n  return (p.kind === PtrKind.Null ? ${dflt}_PTR : p) as ${retType};`;
         lines.push(
-          `const ${dflt}_BYTES = new Uint8Array([${ptrDefaultBytes.join(", ")}]);`,
+          `const ${dflt}_BYTES = new ${globalValue("Uint8Array")}([${ptrDefaultBytes.join(", ")}]);`,
           `const ${dflt}_PTR = CapnpMessage.fromFlat(${dflt}_BYTES).root();`,
           `export function ${fn}${generic}(${recv}): ${retType} {`,
           body,
@@ -1229,7 +1302,7 @@ function emitFieldGetter(
             `  return ${fn}(ptr).listGetText(index);`,
             `}`,
             ``,
-            `export function ${ctx.names.name(`${fn}AtBytes`)}${generic}(${recv}, index: number): Uint8Array {`,
+            `export function ${ctx.names.name(`${fn}AtBytes`)}${generic}(${recv}, index: number): ${globalType("Uint8Array")} {`,
             `  return ${fn}(ptr).listGetTextBytes(index);`,
             `}`,
             ``,
@@ -1264,7 +1337,7 @@ function textValueBytes(v: { value: string; bytes?: Uint8Array }): Uint8Array {
 }
 
 function bytesLiteral(bytes: Uint8Array): string {
-  return `new Uint8Array([${Array.from(bytes).join(", ")}])`;
+  return `new ${globalValue("Uint8Array")}([${Array.from(bytes).join(", ")}])`;
 }
 
 /** `ListShape` literal for list elements of type `elem`. */
@@ -1311,7 +1384,7 @@ function listElementRead(
   const get = (expr: string, type = "number") => ({ type, body: `return ${expr};` });
   switch (which) {
     case "void":
-      return { type: "undefined", body: "return undefined;", index: "_index" };
+      return { type: "undefined", body: `return ${globalValue("undefined")};`, index: "_index" };
     case "bool":
       return get("list.listGetBool(index)", "boolean");
     case "int8":
@@ -1330,18 +1403,18 @@ function listElementRead(
     case "float32":
       return get("list.listGetF32(index)");
     case "int64":
-      return get("BigInt.asIntN(64, list.listGetU64(index))", "bigint");
+      return get(`${globalValue("BigInt")}.asIntN(64, list.listGetU64(index))`, "bigint");
     case "uint64":
       return get("list.listGetU64(index)", "bigint");
     case "float64":
       return get("list.listGetF64(index)");
     case "data":
       return {
-        type: "Uint8Array",
+        type: globalType("Uint8Array"),
         body: [
           `const elem = list.listGetPointerElement(index, "data");`,
-          `  if (elem.isNull) return new Uint8Array(0);`,
-          `  const out = new Uint8Array(elem.listLen());`,
+          `  if (elem.isNull) return new ${globalValue("Uint8Array")}(0);`,
+          `  const out = new ${globalValue("Uint8Array")}(elem.listLen());`,
           `  elem.listCopyU8(out);`,
           `  return out;`,
         ].join("\n"),
@@ -1390,13 +1463,13 @@ function listItems(
       return { type: "number", write: call("setF64") };
     case "text":
       return {
-        type: "(string | Uint8Array)",
+        type: `(string | ${globalType("Uint8Array")})`,
         write: (value) => {
           return `{\n    const v = ${value};\n    if (typeof v === "string") list.setText(i, v);\n    else list.setTextBytes(i, v);\n  }`;
         },
       };
     case "data":
-      return { type: "Uint8Array", write: call("setData") };
+      return { type: globalType("Uint8Array"), write: call("setData") };
     case "list":
       return { type: "Ptr", write: call("setPointer") };
     default:
@@ -1509,14 +1582,14 @@ function emitFieldSetter(
       return;
     case "text":
       emit(
-        `ptr: StructBuilder, value: string | Uint8Array`,
+        `ptr: StructBuilder, value: string | ${globalType("Uint8Array")}`,
         `if (typeof value === "string") ptr.setText(${off}, value);\n  else ptr.setTextBytes(${off}, value);`,
       );
       ownership();
       return;
     case "data":
       emit(
-        `ptr: StructBuilder, value: Uint8Array`,
+        `ptr: StructBuilder, value: ${globalType("Uint8Array")}`,
         `ptr.setData(${off}, value);`,
       );
       ownership();
@@ -1556,7 +1629,7 @@ function emitFieldSetter(
         lines.push(
           `export function ${fn}(ptr: StructBuilder, value: Ptr | readonly ${items.type}[]): void {`,
           ...select,
-          `  if (!Array.isArray(value)) {`,
+          `  if (!${globalValue("Array")}.isArray(value)) {`,
           `    ptr.setP(${off}, value as Ptr);`,
           `    return;`,
           `  }`,
@@ -1883,7 +1956,7 @@ function emitInterface(
       );
     }
     lines.push(
-      "    throw Object.assign(new Error(" +
+      `    throw ${globalValue("Object")}.assign(new ${globalValue("Error")}(` +
         JSON.stringify(
           "Requested interface not implemented.; actualInterfaceName = " +
             node.displayName +
@@ -1915,7 +1988,7 @@ function emitInterface(
       );
     }
     lines.push(
-      "    throw Object.assign(new Error(" +
+      `    throw ${globalValue("Object")}.assign(new ${globalValue("Error")}(` +
         JSON.stringify(
           "Requested interface not implemented.; actualInterfaceName = " + node.displayName + "; requestedTypeId = ",
         ) +
@@ -1935,7 +2008,7 @@ function unimplementedMethod(node: NodeAst): string {
       "; methodId = ",
   );
   return (
-    "          throw Object.assign(new Error(" +
+    `          throw ${globalValue("Object")}.assign(new ${globalValue("Error")}(` +
     prefix +
     " + methodId), { type: \"unimplemented\" });"
   );
@@ -2342,7 +2415,7 @@ export function emitModuleSource(
       `${kind} * as ${imp.alias} from ${JSON.stringify(`./${outputNameForSchema(imp.schemaPath)}`)};`,
     );
   }
-  lines.push(``);
+  lines.push(GLOBAL_ALIASES, ``);
   lines.push(
     `export const __capnpcTsMeta = {`,
     `  schemaPath: ${JSON.stringify(schemaPath)},`,
@@ -2397,7 +2470,7 @@ export function emitModuleSource(
     if (n.which === "interface") emitInterface(n, ctx, lines);
   }
 
-  return ctx.names.resolve(lines.join("\n"));
+  return resolveGlobals(ctx.names.resolve(lines.join("\n")));
 }
 
 // ---------------------------------------------------------------------------
