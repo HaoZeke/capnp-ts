@@ -893,7 +893,7 @@ describe("DynamicList.Builder.adopt", () => {
       disownOne(b, ListSchema.of(sub.asType()), new DynamicCapability.Client(sub, 0)),
   };
 
-  // Element kind, the orphans capnp 1.4.0 `DynamicList::Builder::adopt`
+  // Element kind, the orphans capnp 1.6.1 `DynamicList::Builder::adopt`
   // accepts, and the element printed after each accepted adopt.
   const targets: [string, ListSchema, Record<string, string>][] = [
     ["Void", ListSchema.of(Type.VOID), { void: "void" }],

@@ -981,7 +981,7 @@ describe("CLI options and invalid text input follow capnp", () => {
   });
 });
 
-describe("eval -o json goldens from capnp 1.4.0", () => {
+describe("eval -o json goldens from capnp 1.6.1", () => {
   const unionCgr = join(goldenDir, "eval-unions.cgr.bin");
   const ksCgr = join(goldenDir, "dynamic-kitchen.cgr.bin");
   const cases: [string, string][] = [
@@ -1014,7 +1014,7 @@ describe("eval -o json goldens from capnp 1.4.0", () => {
   }
 });
 
-describe("input plausibility like capnp 1.4.0", () => {
+describe("input plausibility like capnp 1.6.1", () => {
   const abCgr = join(goldenDir, "addressbook.cgr.bin");
   const bytes = (...b: number[]) => Uint8Array.from(b);
   const emptyRoot = bytes(0, 0, 0, 0, 1, 0, 0, 0, 0xfc, 0xff, 0xff, 0xff, 0, 0, 0, 0);
@@ -1138,7 +1138,7 @@ describe("text output of corrupt AnyPointer fields", () => {
   });
 });
 
-describe("pointer null checks like capnp 1.4.0", () => {
+describe("pointer null checks like capnp 1.6.1", () => {
   const ksCgr = join(goldenDir, "dynamic-kitchen.cgr.bin");
   const outOfBounds =
     "This usually indicates that the input data was corrupted, used a different encoding " +
@@ -1244,7 +1244,7 @@ describe("pointer null checks like capnp 1.4.0", () => {
   });
 });
 
-describe("capabilities without a capability context like capnp 1.4.0", () => {
+describe("capabilities without a capability context like capnp 1.6.1", () => {
   const capCgr = join(goldenDir, "capability-fields.cgr.bin");
   const noContext =
     "capnp-ts: expected brokenCapFactory != nullptr [0 != nullptr]; Trying to read capabilities " +
@@ -1370,7 +1370,7 @@ describe("read limits lifted like the capnp tool", () => {
     }
   });
 
-  // Deepest `Expression` chain `capnp` 1.4.0 accepts as JSON (codec nesting
+  // Deepest `Expression` chain `capnp` 1.6.1 accepts as JSON (codec nesting
   // 64). `KitchenSink.voids` of 8Mi+1 nulls is a List(Void) whose read passes
   // the default 8Mi traversal budget only when the CLI lifts it.
   function expressionChain(levels: number): Uint8Array {
@@ -1449,7 +1449,7 @@ describe("read limits lifted like the capnp tool", () => {
   }
 });
 
-describe("bit list copies like capnp 1.4.0", () => {
+describe("bit list copies like capnp 1.6.1", () => {
   const ksCgr = join(goldenDir, "dynamic-kitchen.cgr.bin");
   const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 
@@ -1501,7 +1501,7 @@ describe("bit list copies like capnp 1.4.0", () => {
   });
 });
 
-describe("malformed text input like capnp 1.4.0", () => {
+describe("malformed text input like capnp 1.6.1", () => {
   const cgr = (type: string) => join(goldenDir, type === "Person" ? "addressbook.cgr.bin" : "dynamic-kitchen.cgr.bin");
   const schemaPath = (type: string) =>
     join(repoRoot, "schema", type === "Person" ? "addressbook.capnp" : "dynamic-kitchen.capnp");
@@ -1560,7 +1560,7 @@ describe("malformed text input like capnp 1.4.0", () => {
   });
 });
 
-describe("JSON array size limit like capnp 1.4.0", () => {
+describe("JSON array size limit like capnp 1.6.1", () => {
   const ksCgr = join(goldenDir, "dynamic-kitchen.cgr.bin");
 
   async function amplifiedVoids(count: number): Promise<Uint8Array> {
@@ -1609,7 +1609,7 @@ describe("eval of an unset struct field", () => {
     ["flat-packed", [0x0f, 0xfc, 0xff, 0xff, 0xff]],
   ];
   for (const [format, bytes] of expected) {
-    test(`-o${format} writes a zero-sized root struct like capnp 1.4.0`, async () => {
+    test(`-o${format} writes a zero-sized root struct like capnp 1.6.1`, async () => {
       const ours = await execCliInMemory(["eval", `-o${format}`, unionCgr, "customEmpty.flatTag"]);
       expect(ours.code).toBe(0);
       expect([...ours.stdout]).toEqual(bytes);

@@ -557,7 +557,7 @@ describe("Cap'n Proto compat JSON codec", () => {
   );
 
   test.skipIf(!hasCapnp)(
-    "flattened unnamed discriminator matches capnp 1.4.0",
+    "flattened unnamed discriminator matches capnp 1.6.1",
     () => {
       const tmpDir = mkdtempSync(join(tmpdir(), "capnp-json-flat-"));
       try {
@@ -1218,7 +1218,7 @@ describe("JSON enum ordinals", () => {
   const prioSchema = loader.resolve("Priority").asEnum();
   const kitchenFile = join(repoRoot, "schema/dynamic-kitchen.capnp");
 
-  // JSON number and the ordinal `capnp convert json:binary` 1.4.0 stores for it.
+  // JSON number and the ordinal `capnp convert json:binary` 1.6.1 stores for it.
   const numbers: [string, number][] = [
     ["7", 7],
     ["1e3", 1000],

@@ -1,5 +1,5 @@
 /**
- * Behavior checked against capnp-C++ 1.4.0, one block per difference.
+ * Behavior checked against capnp-C++ 1.6.1, one block per difference.
  * Most tests drive a vat with hand-built frames and read back exactly
  * what it sends, which is what interop/raw_frames.ts compares live.
  */

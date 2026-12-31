@@ -1,7 +1,7 @@
 /**
  * Struct pointer getters pass the wire kind to getP.
  *
- * The CI test job installs Cap'n Proto 1.4.0 before bun test, so a missing
+ * The CI test job installs Cap'n Proto 1.6.1 before bun test, so a missing
  * CLI fails this file. Other suites may skip live capnp checks.
  */
 import { describe, expect, test } from "bun:test";

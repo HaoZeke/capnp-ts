@@ -353,7 +353,7 @@ int main() {
 
 function capnp140Libs(): { include: string; libDir: string } {
   const which = spawnSync("which", ["capnp"], { encoding: "utf8" });
-  if (which.status !== 0) throw new Error("capnp 1.4.0 is required");
+  if (which.status !== 0) throw new Error("capnp 1.6.1 is required");
   const prefix = dirname(dirname(which.stdout.trim()));
   const include = [
     process.env.CAPNP_INCLUDE,
@@ -362,11 +362,11 @@ function capnp140Libs(): { include: string; libDir: string } {
   ]
     .filter((dir): dir is string => !!dir)
     .find((dir) => existsSync(join(dir, "capnp/serialize-packed.h")));
-  if (!include) throw new Error("capnp 1.4.0 headers are required");
+  if (!include) throw new Error("capnp 1.6.1 headers are required");
   const libDir = [join(dirname(include), "lib"), join(prefix, "lib"), join(prefix, "lib64")].find(
     (dir) => existsSync(join(dir, "libcapnp.so")) || existsSync(join(dir, "libcapnp.a")),
   );
-  if (!libDir) throw new Error("libcapnp for 1.4.0 is required");
+  if (!libDir) throw new Error("libcapnp for 1.6.1 is required");
   return { include, libDir };
 }
 
@@ -526,7 +526,7 @@ test("unpack of 512 segments follows the segment body", () => {
   }
 });
 
-test("C++ 1.4.0 PackedMessageReader throws on both 512-segment frames", () => {
+test("C++ 1.6.1 PackedMessageReader throws on both 512-segment frames", () => {
   const read = packedReaderProbe();
   const zero = read(pack(frameSegments(segments(512, 0))));
   const one = read(pack(frameSegments(segments(512, 1))));

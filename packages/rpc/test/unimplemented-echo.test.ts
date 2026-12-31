@@ -1,10 +1,10 @@
 /**
  * The unimplemented echo copies the message with an empty cap table, as
- * Cap'n Proto C++ 1.4.0 `setUnimplemented` does. A wire capability pointer
+ * Cap'n Proto C++ 1.6.1 `setUnimplemented` does. A wire capability pointer
  * makes that copy fail, the peer is sent Abort, and the connection closes.
  * A message with no capability pointer is echoed and the connection stays up.
  *
- * Each case is also sent to a live C++ 1.4.0 two-party vat. The bytes have
+ * Each case is also sent to a live C++ 1.6.1 two-party vat. The bytes have
  * to match.
  */
 import { createHash } from "node:crypto";
@@ -386,7 +386,7 @@ async function sameBytes(frame: Uint8Array, closed: boolean, vat?: Vat, then?: U
   }
 }
 
-describe("unimplemented echo against a C++ 1.4.0 vat", () => {
+describe("unimplemented echo against a C++ 1.6.1 vat", () => {
   const follow = joinQuestion();
 
   test("a Join whose keyPart is a capability pointer aborts and closes", async () => {

@@ -1,5 +1,5 @@
 /**
- * List-element reads checked against `capnp` 1.4.0 encode/decode.
+ * List-element reads checked against `capnp` 1.6.1 encode/decode.
  * Promotions and Bool-to-data cells are schema mismatches there.
  * Demotions, struct upgrades, and Bool views of data lists succeed.
  */
@@ -91,7 +91,7 @@ function expectSchema(fn: () => unknown): void {
   }
 }
 
-describe.skipIf(!hasCapnp())("list evolution against capnp 1.4.0", () => {
+describe.skipIf(!hasCapnp())("list evolution against capnp 1.6.1", () => {
   test("promotions and bool-to-data fail; demotions and data-to-bool succeed", () => {
     const u8 = encode("u8", "(nums = [1, 2, 5])");
     expect(decode("u16", u8).ok).toBe(false);
