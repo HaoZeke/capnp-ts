@@ -32,6 +32,7 @@ import {
   wpKind,
   wpListCount,
   wpListEsize,
+  wpMakeCap,
   wpMakeList,
   wpMakeStruct,
   wpOffset,
@@ -248,7 +249,21 @@ function copyPtrToWord(
   if (src.kind === PtrKind.Cap) {
     const err = new CapnpError("CANONICAL", "Cannot create a canonical message with a capability");
     if (src.msg.onRecoverable === undefined) throw new CopyOnly(err);
+    // `totalSize` counts a capability, so only the copy reports it.
+    if (!copyOnlyWalk) {
+      copyReports = true;
+      b.storeWord(slotWord, 0n);
+      return;
+    }
     src.msg.recover(err.message, "capnp/layout.c++:2086");
+    // `copyPointer` goes on to copy the capability. A cap table entry makes
+    // a capability pointer, which fails `isCanonical`.
+    const slots = src.msg.capSlots;
+    if (slots !== null && src.count >= 0 && src.count < slots.length && slots[src.count] != null) {
+      b.storeWord(slotWord, wpMakeCap(src.count));
+      return;
+    }
+    src.msg.recover("Message contained invalid capability pointer.", "capnp/layout.c++:2097");
     b.storeWord(slotWord, 0n);
     return;
   }
@@ -412,6 +427,7 @@ export function canonicalize(
       segmentLimit: message.segments.length,
     });
     fresh.onRecoverable = message.onRecoverable;
+    fresh.capSlots = message.capSlots;
     return canonicalizeFresh(fresh);
   }
   // C++ canonicalize reads through the MessageReader: its nesting limit
@@ -422,6 +438,7 @@ export function canonicalize(
     segmentLimit: message.segments.length,
   });
   fresh.onRecoverable = message.onRecoverable;
+  fresh.capSlots = message.capSlots;
   try {
     return canonicalizeFresh(fresh);
   } finally {
@@ -529,6 +546,7 @@ function cppCopy(
       segmentLimit: fresh.segments.length,
     });
     m.onRecoverable = () => {};
+    m.capSlots = fresh.capSlots;
     return m;
   };
   let buffer: number;

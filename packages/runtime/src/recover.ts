@@ -20,11 +20,21 @@ const COPY_ERROR_LINES: readonly (readonly [string, string])[] = [
   ["Unexpected FAR pointer", "layout.c++:2076"],
   ["Unknown pointer type", "layout.c++:2081"],
   ["invalid capability pointer", "layout.c++:2097"],
+  ["canonical message with a capability", "layout.c++:2086"],
   ["traversal limit", "arena.c++:153"],
 ];
 
-/** The nesting limit of `getStructElement`, a check that only the copy makes, reported with its own text. */
-const COPY_ONLY_LINES: ReadonlySet<string> = new Set(["capnp/layout.c++:3165"]);
+/**
+ * Checks that only the copy makes, reported with their own text and line:
+ * the amplified list checks and the nesting limit of a list in
+ * `copyPointer`, and the nesting limit of `getStructElement`.
+ */
+const COPY_ONLY_LINES: ReadonlySet<string> = new Set([
+  "capnp/layout.c++:2000",
+  "capnp/layout.c++:2033",
+  "capnp/layout.c++:2062",
+  "capnp/layout.c++:3165",
+]);
 
 /** The `totalSize` texts that `copyPointer` words differently, and the `copyPointer` text. */
 const COPY_POINTER_TEXT: readonly (readonly [RegExp, string])[] = [
@@ -48,6 +58,7 @@ const COPY_POINTER_TEXT: readonly (readonly [RegExp, string])[] = [
     /^expected actualSize <= wordCount \[(\d+) <= (\d+)\]; Struct list pointer's elements overran size\..*$/,
     "expected wordsPerElement * upgradeBound<uint64_t>(elementCount) <= wordCount [$1 <= $2]; INLINE_COMPOSITE list's elements overrun its word count.",
   ],
+  [/^Unknown pointer type\.$/, "expected src->isCapability(); Unknown pointer type."],
   [
     /^expected nestingLimit > 0 \[0 > 0\]; Message is too deeply-nested\.$/,
     "expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.",

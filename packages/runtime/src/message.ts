@@ -952,11 +952,13 @@ function resolveWord(
   // A plain read of a capability does not consult the limit. A struct or list
   // read checks it before the kind, and the copy walk checks it too: a
   // capability at the limit is "Message is too deeply-nested."
-  // `copyPointer` alone follows a far pointer before the check.
+  // `copyPointer` alone follows a far pointer before the check, and checks
+  // only a struct or list.
   if (
     depth >= m.depthLimit &&
     expected !== "any" &&
     !(m.copyOnly && kind === WireKind.Far && !fromFar) &&
+    !(m.copyOnly && expected === "copy" && kind !== WireKind.Struct && kind !== WireKind.List) &&
     (kind !== WireKind.Cap || expected === "copy" || expected === "struct" || expected === "list")
   ) {
     if (expected === "list" || expected === "struct") {
@@ -964,7 +966,11 @@ function resolveWord(
       return Ptr.nullPtr(m, seg, word, depth);
     }
     if (expected === "copy") {
-      readFault(m, expected, "DEPTH", nestingLimitMessage(m.depthLimit - depth, true), 786);
+      if (m.copyOnly) {
+        readFault(m, expected, "DEPTH", nestingLimitMessage(m.depthLimit - depth), kind === WireKind.Struct ? 1979 : 2000);
+      } else {
+        readFault(m, expected, "DEPTH", nestingLimitMessage(m.depthLimit - depth, true), 786);
+      }
       return Ptr.nullPtr(m, seg, word, depth);
     }
     enforceNesting(m, depth, expected);
@@ -1011,7 +1017,7 @@ function resolveWord(
         return Ptr.nullPtr(m, seg, word, depth);
       }
       if (m.copyOnly && depth >= m.depthLimit && (tagKind === WireKind.Struct || tagKind === WireKind.List)) {
-        readFault(m, expected, "DEPTH", nestingLimitMessage(m.depthLimit - depth, true), tagKind === WireKind.Struct ? 1979 : 2000);
+        readFault(m, expected, "DEPTH", nestingLimitMessage(m.depthLimit - depth), tagKind === WireKind.Struct ? 1979 : 2000);
         return Ptr.nullPtr(m, seg, word, depth);
       }
       if (tagKind === WireKind.Struct) {

@@ -1,8 +1,8 @@
 /**
  * Recovering canonicalize where capnp 1.6.1 records an error and still copies:
- * a root it cannot read and struct list elements past the nesting limit.
- * Expected lines were printed by message-size-oracle.c++ (step `canonhex`,
- * REC=1) linked against capnp 1.6.1.
+ * a root it cannot read, struct list elements past the nesting limit, and the
+ * faults that only the copy meets. Expected lines were printed by
+ * message-size-oracle.c++ (step `canonhex`, REC=1) linked against capnp 1.6.1.
  */
 import { describe, expect, test } from "bun:test";
 import { Message, canonicalize } from "../src/index.ts";
@@ -46,6 +46,9 @@ const ROOT_OOB = "expected WireHelpers::boundsCheck(segment, location, POINTER_S
 const NESTED = "expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested. @ capnp/layout.c++:786";
 const CYCLES = "expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.";
 const ELEMENT = `${CYCLES} @ capnp/layout.c++:3165`;
+const CAP = "Cannot create a canonical message with a capability @ capnp/layout.c++:2086";
+const NO_CAP = "Message contained invalid capability pointer. @ capnp/layout.c++:2097";
+const NOT_CANONICAL = "error expected builder.isCanonical()";
 const EMPTY = "fcffffff00000000";
 
 // Root struct of 1 data word and 1 pointer to a 3 byte list.
@@ -122,5 +125,42 @@ describe("canonicalize of struct list elements past the nesting limit with onRec
       depthLimit: 2,
     });
     expect(() => canonicalize(msg)).toThrow(CYCLES);
+  });
+});
+
+describe("faults only the copy of a recovering canonicalize meets, like capnp 1.6.1", () => {
+  const cases: [string, string, number, number, string][] = [
+    [
+      "a capability with no cap table",
+      "000000000100010011000000000000000300000000000000",
+      1000,
+      64,
+      `canonhex ${NOT_CANONICAL} [left 998] {${CAP} | ${NO_CAP}}`,
+    ],
+    [
+      "2 capabilities at the nesting limit",
+      "0000000001000200090000000000000003000000000000000300000001000000",
+      5,
+      1,
+      `canonhex ${NOT_CANONICAL} [left 3] {${NESTED} | ${NESTED} | ${CAP} | ${NO_CAP} | ${CAP} | ${NO_CAP}}`,
+    ],
+    [
+      "an unknown pointer at the nesting limit",
+      "00000000000001000700000000000000",
+      3,
+      1,
+      `canonhex ${NOT_CANONICAL} [left 1] {${NESTED} | expected src->isCapability(); Unknown pointer type. @ capnp/layout.c++:2081}`,
+    ],
+    [
+      "a List(Void) the copy cannot pay for",
+      "00000000000001000100000018000000",
+      3,
+      2,
+      `canonhex ${NOT_CANONICAL} [left 1] {${TRAVERSAL} | expected amplifiedRead(srcSegment, elementCount * (ONE * WORDS / ELEMENTS)); Message contains amplified list pointer. @ capnp/layout.c++:2062}`,
+    ],
+  ];
+
+  test.each(cases)("%s", (_name, hex, traversalWords, depthLimit, expected) => {
+    expect(run("seg", hex, traversalWords, depthLimit, 1)).toEqual([expected]);
   });
 });
