@@ -58,7 +58,7 @@ import {
   Type,
   TypeKind,
 } from "./schema.ts";
-import { decodeUtf8, encodeUtf8 } from "./wire-text.ts";
+import { decodeUtf8, encodeUtf8, textNotNulMessage } from "./wire-text.ts";
 
 export const HasMode = {
   NON_NULL: "nonNull",
@@ -909,11 +909,8 @@ function readPtrAsTextBytes(p: Ptr): Uint8Array {
   );
   const s = p.msg.segs[p.seg]!;
   const start = p.word * WORD_BYTES;
-  assertCapnp(
-    p.count > 0 && s.data[start + p.count - 1] === 0,
-    "TEXT",
-    "Text pointer is not NUL-terminated",
-  );
+  const last = p.count === 0 ? 0 : s.data[start + p.count - 1]!;
+  if (p.count === 0 || last !== 0) throw new CapnpError("TEXT", textNotNulMessage(p.count, last));
   return s.data.subarray(start, start + p.count - 1);
 }
 

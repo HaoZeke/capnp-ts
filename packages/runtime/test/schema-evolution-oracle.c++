@@ -269,10 +269,16 @@ static void emit(const std::string& name, MessageBuilder& m, const Reader& read)
   try {
     out = read(flat);
   } catch (kj::Exception& e) {
-    out = std::string("ERR ") + e.getDescription().cStr();
+    out = "ERR ";
+    for (char c : e.getDescription()) {
+      char buf[5];
+      if (c >= 0x20 && c < 0x7f && c != '\\' && c != '|') out += c;
+      else {
+        snprintf(buf, sizeof buf, "\\x%02x", (unsigned char)c);
+        out += buf;
+      }
+    }
   }
-  for (auto& c : out)
-    if (c == '\n' || c == '|') c = ' ';
   printf("%s|%s|%s\n", name.c_str(), hexOf(flat.asBytes()).c_str(), out.c_str());
 }
 

@@ -47,7 +47,7 @@ import {
   listStepBits,
 } from "./kinds.ts";
 import { HOST_LE, hasIntrinsicLength, uint8Bytes } from "./typed-array.ts";
-import { decodeUtf8 } from "./wire-text.ts";
+import { decodeUtf8, textNotNulMessage } from "./wire-text.ts";
 
 const EMPTY_DATA = new Uint8Array(0);
 /** A DataView of one segment's bytes. It is good while that segment's `data` is still `src`. */
@@ -596,11 +596,6 @@ const DEPTH_MSG = kjExpected(
   "Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.",
   "0 > 0",
 );
-const TEXT_EMPTY = kjExpected(
-  "size > ZERO * BYTES",
-  "Message contains text that is not NUL-terminated.",
-  "0 > 0",
-);
 
 /** A struct or list spends one level. Text, data, and an already-open reader do not. */
 function enforceNesting(m: Message, depth: number, expected?: Expect): void {
@@ -991,17 +986,8 @@ export function decodeWireText(list: Ptr): string {
   const s = list.msg.segs[list.seg]!;
   const start = list.word * WORD_BYTES;
   const count = list.count;
-  if (count === 0) throw new CapnpError("TEXT", TEXT_EMPTY);
-  const last = s.data[start + count - 1]!;
-  if (last !== 0) {
-    // kj stringifies `char` as the raw code unit, including NUL on the right.
-    const left = String.fromCharCode(last);
-    const right = String.fromCharCode(0);
-    throw new CapnpError(
-      "TEXT",
-      `expected cptr[unboundedSize] == '\\0' [${left} == ${right}]; Message contains text that is not NUL-terminated.`,
-    );
-  }
+  const last = count === 0 ? 0 : s.data[start + count - 1]!;
+  if (count === 0 || last !== 0) throw new CapnpError("TEXT", textNotNulMessage(count, last));
   return decodeUtf8(s.data, start, start + count - 1);
 }
 
@@ -1522,16 +1508,7 @@ export class Ptr {
     this.assertListCompat(0, 1);
     const elem = this.listGetPointerElement(index, "text");
     if (elem.kind === PtrKind.Null) return "";
-    if (elem.kind === PtrKind.List && elem.esize === ElemSize.Byte) {
-      const s = elem.msg.segs[elem.seg]!;
-      const start = elem.word * WORD_BYTES;
-      assertCapnp(
-        elem.count > 0 && s.data[start + elem.count - 1] === 0,
-        "TEXT",
-        "Text pointer is not NUL-terminated",
-      );
-      return decodeUtf8(s.data, start, start + elem.count - 1);
-    }
+    if (elem.kind === PtrKind.List && elem.esize === ElemSize.Byte) return decodeWireText(elem);
     throw new CapnpError("KIND");
   }
 
