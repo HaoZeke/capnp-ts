@@ -3,7 +3,8 @@
  * C++ 1.6.1. `copyPointer` and `totalSize` copy an element's pointers with the
  * list's own limit; only `getStructElement` spends a level for the element.
  * Expected values were printed by struct-list-nesting-oracle.c++ linked
- * against capnp 1.6.1, with the same segment and nesting limit.
+ * against capnp 1.6.1, with the same segment and nesting limit (64 for the
+ * error text cases).
  */
 import { describe, expect, test } from "bun:test";
 import { Message, MessageBuilder, canonicalize, deepCopyPtr, isCanonical } from "../src/index.ts";
@@ -85,9 +86,35 @@ describe("nesting limit inside struct list elements against capnp 1.6.1", () => 
   ] as const)("isCanonical of %s at limit %d", (_name, limit, seg, verdict) => {
     const msg = Message.fromSegments([bytes(seg)], { depthLimit: limit });
     if (verdict === "throws") {
-      expect(() => isCanonical(msg)).toThrow();
+      expect(() => isCanonical(msg)).toThrow(CYCLES.slice("error ".length));
     } else {
       expect(isCanonical(msg)).toBe(verdict);
     }
+  });
+});
+
+// Segments of the m14 and m21 messages in the malformed corpus.
+const TAG_NOT_STRUCT =
+  "0000000005000a00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000011000000170000000000000000000000000000000000000000000000000000000000000000000000010000000a00000000000000000000000000000000000000";
+const CAP_IN_TEXT_SLOT =
+  "0000000005000a00000000000000000000000000000000000000000000000000000000000000000000000000000000000300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000";
+
+describe("canonical error texts against capnp 1.6.1", () => {
+  test("struct list whose tag is not a struct pointer", () => {
+    const msg = Message.fromSegments([bytes(TAG_NOT_STRUCT)]);
+    expect(result(() => hex(canonicalize(msg)))).toBe(
+      "error expected elementTag->kind() == WirePointer::STRUCT [1 == 0]; Don't know how to handle non-STRUCT inline composite.",
+    );
+    expect(result(() => String(isCanonical(Message.fromSegments([bytes(TAG_NOT_STRUCT)]))))).toBe(
+      "error expected tag->kind() == WirePointer::STRUCT [1 == 0]; INLINE_COMPOSITE lists of non-STRUCT type are not supported.",
+    );
+  });
+
+  test("capability pointer", () => {
+    const msg = Message.fromSegments([bytes(CAP_IN_TEXT_SLOT)]);
+    expect(result(() => hex(canonicalize(msg)))).toBe(
+      "error Cannot create a canonical message with a capability",
+    );
+    expect(isCanonical(Message.fromSegments([bytes(CAP_IN_TEXT_SLOT)]))).toBe(false);
   });
 });

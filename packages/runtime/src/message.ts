@@ -905,7 +905,10 @@ function finishList(
       const data = m.segs[seg]!.data;
       const tagLo = loOf(data, start);
       if (kindOf(tagLo) !== WireKind.Struct) {
-        throw new CapnpError("KIND", "Don't know how to handle non-STRUCT inline composite.");
+        throw new CapnpError(
+          "KIND",
+          `expected elementTag->kind() == WirePointer::STRUCT [${kindOf(tagLo)} == 0]; Don't know how to handle non-STRUCT inline composite.`,
+        );
       }
       const tagHi = hiOf(data, start);
       const nelem = tagCountOf(tagLo);
@@ -933,11 +936,12 @@ function finishList(
     const data = m.segs[seg]!.data;
     const tagLo = loOf(data, start);
     const tagHi = hiOf(data, start);
-    assertCapnp(
-      kindOf(tagLo) === WireKind.Struct,
-      "KIND",
-      "INLINE_COMPOSITE lists of non-STRUCT type are not supported.",
-    );
+    if (kindOf(tagLo) !== WireKind.Struct) {
+      throw new CapnpError(
+        "KIND",
+        `expected tag->kind() == WirePointer::STRUCT [${kindOf(tagLo)} == 0]; INLINE_COMPOSITE lists of non-STRUCT type are not supported.`,
+      );
+    }
     const nelem = tagCountOf(tagLo);
     const dwords = dwordsOf(tagHi);
     const pwords = pwordsOf(tagHi);

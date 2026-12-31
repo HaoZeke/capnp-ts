@@ -61,6 +61,8 @@ function trimmedPwords(p: Ptr): number {
   return np;
 }
 
+const IS_CANONICAL_DEPTH =
+  "expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.";
 const TOTAL_SIZE_DEPTH = "expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested.";
 
 function hasElementPointer(list: Ptr): boolean {
@@ -178,10 +180,7 @@ function copyPtrToWord(
     return;
   }
   if (src.kind === PtrKind.Cap) {
-    throw new CapnpError(
-      "CANONICAL",
-      "capability pointers have no canonical form",
-    );
+    throw new CapnpError("CANONICAL", "Cannot create a canonical message with a capability");
   }
   if (src.kind === PtrKind.List) {
     writeListToSlot(b, slotWord, src, depth);
@@ -441,7 +440,7 @@ function pointerCanonical(
   if (w === 0n) return true;
   const kind = wpKind(w);
   if (kind === WireKind.Far || kind === WireKind.Cap) return false;
-  if (depth >= m.depthLimit) throw new CapnpError("DEPTH");
+  if (depth >= m.depthLimit) throw new CapnpError("DEPTH", IS_CANONICAL_DEPTH);
   const off = wpOffset(w);
   // `SegmentReader::checkOffset` lands an out-of-range offset on the segment
   // end, so a zero-sized object there still passes.
@@ -546,7 +545,7 @@ function listCanonical(
     let ptrAny = false;
     for (let i = 0; i < nelem; i++) {
       const elemDepth = depth + 1;
-      if (elemDepth >= m.depthLimit) throw new CapnpError("DEPTH");
+      if (elemDepth >= m.depthLimit) throw new CapnpError("DEPTH", IS_CANONICAL_DEPTH);
       const loc = read.at;
       const body = structCanonical(m, seg, loc, dw, pw, read, pointerHead, elemDepth);
       if (!body.ok) return false;
