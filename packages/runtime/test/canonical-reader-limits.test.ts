@@ -1,0 +1,72 @@
+/**
+ * `canonicalize(message)` without limits reads through the message's own
+ * limits, as C++ `AnyStruct::Reader::canonicalize` reads through its
+ * `MessageReader`: the nesting limit applies and the words read come out of the
+ * reader's traversal budget, shared with later reads. Expected values were
+ * printed by canonical-reader-limits-oracle.c++ linked against capnp 1.6.1.
+ */
+import { describe, expect, test } from "bun:test";
+import { Message, canonicalize } from "../src/index.ts";
+
+function bytes(hex: string): Uint8Array {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(2 * i, 2 * i + 2), 16);
+  return out;
+}
+
+function run(seg: string, traversalWords: number, depthLimit: number, steps: string[]): string[] {
+  const msg = Message.fromSegments([bytes(seg)], { traversalWords, depthLimit });
+  return steps.map((step) => {
+    try {
+      if (step === "canon") return `canon ${canonicalize(msg).byteLength / 8}`;
+      return `root ${msg.root().dwords}`;
+    } catch (e) {
+      return `${step} error ${(e as Error).message}`;
+    }
+  });
+}
+
+// Root struct of 1 data word and 1 pointer to a 3 byte list.
+const SMALL = "00000000010001008877665544332211010000001a0000000102030000000000";
+// Root struct whose only pointer is a struct list of 1 element holding a bit list.
+const BIT_LIST = "0000000000000100010000000f000000040000000000010001000000990000000700000000000000";
+const TRAVERSAL = "error Exceeded message traversal limit.  See capnp::ReaderOptions.";
+
+describe("canonicalize charges the message's traversal budget", () => {
+  test.each([
+    [4, "canon", ["canon " + TRAVERSAL]],
+    [5, "canon canon", ["canon 4", "canon " + TRAVERSAL]],
+    [7, "canon canon", ["canon 4", "canon " + TRAVERSAL]],
+    [8, "canon canon", ["canon 4", "canon 4"]],
+    [6, "canon root", ["canon 4", "root " + TRAVERSAL]],
+    [7, "canon root", ["canon 4", "root 1"]],
+    [8, "root canon", ["root 1", "canon " + TRAVERSAL]],
+    [9, "root canon", ["root 1", "canon 4"]],
+    [10, "canon canon canon", ["canon 4", "canon 4", "canon " + TRAVERSAL]],
+    [11, "canon canon canon", ["canon 4", "canon 4", "canon 4"]],
+  ] as const)("budget %d, steps %s", (budget, steps, expected) => {
+    expect(run(SMALL, budget, 64, steps.split(" "))).toEqual([...expected]);
+  });
+});
+
+describe("canonicalize uses the message's nesting limit", () => {
+  test("limit 2 rejects", () => {
+    expect(run(BIT_LIST, 8_000_000, 2, ["canon"])).toEqual([
+      "canon error expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested.",
+    ]);
+  });
+
+  test("limit 3 accepts", () => {
+    expect(run(BIT_LIST, 8_000_000, 3, ["canon"])).toEqual(["canon 5"]);
+  });
+});
+
+describe("explicit limits", () => {
+  test("replace the message's limits and leave its budget alone", () => {
+    const msg = Message.fromSegments([bytes(BIT_LIST)], { depthLimit: 2, traversalWords: 4 });
+    expect(canonicalize(msg, {}).byteLength).toBe(40);
+    expect(msg.remainingTraversal()).toBe(4);
+    expect(() => canonicalize(msg, { depthLimit: 2 })).toThrow("too deeply-nested");
+    expect(msg.remainingTraversal()).toBe(4);
+  });
+});

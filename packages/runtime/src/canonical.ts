@@ -298,17 +298,41 @@ function writeListToSlot(
 /**
  * Canonical bytes of a message's root object: one raw segment starting with
  * the root pointer (no segment table). Matches `capnp convert binary:canonical`.
+ *
+ * Without `limits`, the message's own nesting limit applies and the words read
+ * are charged to its traversal budget, as with a C++ `MessageReader`. With
+ * `limits`, a fresh budget of those limits is used and the message is not
+ * charged.
  */
 export function canonicalize(
   message: Message,
   limits?: { traversalWords?: number; depthLimit?: number },
 ): Uint8Array {
-  // Fresh Message over the same segment bodies so traversal budget is full
-  // and the caller's charge counter is left alone.
+  if (limits !== undefined) {
+    // Explicit limits read a fresh Message over the same segment bodies and
+    // leave the caller's traversal budget alone.
+    return canonicalizeFresh(
+      Message.fromSegments(message.segments, {
+        ...limits,
+        segmentLimit: message.segments.length,
+      }),
+    );
+  }
+  // C++ canonicalize reads through the MessageReader: its nesting limit
+  // applies, and the words it reads come out of the reader's traversal budget.
   const fresh = Message.fromSegments(message.segments, {
-    ...limits,
+    traversalWords: message.traversalLeft,
+    depthLimit: message.depthLimit,
     segmentLimit: message.segments.length,
   });
+  try {
+    return canonicalizeFresh(fresh);
+  } finally {
+    message.traversalLeft = fresh.traversalLeft;
+  }
+}
+
+function canonicalizeFresh(fresh: Message): Uint8Array {
   const root = fresh.root();
   const b = new CanonBuilder(Math.max(64, estimateWords(fresh)));
   const rootWord = b.alloc(1);
@@ -323,8 +347,12 @@ export function canonicalize(
   }
   fresh.deferredCopyWords = 0;
   copyPtrToWord(b, rootWord, root, 0);
-  // totalSize refunds the root struct before copyPointer charges the deferred words.
-  fresh.charge(Math.max(0, fresh.deferredCopyWords - root.dwords - root.pwords));
+  // totalSize refunds the root struct before copyPointer charges the deferred
+  // words. The refund stays when the deferred words are fewer, as C++ `unread`
+  // gives back words that totalSize never charged.
+  const deferred = fresh.deferredCopyWords - root.dwords - root.pwords;
+  if (deferred > 0) fresh.charge(deferred);
+  else fresh.traversalLeft -= deferred;
   return b.finish();
 }
 
