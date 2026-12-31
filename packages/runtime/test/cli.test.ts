@@ -1769,7 +1769,7 @@ describe("root type names that use aliases like capnp 1.6.1", () => {
       new TextEncoder().encode("()"),
     );
     expect(ts.code).toBe(1);
-    expect(ts.stderr).toContain("'Missing' is not defined");
+    expect(ts.stderr).toContain("Missing: 1-7: Not defined: Missing");
   });
 });
 
@@ -1912,7 +1912,7 @@ describe("schema loading like capnp 1.6.1", () => {
       expect(ts.code).toBe(1);
       expect(ts.stdout.byteLength).toBe(0);
       expect(ts.stderr).toContain("File does not declare an ID.");
-      expect(ts.stderr).toContain("'Nope' is not defined");
+      expect(ts.stderr).toContain("Nope: 1-4: Not defined: Nope");
     }));
 
   // Expected output is what capnp 1.6.1 writes for `decode <file> T` and `eval <file> k`.
@@ -2156,4 +2156,133 @@ describe("eval output flags like capnp 1.6.1", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+});
+
+describe("root types and imports like capnp 1.6.1", () => {
+  // Expected output is what capnp 1.6.1 prints for the same files.
+  const capnpInclude = (() => {
+    const which = spawnSync("which", ["capnp"], { encoding: "utf-8" });
+    if (which.status !== 0) return null;
+    const dir = join(dirname(which.stdout.trim()), "..", "include");
+    return existsSync(join(dir, "capnp", "schema.capnp")) ? dir : null;
+  })();
+
+  async function inTree(files: Record<string, string>, run: (root: string) => Promise<void>) {
+    const root = mkdtempSync(join(tmpdir(), "capnp-ts-root-types-"));
+    try {
+      for (const [name, body] of Object.entries(files)) {
+        mkdirSync(dirname(join(root, name)), { recursive: true });
+        writeFileSync(join(root, name), body);
+      }
+      await run(root);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+
+  const enc = (text: string) => new TextEncoder().encode(text);
+  const dec = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+
+  const imports = {
+    "b.capnp":
+      "@0xd1e2f3a4b5c6d7f1;\nstruct Foo { a @0 :UInt32; using FooAlias = Foo; }\n" +
+      "struct G3(A, B) { struct Y { y @0 :UInt16; } }\n" +
+      "struct Outer(T) { struct Inner(U) { u @0 :U; } }\n",
+    "a.capnp":
+      '@0xd1e2f3a4b5c6d7f2;\nusing Imp = import "b.capnp";\nusing ImpFoo = import "b.capnp".Foo;\n' +
+      "using G3 = Imp.G3;\nstruct TopShadow { a @0 :UInt32; }\n" +
+      "struct S {\n  struct TopShadow { b @0 :Text; }\n  using GlobalHit = .TopShadow;\n}\n",
+  };
+
+  test.skipIf(!hasCapnp).each(["Imp.Foo", "ImpFoo", "Imp.Foo.FooAlias", 'import "b.capnp".Foo', "S.GlobalHit"])(
+    "the root type %s",
+    (name) =>
+      inTree(imports, async (root) => {
+        const ts = await execCliInMemory(["convert", "text:text", join(root, "a.capnp"), name], enc("(a = 7)"));
+        expect([ts.code, dec(ts.stdout), ts.stderr]).toEqual([0, "(a = 7)\n", ""]);
+      }),
+  );
+
+  test.skipIf(!hasCapnp).each([
+    ["G3(Text,Text,Text).Y", "1-18: Too many generic parameters."],
+    ["Imp.Outer(Text).Inner(UInt8)", "23-27: Sorry, only pointer types can be used as generic parameters."],
+  ])("the root type %s is an error", (name, error) =>
+    inTree(imports, async (root) => {
+      const ts = await execCliInMemory(["encode", join(root, "a.capnp"), name], enc("()"));
+      expect(ts.code).toBe(1);
+      expect(ts.stderr).toContain(`${name}: ${error}`);
+    }),
+  );
+
+  test.skipIf(!hasCapnp)("errors in imported declarations the root does not use are not reported", () =>
+    inTree(
+      {
+        "dep.capnp":
+          "@0xd1e2f3a4b5c6d7f5;\nstruct Good { a @0 :UInt32; }\nstruct Bad { x @0 :Nope; }\n" +
+          'const bad :UInt32 = "s";\n',
+        "top.capnp": '@0xd1e2f3a4b5c6d7f6;\nusing D = import "dep.capnp";\nstruct Root { g @0 :D.Good; }\n',
+      },
+      async (root) => {
+        const ts = await execCliInMemory(["convert", "text:text", join(root, "top.capnp"), "Root"], enc("(g = (a = 1))"));
+        expect([ts.code, dec(ts.stdout), ts.stderr]).toEqual([0, "(g = (a = 1))\n", ""]);
+      },
+    ));
+
+  test.skipIf(!hasCapnp)("a parse error in a struct body drops only that statement", () =>
+    inTree(
+      { "pe.capnp": "@0xd1e2f3a4b5c6d7f7;\nstruct P {\n  a @0 :UInt32;\n  b c d;\n  c @1 :UInt32;\n}\n" },
+      async (root) => {
+        const ts = await execCliInMemory(["convert", "text:text", join(root, "pe.capnp"), "P"], enc("(a = 1, c = 2)"));
+        expect([ts.code, dec(ts.stdout)]).toEqual([1, "(a = 1, c = 2)\n"]);
+        expect(ts.stderr).toContain("pe.capnp:4:7: error: Parse error.");
+      },
+    ));
+
+  test.skipIf(!hasCapnp)("eval reads a file without an ID that a file with an ID imports", () =>
+    inTree(
+      {
+        "b.capnp": '@0xd1e2f3a4b5c6d7f8;\nusing C = import "c.capnp";\nconst v :UInt32 = C.v;\n',
+        "c.capnp": "const v :UInt32 = 23;\n",
+        "top.capnp": 'using B = import "b.capnp";\nconst k :UInt32 = B.v;\n',
+      },
+      async (root) => {
+        const ts = await execCliInMemory(["eval", join(root, "top.capnp"), "k"]);
+        expect([ts.code, dec(ts.stdout), ts.stderr]).toEqual([0, "23\n", ""]);
+      },
+    ));
+
+  test.skipIf(!hasCapnp)("eval reads files without an ID through the import path", () =>
+    inTree(
+      {
+        "inc/lib/l.capnp": 'using M = import "m.capnp";\nconst v :UInt32 = M.v;\n',
+        "inc/lib/m.capnp": "const v :UInt32 = 16;\n",
+        "top.capnp": 'using L = import "/lib/l.capnp";\nconst k :UInt32 = L.v;\n',
+      },
+      async (root) => {
+        const ts = await execCliInMemory(["eval", `-I${join(root, "inc")}`, join(root, "top.capnp"), "k"]);
+        expect([ts.code, dec(ts.stdout), ts.stderr]).toEqual([0, "16\n", ""]);
+      },
+    ));
+
+  test.skipIf(!hasCapnp)("encode does not report a missing ID of an import the root does not reach", () =>
+    inTree(
+      {
+        "b.capnp": "struct S { x @0 :UInt32; }\n",
+        "top.capnp":
+          '@0xd1e2f3a4b5c6d7f9;\nusing B = import "b.capnp";\nstruct Good { a @0 :UInt32; }\n' +
+          "struct UsesB { s @0 :B.S; }\n",
+      },
+      async (root) => {
+        const ts = await execCliInMemory(["convert", "text:text", join(root, "top.capnp"), "Good"], enc("(a = 1)"));
+        expect([ts.code, dec(ts.stdout), ts.stderr]).toEqual([0, "(a = 1)\n", ""]);
+      },
+    ));
+
+  test.skipIf(!hasCapnp)("eval reports only the error of the evaluated constant", () =>
+    inTree({ "top.capnp": 'const bad :UInt32 = "x";\nconst k :UInt32 = "y";\n' }, async (root) => {
+      const ts = await execCliInMemory(["eval", join(root, "top.capnp"), "k"]);
+      expect(ts.code).toBe(1);
+      expect(ts.stderr).toContain("top.capnp:2:19-22: error: Type mismatch; expected UInt32.");
+      expect(ts.stderr).not.toContain("top.capnp:1:");
+    }));
 });

@@ -8,8 +8,10 @@
  */
 
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
@@ -17,7 +19,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { MessageBuilder } from "./builder.ts";
 import { canonicalize, isCanonical, messageFromRawSegment } from "./canonical.ts";
 import {
@@ -910,37 +912,475 @@ const MISSING_FILE_ID_LINE =
   /^(.+?):1:1: error: File does not declare an ID\.  I've generated one for you\.  Add this line to your file: (@0x[0-9a-f]+);$/;
 const IMPORT_OR_STRING =
   /#[^\n]*|"(?:[^"\\\n]|\\.)*"|\b((?:import|embed)\s*)"((?:[^"\\\n]|\\.)*)"/g;
+const ERROR_LINE = /^(.+?):(\d+):(\d+)(?:-(\d+))?: error: (.*)$/;
+const PARSE_ERROR = /: error: Parse error[.:]/;
+/** A line `capnp compile` prints that does not make it fail. */
+const WARNING_LINE = /: warning: /;
 
-function rewriteImportPaths(
-  source: string,
-  dir: string,
-  mapPath: (absolutePath: string) => string,
-): string | null {
-  let failed = false;
-  const out = source.replace(
-    IMPORT_OR_STRING,
-    (match, keyword: string | undefined, path: string | undefined) => {
-      if (keyword === undefined || path === undefined) return match;
-      if (path.startsWith("/")) return match;
-      if (path.includes("\\")) {
-        failed = true;
-        return match;
-      }
-      const target = mapPath(resolve(dir, path));
-      if (target.includes('"') || target.includes("\\")) failed = true;
-      return `${keyword}"${target}"`;
-    },
-  );
-  return failed ? null : out;
+function isWithin(path: string, dir: string): boolean {
+  const rel = relative(dir, path);
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
-const ERROR_LINE = /^(.+?):(\d+):(\d+)(?:-\d+)?: error: /;
-const DECLARATION_NAME = /^(?:struct|enum|interface|const|annotation|using)\s+([A-Za-z_]\w*)/;
+/** A path as `capnp` prints it: from the working directory when it is inside it. */
+function shownPath(path: string): string {
+  const cwd = process.cwd();
+  return isWithin(path, cwd) && path !== cwd ? relative(cwd, path) : path;
+}
 
-interface Declaration {
+/**
+ * The directory `capnp` resolves the relative imports of a file named on the
+ * command line from, and which they may not leave: the working directory
+ * when the file is inside it, otherwise the root.
+ */
+function startingDirectory(path: string): string {
+  const cwd = process.cwd();
+  return isWithin(path, cwd) ? cwd : sep;
+}
+
+/** An `import` or `embed` in a schema source and the file it names. */
+interface ImportRef {
+  readonly index: number;
+  readonly length: number;
+  readonly keyword: string;
+  readonly path: string;
+  /** The file, or null when it does not exist or is outside `base`. */
+  readonly target: string | null;
+  /** The directory the relative imports of `target` may not leave. */
+  readonly base: string;
+}
+
+/**
+ * The imports and embeds of a schema source. `capnp` looks a `/` path up in
+ * the import path and resolves any other path from the importing file, but
+ * not past the directory it started from.
+ */
+function scanImports(
+  source: string,
+  file: string,
+  base: string,
+  includes: readonly string[],
+): ImportRef[] {
+  const out: ImportRef[] = [];
+  for (const m of source.matchAll(IMPORT_OR_STRING)) {
+    const [match, keyword, path] = m;
+    if (keyword === undefined || path === undefined) continue;
+    let target: string | null = null;
+    let targetBase = base;
+    if (path.startsWith("/")) {
+      for (const dir of includes) {
+        const candidate = resolve(dir, path.slice(1));
+        if (existsSync(candidate)) {
+          target = candidate;
+          targetBase = resolve(dir);
+          break;
+        }
+      }
+    } else {
+      const candidate = resolve(dirname(file), path);
+      if (isWithin(candidate, base) && existsSync(candidate)) target = candidate;
+    }
+    out.push({ index: m.index!, length: match.length, keyword, path, target, base: targetBase });
+  }
+  return out;
+}
+
+/**
+ * The number of `.capnp` files `schemaPath` imports, directly or through
+ * other files, and itself, each counted once by its real path. An import
+ * from the import path counts every directory that may hold it.
+ */
+function importClosureSize(schemaPath: string, includes: readonly string[]): number {
+  const seen = new Set<string>();
+  const pending = [resolve(schemaPath)];
+  while (pending.length > 0) {
+    const file = pending.pop()!;
+    let source: string;
+    try {
+      const real = realpathSync(file);
+      if (seen.has(real)) continue;
+      seen.add(real);
+      source = readFileSync(real, "latin1");
+    } catch {
+      continue;
+    }
+    for (const [, keyword, path] of source.matchAll(IMPORT_OR_STRING)) {
+      if (keyword === undefined || path === undefined || !keyword.startsWith("import")) continue;
+      if (path.startsWith("/")) {
+        for (const dir of includes) pending.push(joinPath(dir, path.slice(1)));
+      } else {
+        pending.push(resolve(dirname(file), path));
+      }
+    }
+  }
+  return seen.size;
+}
+
+interface Span {
   readonly start: number;
   readonly end: number;
+}
+
+/**
+ * The statements of a schema source as the `capnp` lexer splits them, each
+ * ending at a `;` or with a `{ }` block, at every nesting level. Null when
+ * the lexer fails, which loses the whole file: an unterminated string, an
+ * unbalanced bracket, or a statement left open at a `}` or at the end.
+ */
+function lexStatements(source: string): Span[] | null {
+  const out: Span[] = [];
+  const brackets: string[] = [];
+  const starts: number[] = [-1];
+  for (let i = 0; i < source.length; i++) {
+    const c = source[i]!;
+    if (c === "#") {
+      while (i + 1 < source.length && source[i + 1] !== "\n") i++;
+      continue;
+    }
+    if (/\s/.test(c)) continue;
+    const inBlock = brackets.length === 0 || brackets[brackets.length - 1] === "{";
+    const level = starts.length - 1;
+    if (inBlock && starts[level]! < 0 && c !== "}") starts[level] = i;
+    if (c === '"') {
+      for (i++; ; i++) {
+        if (i >= source.length || source[i] === "\n") return null;
+        if (source[i] === "\\") i++;
+        else if (source[i] === '"') break;
+      }
+    } else if (c === "(" || c === "[") {
+      brackets.push(c);
+    } else if (c === ")" || c === "]") {
+      if (brackets.pop() !== (c === ")" ? "(" : "[")) return null;
+    } else if (!inBlock) {
+      if (c === ";" || c === "{" || c === "}") return null;
+    } else if (c === ";") {
+      out.push({ start: starts[level]!, end: i + 1 });
+      starts[level] = -1;
+    } else if (c === "{") {
+      brackets.push(c);
+      starts.push(-1);
+    } else if (c === "}") {
+      if (level === 0 || starts[level]! >= 0) return null;
+      brackets.pop();
+      starts.pop();
+      out.push({ start: starts[level - 1]!, end: i + 1 });
+      starts[level - 1] = -1;
+    }
+  }
+  return brackets.length === 0 && starts[0]! < 0 ? out : null;
+}
+
+function lineStarts(source: string): number[] {
+  const starts = [0];
+  for (let i = 0; i < source.length; i++) {
+    if (source[i] === "\n") starts.push(i + 1);
+  }
+  return starts;
+}
+
+/** `source` with the characters of `spans` but its line breaks replaced by spaces. */
+function blankSpans(source: string, spans: Iterable<Span>): string {
+  let out = source;
+  for (const s of spans) {
+    out = out.slice(0, s.start) + out.slice(s.start, s.end).replace(/[^\n]/g, " ") + out.slice(s.end);
+  }
+  return out;
+}
+
+/**
+ * Copies of schema files for `capnp compile`, which requires file IDs and
+ * stops at a parse error, where `capnp eval`, `encode`, `decode` and
+ * `convert` do not. A copy can get the ID `capnp` suggested, written in
+ * front of line 1, and other text with the same line and column positions.
+ * Files that import a copy are copied too, so that they import the copy.
+ */
+class SchemaCopies {
+  /** The ID `capnp` suggested for each file without one. */
+  readonly ids = new Map<string, string>();
+  /** Text in place of a file's own; it may name a file that does not exist. */
+  readonly sources = new Map<string, string>();
+  /** Rewrites the text of `top` each time the copies are written. */
+  topText: ((source: string) => string) | null = null;
+  private readonly copies = new Map<string, string>();
+  private readonly originals = new Map<string, string>();
+  private readonly dropped = new Set<string>();
+  private graph = new Map<string, readonly ImportRef[]>();
+  private readonly tmp: string;
+  private readonly includes: readonly string[];
+  readonly top: string;
+
+  constructor(tmp: string, includes: readonly string[], top: string) {
+    this.tmp = tmp;
+    this.includes = includes;
+    this.top = top;
+  }
+
+  /** The text of `file` before `topText`. */
+  baseSource(file: string): string {
+    return this.sources.get(file) ?? readFileSync(file, "latin1");
+  }
+
+  private source(file: string): string {
+    const text = this.baseSource(file);
+    return file === this.top && this.topText !== null ? this.topText(text) : text;
+  }
+
+  /**
+   * Writes the copies that compiling `entry` needs and returns the file to
+   * compile, or null when an import path cannot be rewritten. Imports of
+   * files that are not copied become absolute, found through `-I/`.
+   */
+  write(entry: string, base: string): string | null {
+    const files = new Map<string, { source: string; imports: ImportRef[] }>();
+    const pending: [string, string][] = [[entry, base]];
+    while (pending.length > 0) {
+      const [file, fileBase] = pending.pop()!;
+      if (files.has(file)) continue;
+      let source: string;
+      try {
+        source = this.source(file);
+      } catch {
+        continue;
+      }
+      const imports = scanImports(source, file, fileBase, this.includes);
+      files.set(file, { source, imports });
+      for (const ref of imports) {
+        if (ref.target !== null && ref.keyword.startsWith("import")) pending.push([ref.target, ref.base]);
+      }
+    }
+    this.graph = new Map([...files].map(([file, { imports }]) => [file, imports]));
+    const imported = (ref: ImportRef): string | null =>
+      ref.keyword.startsWith("import") ? ref.target : null;
+    const copied = new Set(
+      [...files.keys()].filter(
+        (f) => this.ids.has(f) || this.sources.has(f) || (f === this.top && this.topText !== null),
+      ),
+    );
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const [file, { imports }] of files) {
+        if (copied.has(file) || !imports.some((ref) => copied.has(imported(ref) ?? ""))) continue;
+        copied.add(file);
+        grew = true;
+      }
+    }
+    for (const file of copied) {
+      if (this.copies.has(file)) continue;
+      const copy = joinPath(this.tmp, `${this.copies.size}-${basename(file)}`);
+      this.copies.set(file, copy);
+      this.originals.set(copy, file);
+    }
+    for (const file of copied) {
+      const { source, imports } = files.get(file)!;
+      let text = "";
+      let at = 0;
+      for (const ref of imports) {
+        const target = imported(ref);
+        let path = ref.path;
+        if (target !== null && copied.has(target)) {
+          path = basename(this.copies.get(target)!);
+        } else if (ref.target !== null && !ref.path.startsWith("/")) {
+          path = ref.target;
+        }
+        if (path !== ref.path && (/["\\]/.test(path) || ref.path.includes("\\"))) return null;
+        text += `${source.slice(at, ref.index)}${ref.keyword}"${path}"`;
+        at = ref.index + ref.length;
+      }
+      text += source.slice(at);
+      const id = this.ids.get(file);
+      writeFileSync(this.copies.get(file)!, id === undefined ? text : `${id}; ${text}`, "latin1");
+    }
+    return this.copies.get(entry) ?? entry;
+  }
+
+  /**
+   * Whether a file the last copies import is imported by a file with its own
+   * ID. `capnp` reports a missing ID only then, or for the file it compiles.
+   */
+  importedWithId(file: string): boolean {
+    for (const [importer, imports] of this.graph) {
+      if (this.ids.has(importer)) continue;
+      if (imports.some((ref) => ref.keyword.startsWith("import") && ref.target === file)) return true;
+    }
+    return false;
+  }
+
+  /** The file a path printed by `capnp` names, or null. */
+  fileOf(printed: string): string | null {
+    const path = resolve(printed);
+    return this.originals.get(path) ?? (existsSync(path) ? path : null);
+  }
+
+  /** Whether `file` was compiled from a copy with an ID in front of line 1. */
+  private shifted(file: string, ids: ReadonlyMap<string, string>): number {
+    return this.copies.has(file) ? (ids.get(file)?.length ?? -2) + 2 : 0;
+  }
+
+  /** A line and column `capnp` printed for `file`, in the original text. */
+  position(file: string, row: number, column: number, ids: ReadonlyMap<string, string>): [number, number] {
+    return [row, column - (row === 1 ? this.shifted(file, ids) : 0)];
+  }
+
+  /** `capnp` output with the paths and columns of the original files. */
+  shown(text: string, ids: ReadonlyMap<string, string> = this.ids): string {
+    return text
+      .split("\n")
+      .map((line) => {
+        const m = /^(.+?):(\d+):(\d+)(?:-(\d+))?:/.exec(line);
+        if (m === null) return line;
+        const original = this.originals.get(resolve(m[1]!));
+        if (original === undefined) {
+          return isAbsolute(m[1]!) ? shownPath(m[1]!) + line.slice(m[1]!.length) : line;
+        }
+        const shift = m[2] === "1" ? this.shifted(original, ids) : 0;
+        const to = m[4] === undefined ? "" : `-${Number(m[4]) - shift}`;
+        return `${shownPath(original)}:${m[2]}:${Number(m[3]) - shift}${to}:${line.slice(m[0].length)}`;
+      })
+      .join("\n");
+  }
+
+  /**
+   * Drops the statements of `file` that hold the parse errors at `rows`, as
+   * the `capnp` parser does. False when the lexer fails on the file, which
+   * loses all of it, or when the errors were already dropped once.
+   */
+  dropStatements(file: string, rows: readonly (readonly [number, number])[]): boolean {
+    if (this.dropped.has(file)) return false;
+    this.dropped.add(file);
+    let source: string;
+    try {
+      source = this.baseSource(file);
+    } catch {
+      return false;
+    }
+    const statements = lexStatements(source);
+    if (statements === null) return false;
+    const starts = lineStarts(source);
+    const drop: Span[] = [];
+    for (const [row, column] of rows) {
+      const offset = (starts[row - 1] ?? Infinity) + column - 1;
+      let innermost: Span | undefined;
+      for (const s of statements) {
+        if (s.start <= offset && offset < s.end && (innermost === undefined || s.start >= innermost.start)) {
+          innermost = s;
+        }
+      }
+      if (innermost === undefined) return false;
+      drop.push(innermost);
+    }
+    this.sources.set(file, blankSpans(source, drop));
+    return true;
+  }
+}
+
+/** An error `capnp` reported in the top file, at a line and column of the original text. */
+interface TopError {
+  readonly row: number;
+  readonly column: number;
+  readonly line: string;
+}
+
+interface CopiedCompile {
+  readonly result: CompileResult;
+  /** The missing IDs `capnp` reported, as it shows them. */
+  readonly missingIds: readonly string[];
+  /** The parse errors `capnp` recovered from, as it shows them. */
+  readonly parseErrors: readonly string[];
+  /** Whether the last compile failed in a file other than the top file. */
+  readonly otherErrors: boolean;
+}
+
+/**
+ * Compile `entry` through `copies`. Each round but the last gives an ID to 1
+ * more file, drops the statements with parse errors of 1 more file, or has
+ * `onTopErrors` blank more of the top file for its errors at the rows given.
+ */
+function compileThroughCopies(
+  copies: SchemaCopies,
+  entry: string,
+  compile: (file: string, lastIncludes: readonly string[]) => CompileResult,
+  maxRounds: number,
+  onTopErrors?: (errors: readonly TopError[]) => boolean,
+): CopiedCompile | null {
+  const missingIds: string[] = [];
+  const parseErrors: string[] = [];
+  const base = startingDirectory(copies.top);
+  let result: CompileResult = { ok: false, stderr: "" };
+  let otherErrors = false;
+  for (let round = 0; round < maxRounds; round++) {
+    const file = copies.write(entry, base);
+    if (file === null) return null;
+    result = compile(file, ["/"]);
+    if (result.ok) break;
+    const ids = new Map(copies.ids);
+    const newIds = new Map<string, string>();
+    const parsed = new Map<string, [number, number][]>();
+    const parseLines: string[] = [];
+    const topErrors: TopError[] = [];
+    otherErrors = false;
+    for (const line of result.stderr.split("\n")) {
+      if (line.trim() === "" || WARNING_LINE.test(line)) continue;
+      const missing = MISSING_FILE_ID_LINE.exec(line);
+      const missingFile = missing === null ? null : copies.fileOf(missing[1]!);
+      if (missingFile !== null && !ids.has(missingFile)) {
+        if (!newIds.has(missingFile) && copies.importedWithId(missingFile)) {
+          missingIds.push(copies.shown(line, ids));
+        }
+        newIds.set(missingFile, missing![2]!);
+        continue;
+      }
+      const e = ERROR_LINE.exec(line);
+      const errorFile = e === null ? null : copies.fileOf(e[1]!);
+      if (e === null || errorFile === null) {
+        otherErrors = true;
+        continue;
+      }
+      const at = copies.position(errorFile, Number(e[2]), Number(e[3]), ids);
+      if (PARSE_ERROR.test(line)) {
+        if (parsed.has(errorFile)) parsed.get(errorFile)!.push(at);
+        else parsed.set(errorFile, [at]);
+        parseLines.push(copies.shown(line, ids));
+      } else if (errorFile === copies.top) {
+        topErrors.push({ row: at[0], column: at[1], line });
+      } else {
+        otherErrors = true;
+      }
+    }
+    for (const [missingFile, id] of newIds) copies.ids.set(missingFile, id);
+    let progress = newIds.size > 0;
+    if (parsed.size > 0) {
+      for (const [parsedFile, rows] of parsed) {
+        if (!copies.dropStatements(parsedFile, rows)) {
+          return { result: { ok: false, stderr: copies.shown(result.stderr, ids) }, missingIds, parseErrors, otherErrors: true };
+        }
+      }
+      parseErrors.push(...parseLines);
+      progress = true;
+    }
+    if (progress) continue;
+    if (otherErrors || topErrors.length === 0 || onTopErrors === undefined || !onTopErrors(topErrors)) {
+      return { result: { ok: false, stderr: copies.shown(result.stderr, ids) }, missingIds, parseErrors, otherErrors };
+    }
+  }
+  return {
+    result: result.ok ? result : { ok: false, stderr: copies.shown(result.stderr) },
+    missingIds,
+    parseErrors,
+    otherErrors,
+  };
+}
+
+interface Declaration extends Span {
   readonly name: string | null;
+}
+
+/** The name a top-level statement declares, or null. */
+function declarationName(text: string): string | null {
+  const using = /^using\s+([A-Za-z_][\w\s.]*?)\s*(=|;|$)/.exec(text);
+  if (using !== null) {
+    return using[2] === "=" ? using[1]!.trim() : (/(\w+)$/.exec(using[1]!.trim())?.[1] ?? null);
+  }
+  return /^(?:struct|enum|interface|const|annotation)\s+([A-Za-z_]\w*)/.exec(text)?.[1] ?? null;
 }
 
 /** The top-level statements of a schema source, with the name each declares. */
@@ -949,8 +1389,7 @@ function topLevelDeclarations(source: string): Declaration[] {
   let depth = 0;
   let start = -1;
   const close = (end: number): void => {
-    const name = DECLARATION_NAME.exec(source.slice(start, end))?.[1] ?? null;
-    out.push({ start, end, name });
+    out.push({ start, end, name: declarationName(source.slice(start, end)) });
     start = -1;
   };
   for (let i = 0; i < source.length; i++) {
@@ -978,37 +1417,41 @@ function topLevelDeclarations(source: string): Declaration[] {
   return out;
 }
 
-/**
- * capnp eval compiles only the declarations the evaluated name needs, so an
- * error in another declaration of the file is not reported. `capnp compile`
- * compiles all of them. This blanks the top-level declarations of `source`
- * that hold an error, keeping line and column numbers, unless one of them is
- * `keep` or declares no name.
- */
-function blankFailedDeclarations(
-  source: string,
-  errors: readonly (readonly [number, number])[],
-  keep: string,
-): string | null {
-  const lineStarts = [0];
-  for (let i = 0; i < source.length; i++) {
-    if (source[i] === "\n") lineStarts.push(i + 1);
-  }
-  const declarations = topLevelDeclarations(source);
-  const blank = new Set<Declaration>();
-  for (const [line, column] of errors) {
-    const offset = (lineStarts[line - 1] ?? Infinity) + column - 1;
-    const declaration = declarations.find((d) => d.start <= offset && offset < d.end);
-    if (declaration === undefined || declaration.name === null || declaration.name === keep) {
-      return null;
-    }
-    blank.add(declaration);
-  }
-  let out = source;
-  for (const d of blank) {
-    out = out.slice(0, d.start) + out.slice(d.start, d.end).replace(/[^\n]/g, " ") + out.slice(d.end);
+/** The identifiers of a schema text outside strings and comments. */
+function identifiers(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const m of text.matchAll(/#[^\n]*|"(?:[^"\\\n]|\\.)*"|[A-Za-z_]\w*/g)) {
+    if (m[0][0] !== "#" && m[0][0] !== '"') out.add(m[0]);
   }
   return out;
+}
+
+/**
+ * The top-level declarations that `keep` does not name, directly or through
+ * other declarations it names. Statements without a name, such as file
+ * annotations, are used.
+ */
+function unusedDeclarations(source: string, declarations: readonly Declaration[], keep: string): Declaration[] {
+  const byName = new Map<string, Declaration[]>();
+  for (const d of declarations) {
+    if (d.name !== null) byName.set(d.name, [...(byName.get(d.name) ?? []), d]);
+  }
+  const used = new Set<Declaration>();
+  const queue: Declaration[] = [];
+  const use = (d: Declaration): void => {
+    if (used.has(d)) return;
+    used.add(d);
+    queue.push(d);
+  };
+  for (const d of byName.get(keep) ?? []) use(d);
+  for (const d of declarations) if (d.name === null) use(d);
+  while (queue.length > 0) {
+    const d = queue.pop()!;
+    for (const name of identifiers(source.slice(d.start, d.end))) {
+      for (const named of byName.get(name) ?? []) use(named);
+    }
+  }
+  return declarations.filter((d) => !used.has(d));
 }
 
 /**
@@ -1067,53 +1510,60 @@ function braceDepthAt(source: string, line: number, column: number): number {
   return depth;
 }
 
-/** A line `capnp compile` prints that does not make it fail. */
-const WARNING_LINE = /: warning: /;
-
 /**
- * The number of `.capnp` files `schemaPath` imports, directly or through
- * other files, and itself, each counted once by its real path. An import
- * from the import path counts every directory that may hold it.
+ * A handler for `compileThroughCopies` that blanks the top-level declarations
+ * of the top file holding the errors, unless one is `keep`, declares no name,
+ * or `accept` refuses its error. Their names go to `failed`.
  */
-function importClosureSize(schemaPath: string, includes: readonly string[]): number {
-  const seen = new Set<string>();
-  const pending = [resolve(schemaPath)];
-  while (pending.length > 0) {
-    const file = pending.pop()!;
-    let source: string;
-    try {
-      const real = realpathSync(file);
-      if (seen.has(real)) continue;
-      seen.add(real);
-      source = readFileSync(real, "latin1");
-    } catch {
-      continue;
+function blankFailedDeclarations(
+  copies: SchemaCopies,
+  failed: Set<string>,
+  keep: string,
+  accept: (line: string) => boolean,
+): (errors: readonly TopError[]) => boolean {
+  return (errors) => {
+    const source = copies.baseSource(copies.top);
+    const starts = lineStarts(source);
+    const declarations = topLevelDeclarations(source);
+    let progress = false;
+    for (const { row, column, line } of errors) {
+      const offset = (starts[row - 1] ?? Infinity) + column - 1;
+      const d = declarations.find((x) => x.start <= offset && offset < x.end);
+      if (d === undefined || d.name === null || d.name === keep || !accept(line)) return false;
+      if (!failed.has(d.name)) progress = true;
+      failed.add(d.name);
     }
-    for (const [, keyword, path] of source.matchAll(IMPORT_OR_STRING)) {
-      if (keyword === undefined || path === undefined || !keyword.startsWith("import")) continue;
-      if (path.startsWith("/")) {
-        for (const dir of includes) pending.push(joinPath(dir, path.slice(1)));
-      } else {
-        pending.push(resolve(dirname(file), path));
-      }
-    }
-  }
-  return seen.size;
+    return progress;
+  };
 }
 
 /**
- * Compile for `capnp eval`, which neither requires file IDs nor reports errors
- * in declarations the evaluated name does not use. `capnp compile` has
- * neither option, so this compiles copies: a file without an ID gets the ID
- * capnp suggests on line 1, so that line numbers match, and the declarations
- * of the evaluated file that hold errors are blanked. Relative imports in the
- * copies become absolute paths found through `-I/`.
- * `capnp compile` reports a missing ID in an imported file only once the file
- * importing it has one, so each round copies the files it newly reports.
- * New errors in the evaluated file mean a blanked declaration was needed;
- * they are blanked too until the evaluated declaration holds one. Any other
- * failure is shown with the paths and columns of the original files.
- * After a parse error `capnp` stops, so there is no retry.
+ * Drops the statements of the top file that hold the parse errors `capnp`
+ * reported for it, and returns those errors as `capnp` shows them. Null when
+ * the lexer fails on the file, so that `capnp` loses all of it.
+ */
+function dropTopParseErrors(copies: SchemaCopies, stderr: string): string[] | null {
+  const rows: [number, number][] = [];
+  const lines: string[] = [];
+  for (const line of stderr.split("\n")) {
+    const e = ERROR_LINE.exec(line);
+    if (e === null || !PARSE_ERROR.test(line) || resolve(e[1]!) !== copies.top) continue;
+    rows.push([Number(e[2]), Number(e[3])]);
+    lines.push(copies.shown(line));
+  }
+  if (rows.length === 0) return [];
+  return copies.dropStatements(copies.top, rows) ? lines : null;
+}
+
+/**
+ * Compile for `capnp eval`, which neither requires file IDs, nor stops at a
+ * parse error it recovers from, nor reports errors in declarations the
+ * evaluated name does not use. `capnp compile` does all 3, so this compiles
+ * copies (see `SchemaCopies`) of the evaluated file without the top-level
+ * declarations the evaluated name does not mention. Errors in the declarations
+ * it keeps blank them too, unless the evaluated declaration holds one. When
+ * that fails in another file, a declaration may be used only through it, so
+ * the copies keep every declaration that compiles instead.
  */
 function compileForEval(
   stderr: string,
@@ -1121,118 +1571,43 @@ function compileForEval(
   target: string,
   includes: readonly string[],
   compile: (file: string, lastIncludes: readonly string[]) => CompileResult,
-): CompileResult | null {
-  if (/: error: Parse error[.:]/.test(stderr)) return null;
+): CopiedCompile | null {
   const top = resolve(schemaPath);
-  const ids = new Map<string, string>();
-  const shownPaths = new Map<string, string>([[top, schemaPath]]);
-  const topErrors: [number, number][] = [];
-  for (const line of stderr.split("\n")) {
-    const m = MISSING_FILE_ID_LINE.exec(line);
-    if (m) {
-      ids.set(resolve(m[1]!), m[2]!);
-      shownPaths.set(resolve(m[1]!), m[1]!);
-      continue;
-    }
-    // Errors in other files stay after blanking unless only a blanked
-    // declaration used them, so the rounds below show them.
-    const e = ERROR_LINE.exec(line);
-    if (e && resolve(e[1]!) === top) {
-      shownPaths.set(top, e[1]!);
-      topErrors.push([Number(e[2]), Number(e[3])]);
-    }
-  }
-  const keep = target.split(/[.([]/)[0]!;
-  const topSource = readFileSync(top, "latin1");
-  const topId = ids.get(top);
-  const prefix = topId === undefined ? "" : `${topId}; `;
-
+  const keep = target.split(/[.([]/)[0]!.trim();
   const tmp = mkdtempSync(joinPath(tmpdir(), "capnp-ts-eval-"));
   try {
-    const files = new Set([top, ...ids.keys()]);
-    const copies = new Map<string, string>();
-    let index = 0;
-    for (const original of files) {
-      copies.set(original, joinPath(tmp, `${index++}-${basename(original)}`));
-    }
-    const write = (original: string, source: string): boolean => {
-      const rewritten = rewriteImportPaths(
-        source,
-        dirname(original),
-        (path) => copies.get(path) ?? path,
-      );
-      if (rewritten === null) return false;
-      const id = ids.get(original);
-      writeFileSync(copies.get(original)!, id === undefined ? rewritten : `${id}; ${rewritten}`, "latin1");
-      return true;
-    };
-    const copyTop = copies.get(top)!;
-    const shownFailure = (result: CompileResult & { ok: false }): CompileResult => {
-      let text = result.stderr;
-      for (const [original, copy] of copies) {
-        // The ID written in front of line 1 moves its columns.
-        const id = ids.get(original);
-        if (id !== undefined) {
-          const shift = id.length + 2;
-          const paths = [copy, relative(process.cwd(), copy)];
-          const unshift = (line: string): string => {
-            const m = /^(.+?):1:(\d+)(?:-(\d+))?:/.exec(line);
-            if (m === null || !paths.includes(m[1]!)) return line;
-            const to = m[3] === undefined ? "" : `-${Number(m[3]) - shift}`;
-            return `${m[1]}:1:${Number(m[2]) - shift}${to}:${line.slice(m[0].length)}`;
-          };
-          text = text.split("\n").map(unshift).join("\n");
-        }
-        const shown = shownPaths.get(original)!;
-        text = text.split(copy).join(shown);
-        text = text.split(relative(process.cwd(), copy)).join(shown);
-      }
-      return { ok: false, stderr: text };
-    };
-
-    // Each round but the last copies 1 more file or blanks 1 more top-level
-    // declaration. `maxRounds` also stops the rounds when capnp names files
-    // outside the import closure counted here.
-    const maxRounds = importClosureSize(top, includes) + topLevelDeclarations(topSource).length + 2;
-    let result: CompileResult = { ok: false, stderr };
-    for (let round = 0; round < maxRounds; round++) {
-      const blanked =
-        topErrors.length > 0 ? blankFailedDeclarations(topSource, topErrors, keep) : null;
-      if (blanked === null && ids.size === 0) return null;
-      for (const original of ids.keys()) {
-        if (original !== top && !write(original, readFileSync(original, "latin1"))) return null;
-      }
-      if (!write(top, blanked ?? topSource)) return null;
-      result = compile(copyTop, ["/"]);
-      if (result.ok) return result;
-      const rows: [number, number][] = [];
-      let newIds = false;
-      let other = false;
-      for (const line of result.stderr.split("\n")) {
-        if (line.trim() === "" || WARNING_LINE.test(line)) continue;
+    const attempt = (dir: string, lean: boolean): CopiedCompile | null => {
+      mkdirSync(dir);
+      const copies = new SchemaCopies(dir, includes, top);
+      const parseErrors = dropTopParseErrors(copies, stderr);
+      if (parseErrors === null) return null;
+      for (const line of stderr.split("\n")) {
         const m = MISSING_FILE_ID_LINE.exec(line);
-        const missing = m === null ? null : resolve(m[1]!);
-        if (missing !== null && !copies.has(missing) && existsSync(missing)) {
-          ids.set(missing, m![2]!);
-          shownPaths.set(missing, m![1]!);
-          copies.set(missing, joinPath(tmp, `${index++}-${basename(missing)}`));
-          newIds = true;
-          continue;
-        }
-        const e = ERROR_LINE.exec(line);
-        if (e && resolve(e[1]!) === copyTop) {
-          const row = Number(e[2]);
-          rows.push([row, Number(e[3]) - (row === 1 ? prefix.length : 0)]);
-        } else {
-          other = true;
-        }
+        if (m !== null && resolve(m[1]!) === top) copies.ids.set(top, m[2]!);
       }
-      if (newIds) continue;
-      // Blanking more of the evaluated file is only for its own errors.
-      if (blanked === null || other || rows.length === 0) return shownFailure(result);
-      topErrors.push(...rows);
-    }
-    return result.ok ? result : shownFailure(result);
+      const failed = new Set<string>();
+      copies.topText = (source) => {
+        const declarations = topLevelDeclarations(source);
+        const unused = lean ? unusedDeclarations(source, declarations, keep) : [];
+        return blankSpans(source, [
+          ...unused,
+          ...declarations.filter((d) => d.name !== null && failed.has(d.name)),
+        ]);
+      };
+      const declarationCount = topLevelDeclarations(copies.baseSource(top)).length;
+      const result = compileThroughCopies(
+        copies,
+        top,
+        compile,
+        importClosureSize(top, includes) + declarationCount + 2,
+        blankFailedDeclarations(copies, failed, keep, () => true),
+      );
+      return result === null ? null : { ...result, parseErrors: [...parseErrors, ...result.parseErrors] };
+    };
+    const lean = attempt(joinPath(tmp, "lean"), true);
+    if (lean === null || lean.result.ok || !lean.otherErrors) return lean;
+    const full = attempt(joinPath(tmp, "full"), false);
+    return full !== null && full.result.ok ? full : lean;
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -1246,11 +1621,11 @@ export function loadSchemaFromFile(
 }
 
 /**
- * How `capnp` compiles for one command: only what `name` needs, as
- * `compileForEval` does. Errors `capnp` reports whatever it compiles go to
- * `onErrors`, and the command still runs and exits with status 1.
- * `capnp encode`, `decode` and `convert` also report each file without an ID
- * that way, when `reportMissingIds` is set.
+ * How `capnp` compiles for one command: only what `name` needs. Errors
+ * `capnp` reports whatever it compiles go to `onErrors`, and the command
+ * still runs and exits with status 1. `capnp encode`, `decode` and `convert`
+ * also report each file without an ID that the root type reaches that way,
+ * when `reportMissingIds` is set.
  */
 interface LazyCompile {
   readonly name: string;
@@ -1258,31 +1633,24 @@ interface LazyCompile {
   readonly onErrors: (lines: string) => void;
 }
 
-function loadSchema(
-  schemaPath: string,
-  opts: SchemaLoadOptions | undefined,
-  lazy?: LazyCompile,
-): { loader: SchemaLoader; fileId: bigint | undefined } {
-  const useCgr =
-    (opts?.cgr ?? false) ||
-    schemaPath.endsWith(".cgr.bin") ||
-    schemaPath.endsWith(".cgr");
+interface SchemaCompile {
+  readonly result: CompileResult;
+  readonly includes: readonly string[];
+  readonly compile: (file: string, lastIncludes?: readonly string[]) => CompileResult;
+}
 
-  if (useCgr) {
-    const bytes = new Uint8Array(readFileSync(schemaPath));
-    const loader = SchemaLoader.fromCgr(bytes);
-    return { loader, fileId: loader.requestedFiles()[0]?.id };
-  }
-
+/**
+ * `capnp compile` of `schemaPath`. A schema tree that ships its own copy of
+ * a standard file (such as capnp/c++.capnp) is compiled again with the tree
+ * first in the import path, so that both imports name the same file.
+ */
+function compileSchema(schemaPath: string, opts: SchemaLoadOptions | undefined): SchemaCompile {
   let includes: string[] = [...(opts?.importPaths ?? [])];
   if (!opts?.noStandardImport) {
     const envInc = findCapnpStandardInclude();
     if (envInc) includes.push(envInc);
   }
-  const compile = (
-    file: string,
-    lastIncludes: readonly string[] = [],
-  ): CompileResult => {
+  const compile = (file: string, lastIncludes: readonly string[] = []): CompileResult => {
     const args: string[] = ["compile", "-o-"];
     if (opts?.noStandardImport) args.push("--no-standard-import");
     for (const dir of [...includes, ...lastIncludes]) args.push(`-I${dir}`);
@@ -1306,15 +1674,37 @@ function loadSchema(
       }
     }
   }
+  return { result, includes, compile };
+}
+
+function isCgrPath(schemaPath: string, opts: SchemaLoadOptions | undefined): boolean {
+  return (opts?.cgr ?? false) || schemaPath.endsWith(".cgr.bin") || schemaPath.endsWith(".cgr");
+}
+
+function loadSchema(
+  schemaPath: string,
+  opts: SchemaLoadOptions | undefined,
+  lazy?: LazyCompile,
+): { loader: SchemaLoader; fileId: bigint | undefined } {
+  if (isCgrPath(schemaPath, opts)) {
+    const bytes = new Uint8Array(readFileSync(schemaPath));
+    const loader = SchemaLoader.fromCgr(bytes);
+    return { loader, fileId: loader.requestedFiles()[0]?.id };
+  }
+
+  const { result: first, includes, compile } = compileSchema(schemaPath, opts);
+  let result = first;
   if (!result.ok && lazy !== undefined) {
     const retry = compileForEval(result.stderr, schemaPath, lazy.name, includes, compile);
     if (retry !== null) {
       const eager = eagerErrorLines(result.stderr, schemaPath);
-      const reported = result.stderr
-        .split("\n")
-        .filter((line) => eager.has(line) || (lazy.reportMissingIds && MISSING_FILE_ID_LINE.test(line)));
+      const reported = [
+        ...retry.parseErrors,
+        ...result.stderr.split("\n").filter((line) => eager.has(line)),
+        ...(lazy.reportMissingIds ? retry.missingIds : []),
+      ];
       if (reported.length > 0) lazy.onErrors(reported.join("\n"));
-      result = retry;
+      result = retry.result;
     }
   }
   if (!result.ok) {
@@ -1326,16 +1716,10 @@ function loadSchema(
 }
 
 // ---------------------------------------------------------------------------
-// `using` aliases in a root type name
+// Root type names
 // ---------------------------------------------------------------------------
 
-/** `using` aliases of a schema file, by the dotted path of the scope that declares them. */
-type SchemaAliases = Map<string, Map<string, string>>;
-
-/** Most alias expansions in one type name; a cycle of aliases stops here. */
-const MAX_ALIAS_EXPANSIONS = 64;
-
-const TYPE_KEYWORDS = new Set([
+const BUILTIN_TYPE_NAMES = new Set([
   "Void",
   "Bool",
   "Int8",
@@ -1350,249 +1734,196 @@ const TYPE_KEYWORDS = new Set([
   "Float64",
   "Text",
   "Data",
+  "List",
   "AnyPointer",
   "AnyStruct",
   "AnyList",
   "Capability",
 ]);
 
-/**
- * The `using Name = Target;` and `using Target;` declarations of a schema
- * source, in the file scope and in named struct and interface scopes. A
- * target that imports a file is skipped.
- */
-function parseSchemaAliases(source: string): SchemaAliases {
-  const aliases: SchemaAliases = new Map();
-  const scopes: (string | null)[] = [];
-  let stmt: string[] = [];
-  const word = /[A-Za-z_][A-Za-z0-9_]*/y;
-  let i = 0;
-  while (i < source.length) {
-    const c = source[i]!;
-    if (c === "#") {
-      const nl = source.indexOf("\n", i);
-      i = nl < 0 ? source.length : nl + 1;
-    } else if (c === '"') {
-      i++;
-      while (i < source.length && source[i] !== '"') i += source[i] === "\\" ? 2 : 1;
-      i++;
-      stmt.push('""');
-    } else if (c === "{") {
-      const named = stmt[0] === "struct" || stmt[0] === "interface" || stmt[0] === "enum";
-      scopes.push(named && stmt[1] !== undefined ? stmt[1] : null);
-      stmt = [];
-      i++;
-    } else if (c === "}") {
-      scopes.pop();
-      stmt = [];
-      i++;
-    } else if (c === ";") {
-      if (stmt[0] === "using" && !scopes.includes(null)) {
-        const eq = stmt.indexOf("=");
-        const target = (eq < 0 ? stmt.slice(1) : stmt.slice(eq + 1)).join("");
-        const name = eq < 0 ? /([A-Za-z_][A-Za-z0-9_]*)$/.exec(target)?.[1] : stmt[1];
-        if (name !== undefined && target.length > 0 && !target.startsWith("import")) {
-          const path = scopes.join(".");
-          let scope = aliases.get(path);
-          if (scope === undefined) aliases.set(path, (scope = new Map()));
-          scope.set(name, target);
-        }
-      }
-      stmt = [];
-      i++;
-    } else if (/\s/.test(c)) {
-      i++;
-    } else {
-      word.lastIndex = i;
-      const m = word.exec(source);
-      if (m !== null) {
-        stmt.push(m[0]);
-        i += m[0].length;
-      } else {
-        stmt.push(c);
-        i++;
-      }
-    }
-  }
-  return aliases;
-}
+const ROOT_NAME_TOKEN = /(\s+)|(import\s*"[^"\\\n]*")|([A-Za-z_]\w*)|([.(),])/y;
+const ROOT_TOP = "CapnpTop";
+const ROOT_FIELD_PREFIX = "struct CapnpWrap { root @0 :";
 
-/** Split `expr` at `sep` outside parentheses. */
-function splitOutsideParens(expr: string, sep: string): string[] {
-  const parts: string[] = [];
-  let depth = 0;
-  let start = 0;
-  for (let i = 0; i < expr.length; i++) {
-    const c = expr[i]!;
-    if (c === "(") depth++;
-    else if (c === ")") depth--;
-    else if (c === sep && depth === 0) {
-      parts.push(expr.slice(start, i));
-      start = i + 1;
-    }
-  }
-  parts.push(expr.slice(start));
-  return parts.map((p) => p.trim());
+interface RootWrapper {
+  readonly source: string;
+  /** For each character of the name in line 3 of `source`, its offset in the type name. */
+  readonly offsets: readonly number[];
 }
 
 /**
- * Rewrite `expr` so that it names its type from the file scope without
- * aliases, as the capnp compiler resolves a root type name. `scope` is the
- * dotted path of the scope `expr` is written in; a name is looked up there
- * first and then in each enclosing scope. `bindings` maps the generic
- * parameters of the scopes `expr` is written in to the types they are bound
- * to, as in `Gen(Text).Self` where `Self` is `Gen(T)`. `scopeArgs` is `scope`
- * with the arguments each generic scope is bound to, such as `Gen(Text)`,
- * so a name found in an enclosing scope keeps them.
+ * A schema that names the type `typeName` names in the file scope of `top`,
+ * so that `capnp compile` resolves it as `capnp` resolves a root type name:
+ * through aliases and imports, checking generic arguments, and compiling only
+ * what the type needs. Null when the name holds something other than names,
+ * generic arguments and imports.
  */
-function expandTypeAliases(
-  loader: SchemaLoader,
-  fileId: bigint,
-  aliases: SchemaAliases,
-  expr: string,
-  scope: string,
-  budget: { left: number },
-  bindings: ReadonlyMap<string, string> = new Map(),
-  scopeArgs: string = scope,
-): string {
-  assertCapnp(budget.left-- > 0, "ARG", `too many aliases in '${expr}'`);
-  const trimmed = expr.trim();
-  if (TYPE_KEYWORDS.has(trimmed)) return trimmed;
-  const bound = bindings.get(trimmed);
-  if (bound !== undefined) return bound;
-  if (trimmed.startsWith("List(") && trimmed.endsWith(")")) {
-    return `List(${expandTypeAliases(loader, fileId, aliases, trimmed.slice(5, -1), scope, budget, bindings, scopeArgs)})`;
+function rootWrapper(typeName: string, top: string, topNames: ReadonlySet<string>): RootWrapper | null {
+  if (/["\\\n]/.test(basename(top))) return null;
+  let expr = "";
+  const offsets: number[] = [];
+  let prev = "";
+  for (let i = 0; i < typeName.length; ) {
+    ROOT_NAME_TOKEN.lastIndex = i;
+    const m = ROOT_NAME_TOKEN.exec(typeName);
+    if (m === null) return null;
+    const token = m[0];
+    const startsName = prev === "" || prev === "(" || prev === ",";
+    let out = token;
+    if (startsName && m[3] !== undefined && (!BUILTIN_TYPE_NAMES.has(token) || topNames.has(token))) {
+      out = `${ROOT_TOP}.${token}`;
+    } else if (startsName && token === ".") {
+      out = `${ROOT_TOP}.`;
+    }
+    for (let k = 0; k < out.length; k++) offsets.push(i + Math.max(0, k - (out.length - token.length)));
+    expr += out;
+    if (m[1] === undefined) prev = m[2] === undefined ? token : "import";
+    i += token.length;
   }
-  const segments = splitOutsideParens(trimmed.startsWith(".") ? trimmed.slice(1) : trimmed, ".");
-  const argsOf = (segment: string): string[] => {
-    const open = segment.indexOf("(");
-    if (open < 0) return [];
-    const args = splitOutsideParens(segment.slice(open + 1, segment.lastIndexOf(")")), ",");
-    return args.map((a) => expandTypeAliases(loader, fileId, aliases, a, scope, budget, bindings, scopeArgs));
+  if (expr.trim() === "") return null;
+  offsets.push(typeName.length);
+  const id = (BigInt(`0x${randomBytes(8).toString("hex")}`) | (1n << 63n)).toString(16);
+  return {
+    source:
+      `@0x${id};\nusing ${ROOT_TOP} = import "${basename(top)}";\n${ROOT_FIELD_PREFIX}${expr}; }\n`,
+    offsets,
   };
-  const withArgs = (name: string, args: readonly string[]): string =>
-    args.length === 0 ? name : `${name}(${args.join(", ")})`;
-  const nameOf = (segment: string): string => {
-    const open = segment.indexOf("(");
-    return (open < 0 ? segment : segment.slice(0, open)).trim();
-  };
-  const nodeAt = (path: string): bigint | null => {
-    let id: bigint | null = fileId;
-    for (const part of path === "" ? [] : path.split(".")) {
-      id = loader.lookupChild(id, part);
-      if (id === null) return null;
-    }
-    return id;
-  };
-
-  let out = "";
-  let curPath: string | null = null;
-  const scopeBindings = new Map(bindings);
-  // `qualified` names a type from the file scope with its arguments expanded.
-  const bindParameters = (qualified: string): void => {
-    let id: bigint | null = fileId;
-    for (const segment of splitOutsideParens(qualified, ".")) {
-      id = loader.lookupChild(id, nameOf(segment));
-      if (id === null) return;
-      const open = segment.indexOf("(");
-      const args =
-        open < 0 ? [] : splitOutsideParens(segment.slice(open + 1, segment.lastIndexOf(")")), ",");
-      loader.get(id).parameters.forEach((param, i) => {
-        scopeBindings.set(param, args[i] ?? "AnyPointer");
-      });
-    }
-  };
-  const scopeArgParts = scopeArgs === "" ? [] : splitOutsideParens(scopeArgs, ".");
-  for (let k = 0; k < segments.length; k++) {
-    const segment = segments[k]!;
-    const name = nameOf(segment);
-    const searchPaths: string[] = [];
-    if (k === 0) {
-      const parts = scope === "" ? [] : scope.split(".");
-      for (let n = parts.length; n >= 0; n--) searchPaths.push(parts.slice(0, n).join("."));
-    } else if (curPath !== null) {
-      searchPaths.push(curPath);
-    }
-    let resolved = false;
-    for (const path of searchPaths) {
-      // `path` with the arguments of its generic scopes: a prefix of
-      // `scopeArgs` for the first segment, and the name so far after it.
-      const pathArgs =
-        k === 0 ? scopeArgParts.slice(0, path === "" ? 0 : path.split(".").length).join(".") : out;
-      const id = nodeAt(path);
-      const childId = id === null ? null : loader.lookupChild(id, name);
-      if (childId !== null) {
-        const args = argsOf(segment);
-        loader.get(childId).parameters.forEach((param, i) => {
-          scopeBindings.set(param, args[i] ?? "AnyPointer");
-        });
-        const qualified = withArgs(name, args);
-        out = pathArgs === "" ? qualified : `${pathArgs}.${qualified}`;
-        curPath = path === "" ? name : `${path}.${name}`;
-        resolved = true;
-        break;
-      }
-      const target = aliases.get(path)?.get(name);
-      if (target !== undefined) {
-        const base = expandTypeAliases(
-          loader,
-          fileId,
-          aliases,
-          target,
-          path,
-          budget,
-          scopeBindings,
-          pathArgs,
-        );
-        // The expanded target names the type from the file scope, so it
-        // replaces the qualified name before it.
-        out = withArgs(base, argsOf(segment));
-        bindParameters(out);
-        const basePath = splitOutsideParens(base, ".").map(nameOf).join(".");
-        curPath = nodeAt(basePath) === null ? null : basePath;
-        resolved = true;
-        break;
-      }
-    }
-    if (!resolved) {
-      const rest = segments.slice(k).join(".");
-      return out === "" ? rest : `${out}.${rest}`;
-    }
-  }
-  return out;
 }
 
 /**
- * `SchemaLoader.resolveStruct`, and for a name the code generator request
- * cannot resolve, the same name with the `using` aliases of the schema source
- * expanded.
+ * The struct `typeName` names in `schemaPath`, loaded as `capnp encode`,
+ * `decode` and `convert` load it. A name that is not a plain path to a struct
+ * of the compiled file, or a file that `capnp compile` rejects, is compiled
+ * through a schema that names only the root type (see `rootWrapper`).
  */
-function resolveRootStruct(
-  loader: SchemaLoader,
-  typeName: string,
-  fileId: bigint | undefined,
+function loadRootSchema(
   schemaPath: string,
+  typeName: string,
+  opts: SchemaLoadOptions | undefined,
+  lazy: LazyCompile,
+  program: string,
 ): StructSchema {
-  try {
+  if (isCgrPath(schemaPath, opts)) {
+    const { loader, fileId } = loadSchema(schemaPath, opts);
     return loader.resolveStruct(typeName, fileId);
-  } catch (err) {
-    if (!(err instanceof CapnpError) || err.code !== "ARG" || fileId === undefined) throw err;
-    let source: string;
-    try {
-      source = readFileSync(schemaPath, "latin1");
-    } catch {
-      throw err;
+  }
+  const { result, includes, compile } = compileSchema(schemaPath, opts);
+  let fallback: StructSchema | undefined;
+  if (result.ok) {
+    const loader = SchemaLoader.fromCgr(new Uint8Array(result.stdout));
+    const fileId = loader.requestedFiles()[0]?.id;
+    if (/^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*$/.test(typeName)) {
+      let id: bigint | null = fileId ?? null;
+      for (const part of typeName.split(".")) id = id === null ? null : loader.lookupChild(id, part);
+      if (id !== null && loader.get(id).which === "struct") return loader.resolveStruct(typeName, fileId);
     }
-    const expanded = expandTypeAliases(
-      loader,
-      fileId,
-      parseSchemaAliases(source),
-      typeName,
+    try {
+      fallback = loader.resolveStruct(typeName, fileId);
+    } catch {
+      fallback = undefined;
+    }
+  }
+
+  const top = resolve(schemaPath);
+  let topSource: string;
+  try {
+    topSource = readFileSync(top, "latin1");
+  } catch {
+    topSource = "";
+  }
+  const topNames = new Set(topLevelDeclarations(topSource).map((d) => d.name ?? ""));
+  const wrapper = rootWrapper(typeName, top, topNames);
+  const unresolved = (): StructSchema => {
+    if (fallback !== undefined) return fallback;
+    throw new CapnpError("ARG", result.ok ? `'${typeName}' is not defined` : result.stderr);
+  };
+  if (wrapper === null) {
+    if (result.ok && fallback === undefined) {
+      throw new CliUsageError(program, `${typeName}: Couldn't parse type name.`);
+    }
+    return unresolved();
+  }
+
+  const tmp = mkdtempSync(joinPath(tmpdir(), "capnp-ts-root-"));
+  try {
+    const entry = joinPath(dirname(top), `capnp-ts-root-${randomBytes(4).toString("hex")}.capnp`);
+    const copies = new SchemaCopies(tmp, includes, top);
+    copies.sources.set(entry, wrapper.source);
+    const parseErrors = result.ok ? [] : dropTopParseErrors(copies, result.stderr);
+    if (parseErrors === null) return unresolved();
+    const failed = new Set<string>();
+    const blankFailed = blankFailedDeclarations(
+      copies,
+      failed,
       "",
-      { left: MAX_ALIAS_EXPANSIONS },
+      (line) => EAGER_ERROR.test(line) || FILE_SCOPE_ERROR.test(line),
     );
-    if (expanded === typeName.trim()) throw err;
-    return loader.resolveStruct(expanded, fileId);
+    const compiled = compileThroughCopies(
+      copies,
+      entry,
+      compile,
+      importClosureSize(top, includes) + topNames.size + 2,
+      (errors) => {
+        copies.topText = (source) =>
+          blankSpans(
+            source,
+            topLevelDeclarations(source).filter((d) => d.name !== null && failed.has(d.name)),
+          );
+        return blankFailed(errors);
+      },
+    );
+    if (compiled === null) return unresolved();
+    const lazyResult = { ...compiled, parseErrors: [...parseErrors, ...compiled.parseErrors] };
+    const eager = result.ok ? new Set<string>() : eagerErrorLines(result.stderr, schemaPath);
+    const reported = [
+      ...lazyResult.parseErrors,
+      ...(result.ok ? [] : result.stderr.split("\n").filter((line) => eager.has(line))),
+      ...(lazy.reportMissingIds ? lazyResult.missingIds : []),
+    ];
+    if (lazyResult.result.ok) {
+      if (reported.length > 0) lazy.onErrors(reported.join("\n"));
+      const loader = SchemaLoader.fromCgr(new Uint8Array(lazyResult.result.stdout));
+      const fileId = loader.requestedFiles()[0]?.id;
+      const wrapId = fileId === undefined ? null : loader.lookupChild(fileId, "CapnpWrap");
+      const field = wrapId === null ? null : loader.get(wrapId).asStruct().findFieldByName("root");
+      const type = field?.getType();
+      if (type === undefined || !type.isStruct()) {
+        throw new CliUsageError(program, `${typeName}: Type is not a struct.`);
+      }
+      return type.asStruct();
+    }
+    // Errors in the wrapper are errors in the type name; `capnp` shows the last one.
+    const wrapperShown = shownPath(entry);
+    const lines = lazyResult.result.stderr.split("\n").filter((line) => line.trim() !== "");
+    let nameError: string | null = null;
+    const otherLines: string[] = [];
+    for (const line of lines) {
+      const e = ERROR_LINE.exec(line);
+      if (e !== null) e[5] = e[5]!.replace(new RegExp(`^'${ROOT_TOP}' has no member named '(.*)'$`), "Not defined: $1");
+      if (e === null || e[1] !== wrapperShown) {
+        otherLines.push(line);
+        continue;
+      }
+      const column = Number(e[3]) - 1 - ROOT_FIELD_PREFIX.length;
+      if (e[2] === "3" && column >= 0 && column < wrapper.offsets.length - 1) {
+        const start = wrapper.offsets[column]!;
+        const endColumn = e[4] === undefined ? undefined : Number(e[4]) - 1 - ROOT_FIELD_PREFIX.length;
+        const end =
+          endColumn === undefined ? undefined : wrapper.offsets[Math.min(endColumn, wrapper.offsets.length - 1)]!;
+        nameError = end === undefined || end <= start ? `${start + 1}: ${e[5]}` : `${start + 1}-${end}: ${e[5]}`;
+      } else {
+        nameError = e[5]!;
+      }
+    }
+    if (nameError === null) {
+      if (reported.length > 0) lazy.onErrors(reported.join("\n"));
+      throw new CapnpError("ARG", otherLines.join("\n"));
+    }
+    const shownErrors = [...reported, ...otherLines];
+    if (shownErrors.length > 0) lazy.onErrors(shownErrors.join("\n"));
+    throw new CliUsageError(program, `${typeName}: ${nameError}`);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
   }
 }
 
@@ -2126,8 +2457,7 @@ export async function runCli(
 
     if (cmd === "encode") {
       const to = deprecatedFormat(flags, "binary");
-      const { loader, fileId } = loadSchema(args[0]!, flags, lazyFor(args[1]!));
-      const rootSchema = resolveRootStruct(loader, args[1]!, fileId, args[0]!);
+      const rootSchema = loadRootSchema(args[0]!, args[1]!, flags, lazyFor(args[1]!), `capnp-ts ${cmd}`);
       const input = openStdin(io);
       assertStdinPresent(input, false);
       return withCompileStatus(writeConvertedStream(
@@ -2143,8 +2473,7 @@ export async function runCli(
 
     if (cmd === "decode") {
       const from = deprecatedFormat(flags, "binary");
-      const { loader, fileId } = loadSchema(args[0]!, flags, lazyFor(args[1]!));
-      const rootSchema = resolveRootStruct(loader, args[1]!, fileId, args[0]!);
+      const rootSchema = loadRootSchema(args[0]!, args[1]!, flags, lazyFor(args[1]!), `capnp-ts ${cmd}`);
       const input = openStdin(io);
       assertStdinPresent(input, flags.quiet);
       return withCompileStatus(writeConvertedStream(
@@ -2183,11 +2512,9 @@ export async function runCli(
           "ARG",
           `conversion '${spec}' requires <schema-file> and <type>`,
         );
-        const { loader, fileId } = loadSchema(args[1]!, flags, lazyFor(args[2]!));
-        rootSchema = resolveRootStruct(loader, args[2]!, fileId, args[1]!);
+        rootSchema = loadRootSchema(args[1]!, args[2]!, flags, lazyFor(args[2]!), `capnp-ts ${cmd}`);
       } else if (args.length === 3) {
-        const { loader, fileId } = loadSchema(args[1]!, flags, lazyFor(args[2]!));
-        rootSchema = resolveRootStruct(loader, args[2]!, fileId, args[1]!);
+        rootSchema = loadRootSchema(args[1]!, args[2]!, flags, lazyFor(args[2]!), `capnp-ts ${cmd}`);
       }
 
       const input = openStdin(io);
