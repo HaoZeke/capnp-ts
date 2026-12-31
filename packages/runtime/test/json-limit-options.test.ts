@@ -147,4 +147,10 @@ describe("JSON maxNestingDepth", () => {
     codec.setMaxNestingDepth(Infinity);
     expect(failure(() => codec.decodeRaw(nested(true, 200)))).toBe("ok");
   });
+
+  test("setMaxNestingDepth(undefined) is accepted and removes the limit, as before", () => {
+    const codec = new JsonCodec({ maxNestingDepth: 1 });
+    codec.setMaxNestingDepth(undefined as unknown as number);
+    expect(failure(() => codec.decodeRaw(nested(false, 200)))).toBe("ok");
+  });
 });

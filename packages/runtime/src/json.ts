@@ -1589,7 +1589,7 @@ export class JsonCodec {
 
   /** Set `maxNestingDepth`, under the rule of {@link JsonCodecOptions.maxNestingDepth}, where `null` throws. */
   setMaxNestingDepth(depth: number): void {
-    checkCountLimit("maxNestingDepth", depth ?? NaN);
+    checkCountLimit("maxNestingDepth", depth === null ? NaN : depth);
     this.maxNestingDepth = depth;
   }
 
