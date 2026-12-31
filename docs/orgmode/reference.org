@@ -1953,6 +1953,25 @@ initPrimList(ptrIndex: number, esize: number, count: number, itemBytes: number, 
 nextElement(): StructBuilder
 #+end_src
 
+** capnp blob.ts
+
+Text and Data writers for any pointer slot of a builder. =writeText= stores UTF-8 and the NUL, =writeTextBytes= stores the given bytes and the NUL, and =writeData= stores the bytes alone. A slot is a struct pointer field from =StructBuilder.slot= or an element of =StructBuilder.initPointerList= reached with =add(i)=, so a List(Text) is built with one call per element. Writing a slot first zeroes the object it pointed to.
+
+**** capnp.writeText
+#+begin_src text
+writeText(slot: BuilderPointer, text: string): void
+#+end_src
+
+**** capnp.writeTextBytes
+#+begin_src text
+writeTextBytes(slot: BuilderPointer, bytes: Uint8Array): void
+#+end_src
+
+**** capnp.writeData
+#+begin_src text
+writeData(slot: BuilderPointer, bytes: Uint8Array): void
+#+end_src
+
 ** capnp copy.ts
 
 Deep copy into a destination arena. A capability is copied when the source cap table contains it. The destination table assigns the index stored on the wire. A missing cap table entry throws =CapnpError=.
