@@ -916,55 +916,176 @@ function rewriteImportPaths(
   return failed ? null : out;
 }
 
+const ERROR_LINE = /^(.+?):(\d+):(\d+)(?:-\d+)?: error: /;
+const DECLARATION_NAME = /^(?:struct|enum|interface|const|annotation|using)\s+([A-Za-z_]\w*)/;
+
+interface Declaration {
+  readonly start: number;
+  readonly end: number;
+  readonly name: string | null;
+}
+
+/** The top-level statements of a schema source, with the name each declares. */
+function topLevelDeclarations(source: string): Declaration[] {
+  const out: Declaration[] = [];
+  let depth = 0;
+  let start = -1;
+  const close = (end: number): void => {
+    const name = DECLARATION_NAME.exec(source.slice(start, end))?.[1] ?? null;
+    out.push({ start, end, name });
+    start = -1;
+  };
+  for (let i = 0; i < source.length; i++) {
+    const c = source[i]!;
+    if (c === "#") {
+      while (i < source.length && source[i] !== "\n") i++;
+      continue;
+    }
+    if (start < 0 && /\s/.test(c)) continue;
+    if (start < 0) start = i;
+    if (c === '"') {
+      for (i++; i < source.length && source[i] !== '"'; i++) {
+        if (source[i] === "\\") i++;
+      }
+    } else if (c === "(" || c === "[" || c === "{") {
+      depth++;
+    } else if (c === ")" || c === "]") {
+      depth--;
+    } else if (c === "}") {
+      if (--depth === 0) close(i + 1);
+    } else if (c === ";" && depth === 0) {
+      close(i + 1);
+    }
+  }
+  return out;
+}
+
 /**
- * capnp eval does not require file IDs and assigns a random one to a file
- * that lacks it.
- * `capnp compile` has no such option, so this compiles copies that carry
- * the ID capnp suggests, written on line 1 so that line numbers match.
- * Relative imports in the copies become absolute paths found through `-I/`.
+ * capnp eval compiles only the declarations the evaluated name needs, so an
+ * error in another declaration of the file is not reported. `capnp compile`
+ * compiles all of them. This blanks the top-level declarations of `source`
+ * that hold an error, keeping line and column numbers, unless one of them is
+ * `keep` or declares no name.
  */
-function compileWithGeneratedFileIds(
+function blankFailedDeclarations(
+  source: string,
+  errors: readonly (readonly [number, number])[],
+  keep: string,
+): string | null {
+  const lineStarts = [0];
+  for (let i = 0; i < source.length; i++) {
+    if (source[i] === "\n") lineStarts.push(i + 1);
+  }
+  const declarations = topLevelDeclarations(source);
+  const blank = new Set<Declaration>();
+  for (const [line, column] of errors) {
+    const offset = (lineStarts[line - 1] ?? Infinity) + column - 1;
+    const declaration = declarations.find((d) => d.start <= offset && offset < d.end);
+    if (declaration === undefined || declaration.name === null || declaration.name === keep) {
+      return null;
+    }
+    blank.add(declaration);
+  }
+  let out = source;
+  for (const d of blank) {
+    out = out.slice(0, d.start) + out.slice(d.start, d.end).replace(/[^\n]/g, " ") + out.slice(d.end);
+  }
+  return out;
+}
+
+/**
+ * Compile for `capnp eval`, which neither requires file IDs nor reports errors
+ * in declarations the evaluated name does not use. `capnp compile` has
+ * neither option, so this compiles copies: a file without an ID gets the ID
+ * capnp suggests on line 1, so that line numbers match, and the declarations
+ * of the evaluated file that hold errors are blanked. Relative imports in the
+ * copies become absolute paths found through `-I/`.
+ * When the retry fails, a blanked declaration was needed and the first errors
+ * stand.
+ */
+function compileForEval(
   stderr: string,
   schemaPath: string,
+  target: string,
   compile: (file: string, lastIncludes: readonly string[]) => CompileResult,
 ): CompileResult | null {
+  const top = resolve(schemaPath);
   const ids = new Map<string, string>();
-  const shownPaths = new Map<string, string>();
+  const shownPaths = new Map<string, string>([[top, schemaPath]]);
+  const topErrors: [number, number][] = [];
+  let otherErrors = false;
   for (const line of stderr.split("\n")) {
     const m = MISSING_FILE_ID_LINE.exec(line);
-    if (!m) continue;
-    ids.set(resolve(m[1]!), m[2]!);
-    shownPaths.set(resolve(m[1]!), m[1]!);
+    if (m) {
+      ids.set(resolve(m[1]!), m[2]!);
+      shownPaths.set(resolve(m[1]!), m[1]!);
+      continue;
+    }
+    const e = ERROR_LINE.exec(line);
+    if (e && resolve(e[1]!) === top) {
+      shownPaths.set(top, e[1]!);
+      topErrors.push([Number(e[2]), Number(e[3])]);
+    } else if (line.trim() !== "") {
+      otherErrors = true;
+    }
   }
-  const top = resolve(schemaPath);
-  if (!ids.has(top)) return null;
+  if (otherErrors) topErrors.length = 0;
+  const keep = target.split(/[.([]/)[0]!;
+  const topSource = readFileSync(top, "latin1");
+  const topId = ids.get(top);
+  const prefix = topId === undefined ? "" : `${topId}; `;
 
   const tmp = mkdtempSync(joinPath(tmpdir(), "capnp-ts-eval-"));
   try {
+    const files = new Set([top, ...ids.keys()]);
     const copies = new Map<string, string>();
     let index = 0;
-    for (const original of ids.keys()) {
+    for (const original of files) {
       copies.set(original, joinPath(tmp, `${index++}-${basename(original)}`));
     }
-    for (const [original, id] of ids) {
-      const source = readFileSync(original, "latin1");
+    const write = (original: string, source: string): boolean => {
       const rewritten = rewriteImportPaths(
         source,
         dirname(original),
-        (target) => copies.get(target) ?? target,
+        (path) => copies.get(path) ?? path,
       );
-      if (rewritten === null) return null;
-      writeFileSync(copies.get(original)!, `${id}; ${rewritten}`, "latin1");
+      if (rewritten === null) return false;
+      const id = ids.get(original);
+      writeFileSync(copies.get(original)!, id === undefined ? rewritten : `${id}; ${rewritten}`, "latin1");
+      return true;
+    };
+    for (const original of ids.keys()) {
+      if (original !== top && !write(original, readFileSync(original, "latin1"))) return null;
     }
-    const result = compile(copies.get(top)!, ["/"]);
-    if (result.ok) return result;
-    let text = result.stderr;
-    for (const [original, copy] of copies) {
-      const shown = shownPaths.get(original)!;
-      text = text.split(copy).join(shown);
-      text = text.split(relative(process.cwd(), copy)).join(shown);
+    const copyTop = copies.get(top)!;
+    const shownFailure = (result: CompileResult & { ok: false }): CompileResult => {
+      let text = result.stderr;
+      for (const [original, copy] of copies) {
+        const shown = shownPaths.get(original)!;
+        text = text.split(copy).join(shown);
+        text = text.split(relative(process.cwd(), copy)).join(shown);
+      }
+      return { ok: false, stderr: text };
+    };
+
+    // Each round blanks at least 1 more declaration, so the rounds end.
+    for (;;) {
+      const blanked =
+        topErrors.length > 0 ? blankFailedDeclarations(topSource, topErrors, keep) : null;
+      if (blanked === null && ids.size === 0) return null;
+      if (!write(top, blanked ?? topSource)) return null;
+      const result = compile(copyTop, ["/"]);
+      if (result.ok) return result;
+      if (blanked === null) return shownFailure(result);
+      const before = topErrors.length;
+      for (const line of result.stderr.split("\n")) {
+        const e = ERROR_LINE.exec(line);
+        if (!e || resolve(e[1]!) !== copyTop) return null;
+        const row = Number(e[2]);
+        topErrors.push([row, Number(e[3]) - (row === 1 ? prefix.length : 0)]);
+      }
+      if (topErrors.length === before) return null;
     }
-    return { ok: false, stderr: text };
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -974,14 +1095,14 @@ export function loadSchemaFromFile(
   schemaPath: string,
   opts?: SchemaLoadOptions,
 ): { loader: SchemaLoader; fileId: bigint | undefined } {
-  return loadSchema(schemaPath, opts, true);
+  return loadSchema(schemaPath, opts);
 }
 
-/** `capnp eval` does not require file IDs; the other commands do. */
+/** `evalTarget` is the name `capnp eval` evaluates; eval compiles as capnp eval does. */
 function loadSchema(
   schemaPath: string,
   opts: SchemaLoadOptions | undefined,
-  fileIdsRequired: boolean,
+  evalTarget?: string,
 ): { loader: SchemaLoader; fileId: bigint | undefined } {
   const useCgr =
     (opts?.cgr ?? false) ||
@@ -1021,10 +1142,8 @@ function loadSchema(
       else includes = plain;
     }
   }
-  if (!result.ok && !fileIdsRequired) {
-    result =
-      compileWithGeneratedFileIds(result.stderr, schemaPath, compile) ??
-      result;
+  if (!result.ok && evalTarget !== undefined) {
+    result = compileForEval(result.stderr, schemaPath, evalTarget, compile) ?? result;
   }
   if (!result.ok) {
     throw new CapnpError("ARG", result.stderr);
@@ -1861,7 +1980,7 @@ export async function runCli(
     if (cmd === "eval") {
       const outFmt = flags.outputFormat ?? deprecatedFormat(flags, "text");
 
-      const { loader, fileId } = loadSchema(args[0]!, flags, false);
+      const { loader, fileId } = loadSchema(args[0]!, flags, args[1]!);
       const { value, type } = evaluateSchemaPath(loader, args[1]!, fileId);
       const out = formatEvaluatedValue(value, type, outFmt, {
         short: flags.short,

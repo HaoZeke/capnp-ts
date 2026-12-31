@@ -1748,6 +1748,45 @@ describe("schema loading like capnp 1.6.1", () => {
       ]);
     }));
 
+  const lazy = {
+    "sub/x.capnp": "@0xd1e2f3a4b5c6d7e3;\nstruct X { a @0 :UInt8 = 3; }\n",
+    "lazy.capnp":
+      '@0xd1e2f3a4b5c6d7e2;\nconst foo :Text = "a";\nconst bad :Int8 = 300;\n' +
+      "struct S { x @0 :Missing; }\nconst ok :UInt8 = 3;\n",
+    "noid.capnp":
+      '# no id\nusing X = import "sub/x.capnp".X;\nconst foo :X = (a = 9);\n' +
+      'struct Bad { b @0 :Nope; inner @1 :Group; struct Group { c @0 :Text = "x;}"; } }\n' +
+      "const list :List(UInt8) = [1, 2,\n  3];\nconst uses :UInt8 = .bad2;\n" +
+      "const bad2 :UInt8 = 1000;\nenum E { a @0; b @1; }\nconst e :E = c;\n",
+    "dep.capnp":
+      '@0xd1e2f3a4b5c6d7e4;\nconst foo :Text = "a";\nconst p :Bad = ();\n' +
+      "struct Bad { x @0 :Missing; }\nannotation ann(struct) :Missing2;\nconst q :UInt8 = 4;\n",
+  };
+
+  test.skipIf(!hasCapnp).each([
+    ["lazy.capnp", "foo", '"a"\n'],
+    ["lazy.capnp", "ok", "3\n"],
+    ["noid.capnp", "foo", "(a = 9)\n"],
+    ["noid.capnp", "list", "[1, 2, 3]\n"],
+    ["dep.capnp", "foo", '"a"\n'],
+    ["dep.capnp", "q", "4\n"],
+  ])("eval of %s %s ignores errors in declarations it does not use", (file, name, expected) =>
+    withTree(lazy, async (root) => {
+      const ts = await execCliInMemory(["eval", join(root, file), name]);
+      expect([ts.code, new TextDecoder().decode(ts.stdout), ts.stderr]).toEqual([
+        0,
+        expected,
+        "",
+      ]);
+    }));
+
+  test.skipIf(!hasCapnp)("eval still reports an error in the declaration it evaluates", () =>
+    withTree(lazy, async (root) => {
+      const ts = await execCliInMemory(["eval", join(root, "lazy.capnp"), "bad"]);
+      expect(ts.code).toBe(1);
+      expect(ts.stderr).toContain("lazy.capnp:3:19-22: error: Integer value out of range.");
+    }));
+
   test.skipIf(!hasCapnp)("convert still requires a file ID", () =>
     withTree(noId, async (root) => {
       const ts = await execCliInMemory(
