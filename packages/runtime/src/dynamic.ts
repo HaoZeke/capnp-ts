@@ -108,6 +108,12 @@ const UINT64_MAX = 18446744073709551615n;
 const EMPTY_BYTES = new Uint8Array(0);
 const NOT_A_CAPABILITY =
   "Schema mismatch: Message contains non-capability pointer where capability pointer was expected.";
+/** The capability C++ reads from a pointer of another kind once the error is reported. */
+const NOT_A_CAPABILITY_HOOK: DynamicCapabilityHook = {
+  call() {
+    throw new CapnpError("FAILED", "Calling capability extracted from a non-capability pointer.");
+  },
+};
 const ZERO_SEGMENT = new Uint8Array(8);
 
 function emptyMessageView(): Message {
@@ -1334,7 +1340,12 @@ export class DynamicStructReader {
             new DynamicCapabilityClient(t.asInterface(), null),
           );
         }
-        assertCapnp(p.kind === PtrKind.Cap, "KIND", NOT_A_CAPABILITY);
+        if (p.kind !== PtrKind.Cap) {
+          p.msg.recover(NOT_A_CAPABILITY, "capnp/layout.c++:2234");
+          return DynamicValueReader.fromCapability(
+            new DynamicCapabilityClient(t.asInterface(), null, NOT_A_CAPABILITY_HOOK),
+          );
+        }
         return DynamicValueReader.fromCapability(
           new DynamicCapabilityClient(t.asInterface(), p.count),
         );
