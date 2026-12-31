@@ -94,7 +94,7 @@ test("guide pages keep the nesting and which claims", () => {
   expect(parity).toContain("| Packed encoding | partial |");
   expect(parity).toContain("too many segments");
   expect(parity).toContain("A packed frame of 512 zero-length segments differs.");
-  expect(parity).toContain("| Struct layout and scalar fields | partial |");
+  expect(parity).toContain("| Struct layout and scalar fields | supported |");
   expect(reference).toContain("Data setters write only inside the struct data section.");
   expect(parity).toContain("Data setters write only inside the struct data section.");
   const enums = parity.split("\n").find((line) => line.startsWith("| Enums |"));
