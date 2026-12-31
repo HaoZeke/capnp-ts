@@ -66,6 +66,9 @@ For a loop over a primitive list, =listViewU32(list)= checks the list once, and 
 =listViewU8=, =listViewU16=, =listViewU64=, =listViewF32=, =listViewF64= and =listViewBool= do the same for the other widths.
 A Float32 or Float64 value read through a getter or a view is a JavaScript number, so a NaN keeps only the bits the engine keeps.
 Use =listCopyF32= or =listCopyF64= when the NaN payload bits matter.
+=getP(i, "list", ElemSize.FourBytes)= checks the element size when it opens the list, as Cap'n Proto C++ does, so an empty list of another encoding throws =SCHEMA= there.
+A list opened without an element size is checked by each getter when an element is read.
+With =Message.onRecoverable= set, these schema errors are reported to it and the read returns an empty list or the default.
 
 #+begin_src console
 $ bun examples/guide/list.ts
