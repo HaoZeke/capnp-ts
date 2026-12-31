@@ -31,6 +31,8 @@ const TAG_NOT_STRUCT = "0000000000000100010000000f000000050000000200000005000000
 const CAP_ROOT = "0300000000000000";
 // Root struct of 1 data word and 2 capability pointers.
 const CAP_FIELDS = "0000000001000200090000000000000003000000000000000300000001000000";
+// A 3 byte list as the root.
+const LIST_ROOT = "010000001a0000006869000000000000";
 const NESTING =
   "error expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.";
 const TRAVERSAL = "error Exceeded message traversal limit.  See capnp::ReaderOptions.";
@@ -90,5 +92,34 @@ describe("a capability read as a struct or a list checks the nesting limit first
     expect(outcome(msg, () => root.getP(0, "struct"))).toBe(
       "error expected ref->kind() == WirePointer::STRUCT [3 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected. [left 15]",
     );
+  });
+});
+
+describe("canonicalize reads the root as a struct", () => {
+  test("a message without a root pointer", () => {
+    // Stream framing for 1 segment of 0 words.
+    const msg = Message.fromFlat(new Uint8Array(8), { traversalWords: 10 });
+    expect(outcome(msg, () => canonicalize(msg))).toBe(
+      "error expected segment != nullptr && segment->checkObject(segment->getStartPtr(), ONE * WORDS); Message did not contain a root pointer. [left 10]",
+    );
+  });
+
+  test("a list root is rejected before the list is charged", () => {
+    const msg = Message.fromSegments([bytes(LIST_ROOT)], { traversalWords: 2 });
+    expect(outcome(msg, () => canonicalize(msg))).toBe(
+      "error expected ref->kind() == WirePointer::STRUCT [1 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected. [left 0]",
+    );
+  });
+
+  test("a capability root", () => {
+    const msg = Message.fromSegments([bytes(CAP_ROOT)], { traversalWords: 10 });
+    expect(outcome(msg, () => canonicalize(msg))).toBe(
+      "error expected ref->kind() == WirePointer::STRUCT [3 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected. [left 8]",
+    );
+  });
+
+  test("a capability root past the nesting limit", () => {
+    const msg = Message.fromSegments([bytes(CAP_ROOT)], { traversalWords: 10, depthLimit: 0 });
+    expect(outcome(msg, () => canonicalize(msg))).toBe(`${NESTING} [left 8]`);
   });
 });

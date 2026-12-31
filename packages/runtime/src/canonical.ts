@@ -24,7 +24,7 @@ import {
   WORD_BYTES,
   WireKind,
 } from "./kinds.ts";
-import { Message, Ptr, nonStructPointerMessage, pointerFieldIsNull } from "./message.ts";
+import { Message, Ptr, pointerFieldIsNull } from "./message.ts";
 import {
   wpCompositeElementCount,
   wpKind,
@@ -306,6 +306,8 @@ export function canonicalize(
   message: Message,
   limits?: { traversalWords?: number; depthLimit?: number },
 ): Uint8Array {
+  // Without a root pointer `root` throws the C++ text before a reader is made.
+  if (message.segmentCount === 0 || message.segWords(0) === 0) message.root();
   if (limits !== undefined) {
     // Explicit limits read a fresh Message over the same segment bodies and
     // leave the caller's traversal budget alone.
@@ -331,17 +333,14 @@ export function canonicalize(
 }
 
 function canonicalizeFresh(fresh: Message): Uint8Array {
-  const root = fresh.root();
+  // `getRoot<AnyStruct>` rejects another kind before it reads the object.
+  const root = fresh.root("struct");
   const b = new CanonBuilder(Math.max(64, estimateWords(fresh)));
   const rootWord = b.alloc(1);
   // StructReader::canonicalize of a null struct is the empty-struct pointer.
   if (root.kind === PtrKind.Null) {
     b.storeWord(rootWord, wpMakeStruct(-1, 0, 0));
     return b.finish();
-  }
-  if (root.kind !== PtrKind.Struct) {
-    const wire = root.kind === PtrKind.List ? 1 : root.kind === PtrKind.Cap ? 3 : 0;
-    throw new CapnpError("KIND", nonStructPointerMessage(wire));
   }
   fresh.deferredCopyWords = 0;
   copyPtrToWord(b, rootWord, root, 0);
