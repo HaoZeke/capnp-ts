@@ -1279,7 +1279,9 @@ function splitOutsideParens(expr: string, sep: string): string[] {
  * Rewrite `expr` so that it names its type from the file scope without
  * aliases, as the capnp compiler resolves a root type name. `scope` is the
  * dotted path of the scope `expr` is written in; a name is looked up there
- * first and then in each enclosing scope.
+ * first and then in each enclosing scope. `bindings` maps the generic
+ * parameters of the scopes `expr` is written in to the types they are bound
+ * to, as in `Gen(Text).Self` where `Self` is `Gen(T)`.
  */
 function expandTypeAliases(
   loader: SchemaLoader,
@@ -1288,20 +1290,25 @@ function expandTypeAliases(
   expr: string,
   scope: string,
   budget: { left: number },
+  bindings: ReadonlyMap<string, string> = new Map(),
 ): string {
   assertCapnp(budget.left-- > 0, "ARG", `too many aliases in '${expr}'`);
   const trimmed = expr.trim();
   if (TYPE_KEYWORDS.has(trimmed)) return trimmed;
+  const bound = bindings.get(trimmed);
+  if (bound !== undefined) return bound;
   if (trimmed.startsWith("List(") && trimmed.endsWith(")")) {
-    return `List(${expandTypeAliases(loader, fileId, aliases, trimmed.slice(5, -1), scope, budget)})`;
+    return `List(${expandTypeAliases(loader, fileId, aliases, trimmed.slice(5, -1), scope, budget, bindings)})`;
   }
   const segments = splitOutsideParens(trimmed.startsWith(".") ? trimmed.slice(1) : trimmed, ".");
-  const withArgs = (segment: string, name: string): string => {
+  const argsOf = (segment: string): string[] => {
     const open = segment.indexOf("(");
-    if (open < 0) return name;
+    if (open < 0) return [];
     const args = splitOutsideParens(segment.slice(open + 1, segment.lastIndexOf(")")), ",");
-    return `${name}(${args.map((a) => expandTypeAliases(loader, fileId, aliases, a, scope, budget)).join(", ")})`;
+    return args.map((a) => expandTypeAliases(loader, fileId, aliases, a, scope, budget, bindings));
   };
+  const withArgs = (name: string, args: readonly string[]): string =>
+    args.length === 0 ? name : `${name}(${args.join(", ")})`;
   const nameOf = (segment: string): string => {
     const open = segment.indexOf("(");
     return (open < 0 ? segment : segment.slice(0, open)).trim();
@@ -1317,6 +1324,21 @@ function expandTypeAliases(
 
   let out = "";
   let curPath: string | null = null;
+  const scopeBindings = new Map(bindings);
+  // `qualified` names a type from the file scope with its arguments expanded.
+  const bindParameters = (qualified: string): void => {
+    let id: bigint | null = fileId;
+    for (const segment of splitOutsideParens(qualified, ".")) {
+      id = loader.lookupChild(id, nameOf(segment));
+      if (id === null) return;
+      const open = segment.indexOf("(");
+      const args =
+        open < 0 ? [] : splitOutsideParens(segment.slice(open + 1, segment.lastIndexOf(")")), ",");
+      loader.get(id).parameters.forEach((param, i) => {
+        scopeBindings.set(param, args[i] ?? "AnyPointer");
+      });
+    }
+  };
   for (let k = 0; k < segments.length; k++) {
     const segment = segments[k]!;
     const name = nameOf(segment);
@@ -1330,8 +1352,13 @@ function expandTypeAliases(
     let resolved = false;
     for (const path of searchPaths) {
       const id = nodeAt(path);
-      if (id !== null && loader.lookupChild(id, name) !== null) {
-        const qualified = withArgs(segment, name);
+      const childId = id === null ? null : loader.lookupChild(id, name);
+      if (childId !== null) {
+        const args = argsOf(segment);
+        loader.get(childId).parameters.forEach((param, i) => {
+          scopeBindings.set(param, args[i] ?? "AnyPointer");
+        });
+        const qualified = withArgs(name, args);
         out = k === 0 ? (path === "" ? qualified : `${path}.${qualified}`) : `${out}.${qualified}`;
         curPath = path === "" ? name : `${path}.${name}`;
         resolved = true;
@@ -1339,10 +1366,11 @@ function expandTypeAliases(
       }
       const target = aliases.get(path)?.get(name);
       if (target !== undefined) {
-        const base = expandTypeAliases(loader, fileId, aliases, target, path, budget);
+        const base = expandTypeAliases(loader, fileId, aliases, target, path, budget, scopeBindings);
         // The expanded target names the type from the file scope, so it
         // replaces the qualified name before it.
-        out = withArgs(segment, base);
+        out = withArgs(base, argsOf(segment));
+        bindParameters(out);
         const basePath = splitOutsideParens(base, ".").map(nameOf).join(".");
         curPath = nodeAt(basePath) === null ? null : basePath;
         resolved = true;

@@ -1678,6 +1678,11 @@ describe("root type names that use aliases like capnp 1.6.1", () => {
     ["Holder.Inner", '(label = "c")'],
     ["Chain", '(value = "d")'],
     ["Box(BoxText)", '(value = (value = "e"))'],
+    ["Box(Text).Self", '(value = "f")'],
+    ["BoxText.Self", '(value = "g")'],
+    ["BoxList.Self", "(value = [3, 4])"],
+    ["Box.Self", "()"],
+    ["Box(BoxText.Self).Self", '(value = (value = "h"))'],
   ])("%s", async (type, text) => {
     const ts = await execCliInMemory(
       ["convert", "text:text", schema, type],
