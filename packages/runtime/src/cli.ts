@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, relative, resolve, sep } from "node:path";
 import { MessageBuilder } from "./builder.ts";
 import { canonicalize, isCanonical, messageFromRawSegment } from "./canonical.ts";
+import { readRecoveringStream } from "./cli-stream.ts";
 import { deepCopyPtrToSlot } from "./copy.ts";
 import { readFlatPackedWords } from "./flat-packed.ts";
 import {
@@ -153,94 +154,11 @@ const NO_ROOT_POINTER =
   "expected segment != nullptr && segment->checkObject(segment->getStartPtr(), ONE * WORDS); Message did not contain a root pointer.";
 
 /**
- * Most zero bytes a binary frame may add past the end of the input. capnp
+ * Most zero bytes a binary or packed frame may add past what the input can
+ * give. capnp
  * allocates the whole frame its table declares; this keeps memory bounded.
  */
 const CLI_MAX_ZERO_FILL_BYTES = 128 * 1024 * 1024;
-
-/**
- * Binary messages as `capnp convert` reads them with
- * `InputStreamMessageReader`, which recovers from bad frames: a read past the
- * end of the input gives zeros, and a table of 512 or more segments gives one
- * empty segment. Each message consumes at least 1 byte, so the loop ends.
- */
-function* iterateBinaryMessagesRecovering(input: Uint8Array): Generator<StreamMessage> {
-  let pos = 0;
-  while (pos < input.byteLength) {
-    let error: TextInputError | undefined;
-    const report = (description: string, location: string): void => {
-      error ??= { description, location };
-    };
-    const read = (dst: Uint8Array, at: number, minBytes: number, maxBytes: number): number => {
-      const n = Math.min(input.byteLength - pos, maxBytes);
-      dst.set(input.subarray(pos, pos + n), at);
-      pos += n;
-      if (n >= minBytes) return n;
-      report(`expected n >= minBytes [${n} >= ${minBytes}]; Premature EOF`, "kj/io.c++:54");
-      return minBytes;
-    };
-
-    const first = new Uint8Array(8);
-    read(first, 0, 8, 8);
-    const countMinusOne = loadU32(first, 0);
-    let segmentCount = (countMinusOne + 1) >>> 0;
-    const sizes = [loadU32(first, 4)];
-    // capnp sizes a one-segment read from the size in the table, even after
-    // the segment is replaced with an empty one.
-    let readBytes = sizes[0]! * WORD_BYTES;
-    if (countMinusOne >= 511) {
-      report(
-        `expected firstWord[0].get() < 511 [${countMinusOne} < 511]; Message has too many segments.`,
-        "capnp/serialize.c++:196",
-      );
-      segmentCount = 1;
-      sizes[0] = 0;
-    }
-    if (segmentCount > 1) {
-      const table = new Uint8Array((segmentCount & ~1) * 4);
-      read(table, 0, table.byteLength, table.byteLength);
-      for (let i = 0; i < segmentCount - 1; i++) sizes.push(loadU32(table, 4 * i));
-    }
-    let totalBytes = 0;
-    for (const size of sizes) totalBytes += size * WORD_BYTES;
-    if (segmentCount > 1) readBytes = totalBytes;
-    assertCapnp(
-      readBytes - (input.byteLength - pos) <= CLI_MAX_ZERO_FILL_BYTES,
-      "FRAMING",
-      "truncated segment body in stream",
-    );
-    const body = new Uint8Array(readBytes);
-    let trailing: TextInputError | undefined;
-    if (segmentCount === 1) {
-      read(body, 0, readBytes, readBytes);
-    } else {
-      const done = read(body, 0, sizes[0]! * WORD_BYTES, totalBytes);
-      // capnp reads the rest of the frame when the reader is destroyed, after
-      // the message is written, and fails there when the input has ended.
-      const rest = totalBytes - done;
-      if (rest > 0) {
-        trailing = {
-          description: `expected n >= minBytes [0 >= ${Math.min(rest, 8192)}]; Premature EOF`,
-          location: "kj/io.c++:54",
-        };
-      }
-    }
-
-    if (sizes[0] === 0) report(NO_ROOT_POINTER, "capnp/message.c++:99");
-    const segments: Uint8Array[] = [];
-    let at = 0;
-    for (const size of sizes) {
-      const bytes = size * WORD_BYTES;
-      segments.push(body.subarray(at, at + bytes));
-      at += bytes;
-    }
-    // `Message` needs a first word. A zero word reads as the empty struct, as
-    // the missing root does.
-    if (sizes[0] === 0) segments[0] = new Uint8Array(WORD_BYTES);
-    const message = Message.fromSegments(segments, { ...CLI_READ_LIMITS, segmentLimit: 512 });
-    yield { message, error, trailing };
-  }
-}
 
 /** `capnp` reads each packed message with `PackedMessageReader` until the input ends. */
 function* iteratePackedMessages(input: Uint8Array): Generator<Message> {
@@ -547,8 +465,11 @@ export function readMessagesInFormat(
 interface StreamMessage {
   readonly message: Message;
   readonly error?: TextInputError;
-  /** An error capnp reports only when converting the message reported none. */
-  readonly trailing?: TextInputError;
+  /**
+   * Called after the message is written. Returns an error capnp reports
+   * only when converting the message reported none.
+   */
+  readonly finish?: () => TextInputError | undefined;
 }
 
 /**
@@ -571,9 +492,10 @@ function* iterateMessagesInFormat(
 
   switch (from) {
     case "binary":
-      if (opts?.recover) return yield* iterateBinaryMessagesRecovering(input);
+      if (opts?.recover) return yield* readRecoveringStream(input, false, CLI_MAX_ZERO_FILL_BYTES);
       return yield* wrap(iterateFramedMessages(input));
     case "packed":
+      if (opts?.recover) return yield* readRecoveringStream(input, true, CLI_MAX_ZERO_FILL_BYTES);
       return yield* wrap(iteratePackedMessages(input));
     case "flat": {
       const wordBytes = (input.byteLength >>> 3) * WORD_BYTES;
@@ -714,10 +636,15 @@ export function writeMessageInFormat(
 ): Uint8Array {
   const pretty = !(opts?.short ?? false);
   const segSize = opts?.segmentSize ?? 0;
-  const fresh = Message.fromSegments(msg.segments, {
-    ...CLI_READ_LIMITS,
-    segmentLimit: Math.max(msg.segments.length, 1),
-  });
+  // A message with no limits has no budget to reset. Reading it in place
+  // keeps the order in which a stream reader reads segments on first use.
+  const fresh =
+    msg.traversalLeft === Infinity && msg.depthLimit === Infinity
+      ? msg
+      : Message.fromSegments(msg.segments, {
+          ...CLI_READ_LIMITS,
+          segmentLimit: Math.max(msg.segments.length, 1),
+        });
   fresh.onRecoverable = msg.onRecoverable;
 
   const onRecoverable = msg.onRecoverable;
@@ -729,8 +656,12 @@ export function writeMessageInFormat(
       if (onRecoverable !== undefined) {
         fresh.onRecoverable = (e) => onRecoverable(copyPointerError(e));
       }
-      const flat = rebuildMessageRoot(root, segSize).toFlat();
-      return to === "binary" ? flat : pack(flat);
+      try {
+        const flat = rebuildMessageRoot(root, segSize).toFlat();
+        return to === "binary" ? flat : pack(flat);
+      } finally {
+        fresh.onRecoverable = onRecoverable;
+      }
     }
     case "flat":
       return buildFlatSingleSegment(convertRoot(fresh));
@@ -808,7 +739,7 @@ function writeConvertedStream(
   writeErr: (message: string) => void,
 ): number {
   let status = 0;
-  for (const { message, error: inputError, trailing } of iterateMessagesInFormat(input, from, rootSchema, {
+  for (const { message, error: inputError, finish } of iterateMessagesInFormat(input, from, rootSchema, {
     quiet: opts.quiet,
     warn: writeErr,
     recover: true,
@@ -819,6 +750,7 @@ function writeConvertedStream(
     };
     writeOut(writeMessageInFormat(message, to, rootSchema, opts));
     message.onRecoverable = undefined;
+    const trailing = finish?.();
     const error = inputError ?? readError ?? trailing;
     if (error !== undefined) {
       writeErr(

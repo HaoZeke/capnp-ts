@@ -79,16 +79,37 @@ describe("convert reads a binary stream as capnp's InputStreamMessageReader does
   });
 });
 
+describe("convert reads a packed stream as capnp's PackedMessageReader does", () => {
+  checkRecorded((c) => c.suite === "cli-packed-stream");
+});
+
 describe("convert ends on packed input that capnp never finishes", () => {
-  // capnp 1.6.1 never stops on these: `00 10` asks for 16 zero words that
-  // never arrive, and the frame of 512 segments is read again and again.
+  // capnp 1.6.1 never stops on these: a failed packed read leaves the input
+  // where it was, so capnp converts the same empty message again and again.
+  // `00 10` asks for 16 zero words past the first and `00 ff` for 255.
+  // capnp-ts writes what capnp writes first, then stops.
   test.each([
-    ["a zero run past the end", "0010"],
-    ["a table of 512 segments", "00ff0000"],
-  ])("%s ends with status 1", async (_name, hex) => {
-    for (const pair of ["packed:text", "packed:binary"]) {
+    ["a zero run of 16 words past the end", "0010", "128 <= 0"],
+    ["a zero run of 255 words past the end", "00ff0000", "2040 <= 0"],
+  ])("%s ends with status 1", async (_name, hex, sizes) => {
+    for (const [pair, stdout] of [
+      ["packed:binary", "0000000001000000fcffffff00000000"],
+      [
+        "packed:text",
+        Buffer.from(
+          "( u8 = 0,\n  i16 = 0,\n  u32 = 0,\n  i64 = 0,\n  f32 = 0,\n  f64 = 0,\n" +
+            "  b = false,\n  none = void,\n  color = red )\n",
+        ).toString("hex"),
+      ],
+    ] as const) {
       const ts = await convert(pair, Buffer.from(hex, "hex"));
-      expect([pair, ts.code, ts.stdout]).toEqual([pair, 1, ""]);
+      expect([pair, ts.code, ts.stdout]).toEqual([pair, 1, stdout]);
+      expect(ts.stderr).toContain(
+        `Exception description: expected runLength <= outEnd - out [${sizes}]; ` +
+          "Packed input did not end cleanly on a segment boundary.\n" +
+          "Code location: capnp/serialize-packed.c++:126\n*** END ERROR ***",
+      );
+      expect(ts.stderr).toContain("packed input does not advance");
     }
   });
 });

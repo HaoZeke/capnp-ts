@@ -38,11 +38,12 @@ describe("capnp convert packed input against C++ 1.6.1", () => {
     expect(r.err).toContain("Premature EOF");
   });
 
-  test("a zero run past the first word fails", async () => {
-    // capnp recovers from this error without consuming input and does not exit.
+  test("a zero run past the first word fails after the message capnp writes", async () => {
+    // capnp recovers from this error without consuming input, writes an empty
+    // message and does not exit. capnp-ts writes that message once.
     const r = await convert(hex("0010"));
     expect(r.code).toBe(1);
-    expect(r.out.byteLength).toBe(0);
+    expect(r.out).toEqual(hex("0000000001000000fcffffff00000000"));
     expect(r.err).toContain("Packed input did not end cleanly on a segment boundary.");
   });
 });
