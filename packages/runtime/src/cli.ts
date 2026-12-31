@@ -590,9 +590,7 @@ export function writeMessageInFormat(
     case "binary":
       return rebuildMessageRoot(msg, segSize).toFlat();
     case "packed":
-      return pack(rebuildMessageRoot(msg, segSize).toFlat(), {
-        compactFramed: segSize === 0,
-      });
+      return pack(rebuildMessageRoot(msg, segSize).toFlat());
     case "flat":
       return buildFlatSingleSegment(msg);
     case "flat-packed":

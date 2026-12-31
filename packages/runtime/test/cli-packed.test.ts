@@ -45,3 +45,25 @@ describe("capnp convert packed input against C++ 1.6.1", () => {
     expect(r.err).toContain("Packed input did not end cleanly on a segment boundary.");
   });
 });
+
+describe("capnp convert packed output against C++ 1.6.1", () => {
+  test("a message past the first segment keeps the segments capnp writes", async () => {
+    // One struct with a 16000-byte Data field whose first byte is 1, in one segment.
+    const input = new Uint8Array(16024);
+    input.set(hex("00000000d2070000" + "0000000000000100" + "0100000002f40100"));
+    input[24] = 1;
+    const out: number[] = [];
+    const code = await runCli(["convert", "binary:packed"], {
+      stdin: input,
+      stdout: (chunk) => out.push(...chunk),
+      stderr: () => {},
+    });
+    expect(code).toBe(0);
+    const packed: Uint8Array = Uint8Array.from(out);
+    expect(packed).toEqual(
+      hex(
+        "11010203d1074001110201710102f401010100ff00ff00ff00ff00ff00ff00ff00ce",
+      ),
+    );
+  });
+});
