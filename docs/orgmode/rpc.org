@@ -711,6 +711,8 @@ The SturdyRef you read is pointer 0 of the results.
 
 There is no SturdyRef registry and no restore.
 =ObsoleteSave= and =ObsoleteDelete= are answered =Unimplemented=.
+capnp-C++ 1.6.1 has neither, and answers both messages =Unimplemented= too, so level 2 is supported as far as C++ goes.
+=interop/run_rpc_interop.sh= checks =save= against a live 1.6.1 peer in both directions.
 =Bootstrap= is how a peer asks for a capability again.
 
 #+begin_src console
