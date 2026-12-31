@@ -576,7 +576,7 @@ segments: Uint8Array<ArrayBufferLike>[]
 
 ***** capnp.Message.root
 #+begin_src text
-root(expected?: "struct" | "text" | "data" | "copy" | "list"): Ptr
+root(expected?: "struct" | "text" | "data" | "copy" | "list", elementSize?: number): Ptr
 #+end_src
 
 ***** capnp.Message.segWords
@@ -751,7 +751,7 @@ getBool(bitOffset: number, dflt?: boolean): boolean
 
 ***** capnp.Ptr.getP
 #+begin_src text
-getP(ptrIndex: number, expected?: "struct" | "text" | "data" | "copy" | "list" | "any"): Ptr
+getP(ptrIndex: number, expected?: "struct" | "text" | "data" | "copy" | "list" | "any", elementSize?: number): Ptr
 #+end_src
 
 ***** capnp.Ptr.getAnyPointer
@@ -771,7 +771,7 @@ readStructPointer(index: number, fallback?: Ptr | null): Ptr
 
 ***** capnp.Ptr.readListPointer
 #+begin_src text
-readListPointer(index: number, fallback?: Ptr | null): Ptr
+readListPointer(index: number, fallback?: Ptr | null, elementSize?: number): Ptr
 #+end_src
 
 ***** capnp.Ptr.adoptDefault
@@ -811,7 +811,7 @@ listGetP(index: number, expected?: "struct" | "text" | "data" | "copy"): Ptr
 
 ***** capnp.Ptr.listGetPointerElement
 #+begin_src text
-listGetPointerElement(index: number, expected?: "struct" | "text" | "data" | "copy" | "list" | "any"): Ptr
+listGetPointerElement(index: number, expected?: "struct" | "text" | "data" | "copy" | "list" | "any", elementSize?: number): Ptr
 #+end_src
 
 ***** capnp.Ptr.listGetp
@@ -1031,7 +1031,7 @@ getBool(bitOffset: number, dflt?: boolean): boolean
 
 ***** capnp.CapnpPointer.getP
 #+begin_src text
-getP(ptrIndex: number, expected?: "struct" | "text" | "data" | "copy" | "list" | "any"): Ptr
+getP(ptrIndex: number, expected?: "struct" | "text" | "data" | "copy" | "list" | "any", elementSize?: number): Ptr
 #+end_src
 
 ***** capnp.CapnpPointer.getAnyPointer
@@ -1051,7 +1051,7 @@ readStructPointer(index: number, fallback?: Ptr | null): Ptr
 
 ***** capnp.CapnpPointer.readListPointer
 #+begin_src text
-readListPointer(index: number, fallback?: Ptr | null): Ptr
+readListPointer(index: number, fallback?: Ptr | null, elementSize?: number): Ptr
 #+end_src
 
 ***** capnp.CapnpPointer.adoptDefault
@@ -1091,7 +1091,7 @@ listGetP(index: number, expected?: "struct" | "text" | "data" | "copy"): Ptr
 
 ***** capnp.CapnpPointer.listGetPointerElement
 #+begin_src text
-listGetPointerElement(index: number, expected?: "struct" | "text" | "data" | "copy" | "list" | "any"): Ptr
+listGetPointerElement(index: number, expected?: "struct" | "text" | "data" | "copy" | "list" | "any", elementSize?: number): Ptr
 #+end_src
 
 ***** capnp.CapnpPointer.listGetp

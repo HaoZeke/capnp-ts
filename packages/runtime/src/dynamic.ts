@@ -1315,7 +1315,11 @@ export class DynamicStructReader {
         return DynamicValueReader.fromList(
           new DynamicListReader(
             t.asList(),
-            this.ptr.readListPointer(field.offset, pointerFallback("list")),
+            this.ptr.readListPointer(
+              field.offset,
+              pointerFallback("list"),
+              expectedListSize(t.asList().getElementType().whichCode),
+            ),
           ),
         );
       case TypeKind.Interface: {
@@ -2229,6 +2233,39 @@ function expectedListShape(kind: number): [bits: number, pointers: number] {
       return [0, 1];
     default:
       return [0, 0];
+  }
+}
+
+/** The `ElemSize` a list reader expects for an element type, as C++ `elementSizeForType`. */
+function expectedListSize(kind: number): ElemSize {
+  switch (kind) {
+    case TypeKind.Void:
+      return ElemSize.Void;
+    case TypeKind.Bool:
+      return ElemSize.Bit;
+    case TypeKind.Int8:
+    case TypeKind.UInt8:
+      return ElemSize.Byte;
+    case TypeKind.Int16:
+    case TypeKind.UInt16:
+    case TypeKind.Enum:
+      return ElemSize.TwoBytes;
+    case TypeKind.Int32:
+    case TypeKind.UInt32:
+    case TypeKind.Float32:
+      return ElemSize.FourBytes;
+    case TypeKind.Int64:
+    case TypeKind.UInt64:
+    case TypeKind.Float64:
+      return ElemSize.EightBytes;
+    case TypeKind.Text:
+    case TypeKind.Data:
+    case TypeKind.List:
+    case TypeKind.Interface:
+    case TypeKind.AnyPointer:
+      return ElemSize.Pointer;
+    default:
+      return ElemSize.Composite;
   }
 }
 

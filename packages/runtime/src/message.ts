@@ -245,7 +245,11 @@ export class Message {
     return new Message(views, opts);
   }
 
-  root(expected?: "struct" | "text" | "data" | "copy" | "list"): Ptr {
+  /**
+   * The root pointer. `elementSize` (an `ElemSize`) is the element size a
+   * list read expects, checked as C++ `getRoot<List<T>>()` checks it.
+   */
+  root(expected?: "struct" | "text" | "data" | "copy" | "list", elementSize?: number): Ptr {
     if (this.segs.length === 0 || this.segs[0]!.words < 1) {
       throw new CapnpError(
         "FRAMING",
@@ -254,7 +258,9 @@ export class Message {
     }
     // C++ charges the root word in MessageReader::getRootInternal and again
     // in PointerReader::getRoot. Nesting limit 0 rejects this read.
-    return resolvePtr(this, 0, 0, 0, 2, expected);
+    const p = resolvePtr(this, 0, 0, 0, 2, expected);
+    if (elementSize !== undefined) assertListOfSize(p, elementSize);
+    return p;
   }
 
   /** Word count of segment `seg`. */
@@ -1000,6 +1006,107 @@ function finishList(
   return Ptr.list(m, seg, start, esize, wireCount, 0, 0, 0, depth);
 }
 
+/**
+ * The C++ `readListPointer` element-size check that `list` fails, with the
+ * layout.c++ line of the check, or null when it passes.
+ */
+function listCompatFailure(
+  list: Ptr,
+  expectedBits: number,
+  expectedPointers: number,
+): { description: string; line: number } | null {
+  if (list.esize === ElemSize.Composite) {
+    if (expectedBits === 1 && expectedPointers === 0) {
+      return {
+        description:
+          "Found struct list where bit list was expected; upgrading boolean lists to structs is no longer supported.",
+        line: 2344,
+      };
+    }
+    if (expectedBits > 0 && list.dwords <= 0) {
+      return {
+        description: kjExpected(
+          "tag->structRef.dataSize.get() > ZERO * WORDS",
+          "Schema mismatch: Expected a primitive list, but got a list of pointer-only structs.",
+          `${list.dwords} > 0`,
+        ),
+        line: 2355,
+      };
+    }
+    if (expectedPointers > list.pwords) {
+      return {
+        description: kjExpected(
+          "tag->structRef.ptrCount.get() > ZERO * POINTERS",
+          "Schema mismatch: Expected a pointer list, but got a list of data-only structs.",
+          `${list.pwords} > 0`,
+        ),
+        line: 2363,
+      };
+    }
+    return null;
+  }
+
+  if (list.esize === ElemSize.Bit && !(expectedBits === 1 && expectedPointers === 0)) {
+    return {
+      description:
+        "Found bit list where struct list was expected; upgrading boolean lists to structs is no longer supported.",
+      line: 2407,
+    };
+  }
+
+  const dataBits = listDataBits(list.esize);
+  const pointers = list.esize === ElemSize.Pointer ? 1 : 0;
+  if (expectedBits > dataBits) {
+    return {
+      description: kjExpected(
+        "expectedDataBitsPerElement <= dataSize",
+        "Schema mismatch: Message contained list with incompatible element type.",
+        `${expectedBits} <= ${dataBits}`,
+      ),
+      line: 2424,
+    };
+  }
+  if (expectedPointers > pointers) {
+    return {
+      description: kjExpected(
+        "expectedPointersPerElement <= pointerCount",
+        "Schema mismatch: Message contained list with incompatible element type.",
+        `${expectedPointers} <= ${pointers}`,
+      ),
+      line: 2428,
+    };
+  }
+  return null;
+}
+
+/** Whether `list` passes the check of `listCompatFailure`. */
+function listCompatOk(list: Ptr, expectedBits: number, expectedPointers: number): boolean {
+  const esize = list.esize;
+  if (esize === ElemSize.Composite) {
+    return (
+      !(expectedBits === 1 && expectedPointers === 0) &&
+      (expectedBits === 0 || list.dwords > 0) &&
+      expectedPointers <= list.pwords
+    );
+  }
+  if (esize === ElemSize.Bit) return expectedBits === 1 && expectedPointers === 0;
+  return expectedBits <= listDataBits(esize) && expectedPointers <= (esize === ElemSize.Pointer ? 1 : 0);
+}
+
+/**
+ * Checks that `p` can be read as a list of `elementSize` (an `ElemSize`). A
+ * null pointer or one that is not a list passes.
+ */
+function assertListOfSize(p: Ptr, elementSize: number): void {
+  assertCapnp(
+    typeof elementSize === "number" && (elementSize & 7) === elementSize,
+    "ARG",
+    `element size ${String(elementSize)} is not an ElemSize`,
+  );
+  if (p.kind !== PtrKind.List || p.esize === elementSize) return;
+  p.assertListCompat(listDataBits(elementSize), elementSize === ElemSize.Pointer ? 1 : 0);
+}
+
 /** Byte list as Text. The list must be non-empty and end with NUL. */
 export function decodeWireText(list: Ptr): string {
   if (list.kind !== PtrKind.List) {
@@ -1205,9 +1312,19 @@ export class Ptr {
   /**
    * Resolve struct pointer slot. Out-of-range → null.
    * `expected` checks the wire kind before the pointed-to object's bounds,
-   * as capnp-C++ `readStructPointer` / `readTextPointer` do.
+   * as capnp-C++ `readStructPointer` / `readTextPointer` do. `elementSize`
+   * (an `ElemSize`) is the element size a list read expects.
    */
-  getP(ptrIndex: number, expected?: "struct" | "text" | "data" | "copy" | "list" | "any"): Ptr {
+  getP(
+    ptrIndex: number,
+    expected?: "struct" | "text" | "data" | "copy" | "list" | "any",
+    elementSize?: number,
+  ): Ptr {
+    if (elementSize !== undefined) {
+      const p = this.getP(ptrIndex, expected);
+      assertListOfSize(p, elementSize);
+      return p;
+    }
     // A null struct reads as empty: every pointer slot is null, and getters
     // then return the schema default. A list or capability still mismatches.
     if (this.kind === PtrKind.Null) {
@@ -1254,8 +1371,14 @@ export class Ptr {
    * C++ `readListPointer`, with the same null and out-of-range rules. This
    * reader holds on to the list, so a loop over the `...At` function of a
    * generated module follows the pointer and charges the words once.
+   * `elementSize` (an `ElemSize`) is the element size the read expects.
    */
-  readListPointer(index: number, fallback: Ptr | null = null): Ptr {
+  readListPointer(index: number, fallback: Ptr | null = null, elementSize?: number): Ptr {
+    if (elementSize !== undefined) {
+      const list = this.readListPointer(index, fallback);
+      assertListOfSize(list, elementSize);
+      return list;
+    }
     const word = this.word + this.dwords + index;
     let entry = this.kept;
     while (entry !== null && entry.index !== index) entry = entry.next;
@@ -1452,7 +1575,13 @@ export class Ptr {
   listGetPointerElement(
     index: number,
     expected?: "struct" | "text" | "data" | "copy" | "list" | "any",
+    elementSize?: number,
   ): Ptr {
+    if (elementSize !== undefined) {
+      const p = this.listGetPointerElement(index, expected);
+      assertListOfSize(p, elementSize);
+      return p;
+    }
     assertCapnp(this.kind === PtrKind.List, "KIND", "expected a list");
     const i = this.elementIndex(index);
     const depth = this.childDepth();
@@ -1509,7 +1638,10 @@ export class Ptr {
     // encoding.html: "any element size (except C = 1, i.e. 1-bit) may be
     // decoded as a struct list". List(Void) upgrades to a zero-size struct.
     if (this.esize === ElemSize.Bit) {
-      throw new CapnpError("KIND", "List(Bool) cannot upgrade to struct");
+      throw new CapnpError(
+        "SCHEMA",
+        "Found bit list where struct list was expected; upgrading boolean lists to structs is no longer supported.",
+      );
     }
     if (this.esize === ElemSize.Void) {
       return Ptr.struct(this.msg, this.seg, this.word, 0, 0, depth);
@@ -1544,65 +1676,8 @@ export class Ptr {
    * A Bool reader may view a wider data list; the bool accessor then ignores step.
    */
   assertListCompat(expectedBits: number, expectedPointers: number): void {
-    if (this.esize === ElemSize.Composite) {
-      if (expectedBits === 1 && expectedPointers === 0) {
-        throw new CapnpError(
-          "SCHEMA",
-          "Found struct list where bit list was expected; upgrading boolean lists to structs is no longer supported.",
-        );
-      }
-      if (expectedBits > 0 && this.dwords <= 0) {
-        throw new CapnpError(
-          "SCHEMA",
-          kjExpected(
-            "tag->structRef.dataSize.get() > ZERO * WORDS",
-            "Schema mismatch: Expected a primitive list, but got a list of pointer-only structs.",
-            `${this.dwords} > 0`,
-          ),
-        );
-      }
-      if (expectedPointers > this.pwords) {
-        throw new CapnpError(
-          "SCHEMA",
-          kjExpected(
-            "tag->structRef.ptrCount.get() > ZERO * POINTERS",
-            "Schema mismatch: Expected a pointer list, but got a list of data-only structs.",
-            `${this.pwords} > 0`,
-          ),
-        );
-      }
-      return;
-    }
-
-    if (this.esize === ElemSize.Bit && !(expectedBits === 1 && expectedPointers === 0)) {
-      throw new CapnpError(
-        "SCHEMA",
-        "Found bit list where struct list was expected; upgrading boolean lists to structs is no longer supported.",
-      );
-    }
-
-    const dataBits = listDataBits(this.esize);
-    const pointers = this.esize === ElemSize.Pointer ? 1 : 0;
-    if (expectedBits > dataBits) {
-      throw new CapnpError(
-        "SCHEMA",
-        kjExpected(
-          "expectedDataBitsPerElement <= dataSize",
-          "Schema mismatch: Message contained list with incompatible element type.",
-          `${expectedBits} <= ${dataBits}`,
-        ),
-      );
-    }
-    if (expectedPointers > pointers) {
-      throw new CapnpError(
-        "SCHEMA",
-        kjExpected(
-          "expectedPointersPerElement <= pointerCount",
-          "Schema mismatch: Message contained list with incompatible element type.",
-          `${expectedPointers} <= ${pointers}`,
-        ),
-      );
-    }
+    if (listCompatOk(this, expectedBits, expectedPointers)) return;
+    throw new CapnpError("SCHEMA", listCompatFailure(this, expectedBits, expectedPointers)!.description);
   }
 
   /**
@@ -1615,10 +1690,12 @@ export class Ptr {
   private elementAt(index: number, expectedBits: number): number {
     if (this.kind !== PtrKind.List) return -1;
     assertCapnp(index >= 0, "BOUNDS");
-    this.assertListCompat(expectedBits, 0);
+    const esize = this.esize;
+    // A data list of 2 << esize bits per element passes the check at once.
+    const wideData = esize >= ElemSize.Byte && esize <= ElemSize.EightBytes && 2 << esize >= expectedBits;
+    if (!wideData) this.assertListCompat(expectedBits, 0);
     if (index >= this.count) return -1;
-    const step =
-      this.esize === ElemSize.Composite ? this.stepWords * WORD_BYTES : listDataBits(this.esize) / 8;
+    const step = esize === ElemSize.Composite ? this.stepWords * WORD_BYTES : (2 << esize) / 8;
     return this.word * WORD_BYTES + Math.floor(index) * step;
   }
 

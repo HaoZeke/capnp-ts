@@ -153,7 +153,11 @@ describe("list upgrade: Void allowed, Bool refused", () => {
     try {
       list.listGetStruct(0);
     } catch (e) {
-      expect((e as CapnpError).code).toBe("KIND");
+      // capnp-C++ 1.6.1 getList<Struct>() on a bit list, layout.c++:2407.
+      expect((e as CapnpError).code).toBe("SCHEMA");
+      expect((e as CapnpError).message).toBe(
+        "Found bit list where struct list was expected; upgrading boolean lists to structs is no longer supported.",
+      );
     }
   });
 

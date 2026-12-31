@@ -1,0 +1,225 @@
+case u32-empty-u16 0000000000000600150000000300000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+u32-empty-u16 strict u32: err expected expectedDataBitsPerElement <= dataSize [32 <= 16]; Schema mismatch: Message contained list with incompatible element type.
+u32-empty-u16 strict u32d: 2:7,8,
+u32-empty-u16 strict texts: 0:
+u32-empty-u16 strict name: t64666c74
+u32-empty-u16 strict inner: 0:
+u32-empty-u16 strict elems: 0:
+u32-empty-u16 strict root-as-u32: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+u32-empty-u16 recover u32: 0: rec [expected expectedDataBitsPerElement <= dataSize [32 <= 16]; Schema mismatch: Message contained list with incompatible element type.]
+u32-empty-u16 recover u32d: 2:7,8,
+u32-empty-u16 recover texts: 0:
+u32-empty-u16 recover name: t64666c74
+u32-empty-u16 recover inner: 0:
+u32-empty-u16 recover elems: 0:
+u32-empty-u16 recover root-as-u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+case u32-two-u16 00000000000006001500000013000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100020000000000
+u32-two-u16 strict u32: err expected expectedDataBitsPerElement <= dataSize [32 <= 16]; Schema mismatch: Message contained list with incompatible element type.
+u32-two-u16 strict u32d: 2:7,8,
+u32-two-u16 strict texts: 0:
+u32-two-u16 strict name: t64666c74
+u32-two-u16 strict inner: 0:
+u32-two-u16 strict elems: 0:
+u32-two-u16 strict root-as-u32: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+u32-two-u16 recover u32: 0: rec [expected expectedDataBitsPerElement <= dataSize [32 <= 16]; Schema mismatch: Message contained list with incompatible element type.]
+u32-two-u16 recover u32d: 2:7,8,
+u32-two-u16 recover texts: 0:
+u32-two-u16 recover name: t64666c74
+u32-two-u16 recover inner: 0:
+u32-two-u16 recover elems: 0:
+u32-two-u16 recover root-as-u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+case u32-struct 00000000000006001400000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000002a00000000000000
+u32-struct strict u32: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+u32-struct strict u32d: 2:7,8,
+u32-struct strict texts: 0:
+u32-struct strict name: t64666c74
+u32-struct strict inner: 0:
+u32-struct strict elems: 0:
+u32-struct strict root-as-u32: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+u32-struct recover u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+u32-struct recover u32d: 2:7,8,
+u32-struct recover texts: 0:
+u32-struct recover name: t64666c74
+u32-struct recover inner: 0:
+u32-struct recover elems: 0:
+u32-struct recover root-as-u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+case u32-bool 00000000000006001500000019000000000000000000000000000000000000000000000000000000000000000000000000000000000000000500000000000000
+u32-bool strict u32: err Found bit list where struct list was expected; upgrading boolean lists to structs is no longer supported.
+u32-bool strict u32d: 2:7,8,
+u32-bool strict texts: 0:
+u32-bool strict name: t64666c74
+u32-bool strict inner: 0:
+u32-bool strict elems: 0:
+u32-bool strict root-as-u32: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+u32-bool recover u32: 0: rec [Found bit list where struct list was expected; upgrading boolean lists to structs is no longer supported.]
+u32-bool recover u32d: 2:7,8,
+u32-bool recover texts: 0:
+u32-bool recover name: t64666c74
+u32-bool recover inner: 0:
+u32-bool recover elems: 0:
+u32-bool recover root-as-u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+case u32d-two-u16 00000000000006000000000000000000110000001300000000000000000000000000000000000000000000000000000000000000000000000100020000000000
+u32d-two-u16 strict u32: 0:
+u32d-two-u16 strict u32d: err expected expectedDataBitsPerElement <= dataSize [32 <= 16]; Schema mismatch: Message contained list with incompatible element type.
+u32d-two-u16 strict texts: 0:
+u32d-two-u16 strict name: t64666c74
+u32d-two-u16 strict inner: 0:
+u32d-two-u16 strict elems: 0:
+u32d-two-u16 strict root-as-u32: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+u32d-two-u16 recover u32: 0:
+u32d-two-u16 recover u32d: 2:7,8, rec [expected expectedDataBitsPerElement <= dataSize [32 <= 16]; Schema mismatch: Message contained list with incompatible element type.]
+u32d-two-u16 recover texts: 0:
+u32d-two-u16 recover name: t64666c74
+u32d-two-u16 recover inner: 0:
+u32d-two-u16 recover elems: 0:
+u32d-two-u16 recover root-as-u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+case u32d-struct 00000000000006000000000000000000100000000100000000000000000000000000000000000000000000000000000000000000000000002a00000000000000
+u32d-struct strict u32: 0:
+u32d-struct strict u32d: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+u32d-struct strict texts: 0:
+u32d-struct strict name: t64666c74
+u32d-struct strict inner: 0:
+u32d-struct strict elems: 0:
+u32d-struct strict root-as-u32: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+u32d-struct recover u32: 0:
+u32d-struct recover u32d: 2:7,8, rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+u32d-struct recover texts: 0:
+u32d-struct recover name: t64666c74
+u32d-struct recover inner: 0:
+u32d-struct recover elems: 0:
+u32d-struct recover root-as-u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+case texts-mixed 0000000000000600000000000000000000000000000000000d000000260000000000000000000000000000000000000000000000000000000c000000010000000d000000120000000d0000001a0000000d0000000b0000002a0000000000000061620000000000006f6b0000000000000500000000000000
+texts-mixed strict u32: 0:
+texts-mixed strict u32d: 2:7,8,
+texts-mixed strict texts: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where text was expected.
+texts-mixed strict name: t64666c74
+texts-mixed strict inner: 0:
+texts-mixed strict elems: 0:
+texts-mixed strict root-as-u32: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+texts-mixed recover u32: 0:
+texts-mixed recover u32d: 2:7,8,
+texts-mixed recover texts: 4:t,t,t6f6b,t, rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where text was expected.] [expected cptr[unboundedSize] == '\0' [b == ] [expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where text was expected.]
+texts-mixed recover name: t64666c74
+texts-mixed recover inner: 0:
+texts-mixed recover elems: 0:
+texts-mixed recover root-as-u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+case texts-u16 0000000000000600000000000000000000000000000000000d000000130000000000000000000000000000000000000000000000000000000100020000000000
+texts-u16 strict u32: 0:
+texts-u16 strict u32d: 2:7,8,
+texts-u16 strict texts: err expected expectedPointersPerElement <= pointerCount [1 <= 0]; Schema mismatch: Message contained list with incompatible element type.
+texts-u16 strict name: t64666c74
+texts-u16 strict inner: 0:
+texts-u16 strict elems: 0:
+texts-u16 strict root-as-u32: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+texts-u16 recover u32: 0:
+texts-u16 recover u32d: 2:7,8,
+texts-u16 recover texts: 0: rec [expected expectedPointersPerElement <= pointerCount [1 <= 0]; Schema mismatch: Message contained list with incompatible element type.]
+texts-u16 recover name: t64666c74
+texts-u16 recover inner: 0:
+texts-u16 recover elems: 0:
+texts-u16 recover root-as-u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+case name-struct 00000000000006000000000000000000000000000000000000000000000000000800000001000000000000000000000000000000000000002a00000000000000
+name-struct strict u32: 0:
+name-struct strict u32d: 2:7,8,
+name-struct strict texts: 0:
+name-struct strict name: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where text was expected.
+name-struct strict inner: 0:
+name-struct strict elems: 0:
+name-struct strict root-as-u32: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+name-struct recover u32: 0:
+name-struct recover u32d: 2:7,8,
+name-struct recover texts: 0:
+name-struct recover name: t64666c74 rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where text was expected.]
+name-struct recover inner: 0:
+name-struct recover elems: 0:
+name-struct recover root-as-u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+case name-nonul 00000000000006000000000000000000000000000000000000000000000000000900000012000000000000000000000000000000000000006162000000000000
+name-nonul strict u32: 0:
+name-nonul strict u32d: 2:7,8,
+name-nonul strict texts: 0:
+name-nonul strict name: err expected cptr[unboundedSize] == '\0' [b == 
+name-nonul strict inner: 0:
+name-nonul strict elems: 0:
+name-nonul strict root-as-u32: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+name-nonul recover u32: 0:
+name-nonul recover u32d: 2:7,8,
+name-nonul recover texts: 0:
+name-nonul recover name: t64666c74 rec [expected cptr[unboundedSize] == '\0' [b == ]
+name-nonul recover inner: 0:
+name-nonul recover elems: 0:
+name-nonul recover root-as-u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+case name-u16 0000000000000600000000000000000000000000000000000000000000000000090000000b000000000000000000000000000000000000000500000000000000
+name-u16 strict u32: 0:
+name-u16 strict u32d: 2:7,8,
+name-u16 strict texts: 0:
+name-u16 strict name: err expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where text was expected.
+name-u16 strict inner: 0:
+name-u16 strict elems: 0:
+name-u16 strict root-as-u32: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+name-u16 recover u32: 0:
+name-u16 recover u32d: 2:7,8,
+name-u16 recover texts: 0:
+name-u16 recover name: t64666c74 rec [expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where text was expected.]
+name-u16 recover inner: 0:
+name-u16 recover elems: 0:
+name-u16 recover root-as-u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+case inner-mixed 00000000000006000000000000000000000000000000000000000000000000000000000000000000050000001e0000000000000000000000090000000b00000009000000120000000800000001000000050000000000000001020000000000002a00000000000000
+inner-mixed strict u32: 0:
+inner-mixed strict u32d: 2:7,8,
+inner-mixed strict texts: 0:
+inner-mixed strict name: t64666c74
+inner-mixed strict inner: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+inner-mixed strict elems: 0:
+inner-mixed strict root-as-u32: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+inner-mixed recover u32: 0:
+inner-mixed recover u32d: 2:7,8,
+inner-mixed recover texts: 0:
+inner-mixed recover name: t64666c74
+inner-mixed recover inner: 3:[5,],[1,2,],[], rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+inner-mixed recover elems: 0:
+inner-mixed recover root-as-u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+case elems-bool 00000000000006000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000190000000500000000000000
+elems-bool strict u32: 0:
+elems-bool strict u32d: 2:7,8,
+elems-bool strict texts: 0:
+elems-bool strict name: t64666c74
+elems-bool strict inner: 0:
+elems-bool strict elems: err Found bit list where struct list was expected; upgrading boolean lists to structs is no longer supported.
+elems-bool strict root-as-u32: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+elems-bool recover u32: 0:
+elems-bool recover u32d: 2:7,8,
+elems-bool recover texts: 0:
+elems-bool recover name: t64666c74
+elems-bool recover inner: 0:
+elems-bool recover elems: 0: rec [Found bit list where struct list was expected; upgrading boolean lists to structs is no longer supported.]
+elems-bool recover root-as-u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+case elems-ptrlist 0000000000000600000000000000000000000000000000000000000000000000000000000000000000000000000000000100000016000000050000001a00000000000000000000006869000000000000
+elems-ptrlist strict u32: 0:
+elems-ptrlist strict u32d: 2:7,8,
+elems-ptrlist strict texts: 0:
+elems-ptrlist strict name: t64666c74
+elems-ptrlist strict inner: 0:
+elems-ptrlist strict elems: 2:(0,t6869),(0,t),
+elems-ptrlist strict root-as-u32: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+elems-ptrlist recover u32: 0:
+elems-ptrlist recover u32d: 2:7,8,
+elems-ptrlist recover texts: 0:
+elems-ptrlist recover name: t64666c74
+elems-ptrlist recover inner: 0:
+elems-ptrlist recover elems: 2:(0,t6869),(0,t),
+elems-ptrlist recover root-as-u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+case elems-text-struct 00000000000006000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000170000000400000001000100030000000000000000000000010000002a00000000000000
+elems-text-struct strict u32: 0:
+elems-text-struct strict u32d: 2:7,8,
+elems-text-struct strict texts: 0:
+elems-text-struct strict name: t64666c74
+elems-text-struct strict inner: 0:
+elems-text-struct strict elems: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where text was expected.
+elems-text-struct strict root-as-u32: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+elems-text-struct recover u32: 0:
+elems-text-struct recover u32d: 2:7,8,
+elems-text-struct recover texts: 0:
+elems-text-struct recover name: t64666c74
+elems-text-struct recover inner: 0:
+elems-text-struct recover elems: 1:(3,t), rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where text was expected.]
+elems-text-struct recover root-as-u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]

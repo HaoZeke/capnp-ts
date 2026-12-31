@@ -1,0 +1,247 @@
+/**
+ * Schema mismatches in lists and blobs, strict and recovering, against
+ * Cap'n Proto C++ 1.6.1.
+ *
+ * golden/list-recover-161.txt comes from list-recover-oracle.c++ (build steps
+ * at its top). Each case is a `Holder` root of list-recover.capnp whose
+ * fields hold a list of another element size, a pointer of another kind or a
+ * Text without its NUL. C++ reads every field through the generated reader,
+ * once without an exception callback and once with one that records each
+ * recoverable error. Strict reads throw the error. Recovering reads report it
+ * and go on with the field default: an empty list, the schema default list or
+ * text, or a default element.
+ *
+ *   capnp compile -o- list-recover.capnp > golden/list-recover.cgr.bin
+ *
+ * capnp-ts reads the same fields through the dynamic API and through the
+ * `Ptr` getters with the element size of each list, with `onRecoverable`
+ * set for the recovering reads.
+ */
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  type DynamicStructReader,
+  ElemSize,
+  Message,
+  MessageBuilder,
+  type Ptr,
+  SchemaLoader,
+  listViewU32,
+  readDynamicRoot,
+} from "../src/index.ts";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const loader = SchemaLoader.fromCgr(
+  new Uint8Array(readFileSync(join(here, "golden", "list-recover.cgr.bin"))),
+);
+const holder = loader.resolveStruct("Holder");
+const golden = readFileSync(join(here, "golden", "list-recover-161.txt"), "utf8");
+
+const FIELDS = ["u32", "u32d", "texts", "name", "inner", "elems", "root-as-u32"] as const;
+type Field = (typeof FIELDS)[number];
+
+const cases: { name: string; hex: string }[] = [];
+const expected = new Map<string, string>();
+for (const line of golden.split("\n")) {
+  if (line === "") continue;
+  if (line.startsWith("case ")) {
+    const [, name, hex] = line.split(" ");
+    cases.push({ name: name!, hex: hex! });
+    continue;
+  }
+  const colon = line.indexOf(": ");
+  expected.set(line.slice(0, colon), line.slice(colon + 2));
+}
+
+function segment(hex: string): Uint8Array {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(2 * i, 2 * i + 2), 16);
+  return out;
+}
+
+/** One-segment stream framing around the segment `hex`. */
+function flatOf(hex: string): Uint8Array {
+  const seg = segment(hex);
+  const flat = new Uint8Array(8 + seg.length);
+  new DataView(flat.buffer).setUint32(4, seg.length / 8, true);
+  flat.set(seg, 8);
+  return flat;
+}
+
+function hexOf(b: Uint8Array): string {
+  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+const utf8 = new TextEncoder();
+
+// The oracle prints descriptions with printf("%s"), which stops at a NUL.
+function cut(description: string): string {
+  const nul = description.indexOf("\0");
+  return nul < 0 ? description : description.slice(0, nul);
+}
+
+/** The `[7, 8]` default of `Holder.u32d`, in a message of its own as a generated module has it. */
+function u32dDefault(): Ptr {
+  const b = new MessageBuilder();
+  const data = new Uint8Array([7, 0, 0, 0, 8, 0, 0, 0]);
+  b.initRoot(0, 1).initPrimList(0, ElemSize.FourBytes, 2, 4, data);
+  return Message.fromFlat(b.toFlat()).root().getP(0, "list");
+}
+const U32D_DEFAULT = u32dDefault();
+
+type Reader = (msg: Message, field: Field) => string;
+
+function u32Items(n: number, get: (i: number) => number): string {
+  let s = `${n}:`;
+  for (let i = 0; i < n; i++) s += `${get(i)},`;
+  return s;
+}
+
+const dynamicReader: Reader = (msg, field) => {
+  if (field === "root-as-u32") {
+    const l = msg.root("list", ElemSize.FourBytes);
+    return u32Items(l.listLen(), (i) => l.listGetU32(i));
+  }
+  const h: DynamicStructReader = readDynamicRoot(msg, holder);
+  const v = h.get(field);
+  switch (field) {
+    case "u32":
+    case "u32d": {
+      const l = v.asList();
+      return u32Items(l.size(), (i) => Number(l.get(i).asBigInt()));
+    }
+    case "texts": {
+      const l = v.asList();
+      let s = `${l.size()}:`;
+      for (let i = 0; i < l.size(); i++) s += `t${hexOf(l.get(i).asTextBytes())},`;
+      return s;
+    }
+    case "name":
+      return `t${hexOf(v.asTextBytes())}`;
+    case "inner": {
+      const l = v.asList();
+      let s = `${l.size()}:`;
+      for (let i = 0; i < l.size(); i++) {
+        const inner = l.get(i).asList();
+        s += "[";
+        for (let j = 0; j < inner.size(); j++) s += `${inner.get(j).asBigInt()},`;
+        s += "],";
+      }
+      return s;
+    }
+    case "elems": {
+      const l = v.asList();
+      let s = `${l.size()}:`;
+      for (let i = 0; i < l.size(); i++) {
+        const e = l.get(i).asStruct();
+        s += `(${e.get("a").asBigInt()},t${hexOf(e.get("t").asTextBytes())}),`;
+      }
+      return s;
+    }
+  }
+};
+
+const ptrReader: Reader = (msg, field) => {
+  if (field === "root-as-u32") {
+    const l = msg.root("list", ElemSize.FourBytes);
+    return u32Items(l.listLen(), (i) => l.listGetU32(i));
+  }
+  const root = msg.root();
+  switch (field) {
+    case "u32": {
+      const l = root.readListPointer(0, null, ElemSize.FourBytes);
+      return u32Items(l.listLen(), (i) => l.listGetU32(i));
+    }
+    case "u32d": {
+      const l = root.readListPointer(1, U32D_DEFAULT, ElemSize.FourBytes);
+      return u32Items(l.listLen(), (i) => l.listGetU32(i));
+    }
+    case "texts": {
+      const l = root.getP(2, "list", ElemSize.Pointer);
+      let s = `${l.listLen()}:`;
+      for (let i = 0; i < l.listLen(); i++) s += `t${hexOf(utf8.encode(l.listGetText(i)))},`;
+      return s;
+    }
+    case "name":
+      return `t${hexOf(utf8.encode(root.getText(3, "dflt")))}`;
+    case "inner": {
+      const l = root.readListPointer(4, null, ElemSize.Pointer);
+      let s = `${l.listLen()}:`;
+      for (let i = 0; i < l.listLen(); i++) {
+        const inner = l.listGetPointerElement(i, "list", ElemSize.Byte);
+        s += "[";
+        for (let j = 0; j < inner.listLen(); j++) s += `${inner.listGetU8(j)},`;
+        s += "],";
+      }
+      return s;
+    }
+    case "elems": {
+      const l = root.readListPointer(5, null, ElemSize.Composite);
+      let s = `${l.listLen()}:`;
+      for (let i = 0; i < l.listLen(); i++) {
+        const e = l.listGetStruct(i);
+        s += `(${e.getU32(0)},t${hexOf(utf8.encode(e.getText(0)))}),`;
+      }
+      return s;
+    }
+  }
+};
+
+/** The oracle's line for `field`: the value or `err <description>`, then the records. */
+function run(hex: string, recover: boolean, read: Reader, field: Field): string {
+  const msg = Message.fromFlat(flatOf(hex));
+  const seen: string[] = [];
+  if (recover) msg.onRecoverable = (e) => seen.push(e.description);
+  let out: string;
+  try {
+    out = read(msg, field);
+  } catch (e) {
+    out = `err ${cut((e as Error).message)}`;
+  }
+  if (seen.length > 0) out += ` rec ${seen.map((d) => `[${cut(d)}]`).join(" ")}`;
+  return out;
+}
+
+describe("list schema mismatches like capnp 1.6.1", () => {
+  test("the oracle file has every case", () => {
+    expect(cases.length).toBe(15);
+    expect(expected.size).toBe(15 * 2 * FIELDS.length);
+  });
+
+  for (const { name, hex } of cases) {
+    for (const mode of ["strict"] as ("strict" | "recover")[]) {
+      for (const [path, read] of [
+        ["dynamic", dynamicReader],
+        ["Ptr", ptrReader],
+      ] as const) {
+        test(`${name} ${mode} through the ${path} getters`, () => {
+          for (const field of FIELDS) {
+            const want = expected.get(`${name} ${mode} ${field}`);
+            expect(`${field}: ${run(hex, mode === "recover", read, field)}`).toBe(`${field}: ${want}`);
+          }
+        });
+      }
+    }
+  }
+});
+
+describe("element size checks on an untyped list", () => {
+  // Case u32-empty-u16 of the oracle file: List(UInt16) of 0 where List(UInt32) is expected.
+  const emptyU16 = cases.find((c) => c.name === "u32-empty-u16")!;
+  const want = expected.get("u32-empty-u16 strict u32")!.slice("err ".length);
+
+  test("a typed open reports an empty list of an incompatible size", () => {
+    const msg = Message.fromFlat(flatOf(emptyU16.hex));
+    expect(() => msg.root().getP(0, "list", ElemSize.FourBytes)).toThrow(want);
+    expect(() => msg.root().readListPointer(0, null, ElemSize.FourBytes)).toThrow(want);
+    expect(() => listViewU32(msg.root().getP(0, "list"))).toThrow(want);
+  });
+
+  test("an element size that is not an ElemSize is refused", () => {
+    const msg = Message.fromFlat(flatOf(emptyU16.hex));
+    expect(() => msg.root().getP(0, "list", 8)).toThrow("element size 8 is not an ElemSize");
+    expect(() => msg.root().getP(0, "list", 1.5)).toThrow("element size 1.5 is not an ElemSize");
+  });
+});
