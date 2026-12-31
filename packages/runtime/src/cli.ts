@@ -913,7 +913,7 @@ const SAME_FILE_WARNING = /: warning: Found exactly the same source file mapped 
 const MISSING_FILE_ID_LINE =
   /^(.+?):1:1: error: File does not declare an ID\.  I've generated one for you\.  Add this line to your file: (@0x[0-9a-f]+);$/;
 const IMPORT_OR_STRING =
-  /#[^\n]*|"(?:[^"\\\n]|\\.)*"|\b((?:import|embed)\s*)"((?:[^"\\\n]|\\.)*)"/g;
+  /#[^\n]*|"(?:[^"\\\n]|\\.)*"|`[^\r\n]*|\b((?:import|embed)\s*)"((?:[^"\\\n]|\\.)*)"/g;
 const ERROR_LINE = /^(.+?):(\d+):(\d+)(?:-(\d+))?: error: (.*)$/;
 const PARSE_ERROR = /: error: Parse error[.:]/;
 /** A line `capnp compile` prints that does not make it fail. */
@@ -940,6 +940,66 @@ function startingDirectory(path: string): string {
   return isWithin(path, cwd) ? cwd : sep;
 }
 
+/**
+ * The path a copy imports or embeds in place of a relative path that leaves
+ * its starting directory. It has no `..` for `capnp` to fold, and no file
+ * has it, so `capnp` fails where the original path would fail.
+ */
+const ESCAPE_IMPORT_PREFIX = `/__capnp_ts_escape_${randomBytes(8).toString("hex")}__/`;
+
+/** Whether relative import `path` of a file in `dir` leaves `base`, folding `..` as `kj::Path` does. */
+function escapesStart(dir: string, base: string, path: string): boolean {
+  const rel = relative(base, dir);
+  if (rel !== "" && (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel))) return true;
+  let depth = rel === "" ? 0 : rel.split(sep).length;
+  for (const part of path.split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part !== "..") depth++;
+    else if (depth-- === 0) return true;
+  }
+  return false;
+}
+
+function encodeCapnpImportPath(utf8Path: string): string {
+  return Buffer.from(utf8Path, "utf8")
+    .toString("latin1")
+    .replace(/\\/g, "\\\\")
+    .replace(/"/g, '\\"')
+    .replace(/\n/g, "\\n")
+    .replace(/\r/g, "\\r");
+}
+
+const SIMPLE_ESCAPES: Readonly<Record<string, string>> = {
+  a: "\x07",
+  b: "\b",
+  f: "\f",
+  n: "\n",
+  r: "\r",
+  t: "\t",
+  v: "\v",
+  "'": "'",
+  '"': '"',
+  "\\": "\\",
+  "?": "?",
+};
+
+/**
+ * The path a string literal of a source read as latin1 names, with the
+ * escapes of `kj::parse::doubleQuotedString`, or null when an escape is one
+ * `capnp` does not parse.
+ */
+function decodeCapnpImportPath(raw: string): string | null {
+  let bad = false;
+  const unescaped = raw.replace(/\\(x[0-9A-Fa-f]{2}|[0-7]{1,3}|.)/gs, (_, esc: string) => {
+    if (esc.length > 1 && esc[0] === "x") return String.fromCharCode(Number.parseInt(esc.slice(1), 16));
+    if (/^[0-7]/.test(esc)) return String.fromCharCode(Number.parseInt(esc, 8) & 0xff);
+    const ch = SIMPLE_ESCAPES[esc];
+    if (ch === undefined) bad = true;
+    return ch ?? "";
+  });
+  return bad ? null : Buffer.from(unescaped, "latin1").toString("utf8");
+}
+
 /** An `import` or `embed` in a schema source and the file it names. */
 interface ImportRef {
   readonly index: number;
@@ -950,6 +1010,8 @@ interface ImportRef {
   readonly target: string | null;
   /** The directory the relative imports of `target` may not leave. */
   readonly base: string;
+  /** True when a relative path navigates above `base`. */
+  readonly escapesBase: boolean;
 }
 
 /**
@@ -965,11 +1027,15 @@ function scanImports(
 ): ImportRef[] {
   const out: ImportRef[] = [];
   for (const m of source.matchAll(IMPORT_OR_STRING)) {
-    const [match, keyword, path] = m;
-    if (keyword === undefined || path === undefined) continue;
+    const [match, keyword, rawPath] = m;
+    if (keyword === undefined || rawPath === undefined) continue;
+    const decoded = decodeCapnpImportPath(rawPath);
+    const path = decoded ?? rawPath;
     let target: string | null = null;
     let targetBase = base;
-    if (path.startsWith("/")) {
+    let escapesBase = false;
+    // A literal `capnp` cannot lex has no target and stays as written.
+    if (decoded !== null && path.startsWith("/")) {
       for (const dir of includes) {
         const candidate = resolve(dir, path.slice(1));
         if (existsSync(candidate)) {
@@ -978,11 +1044,12 @@ function scanImports(
           break;
         }
       }
-    } else {
+    } else if (decoded !== null) {
       const candidate = resolve(dirname(file), path);
-      if (isWithin(candidate, base) && existsSync(candidate)) target = candidate;
+      escapesBase = escapesStart(dirname(file), base, path);
+      if (!escapesBase && existsSync(candidate)) target = candidate;
     }
-    out.push({ index: m.index!, length: match.length, keyword, path, target, base: targetBase });
+    out.push({ index: m.index!, length: match.length, keyword, path, target, base: targetBase, escapesBase });
   }
   return out;
 }
@@ -1006,8 +1073,10 @@ function importClosureSize(schemaPath: string, includes: readonly string[]): num
     } catch {
       continue;
     }
-    for (const [, keyword, path] of source.matchAll(IMPORT_OR_STRING)) {
-      if (keyword === undefined || path === undefined || !keyword.startsWith("import")) continue;
+    for (const [, keyword, rawPath] of source.matchAll(IMPORT_OR_STRING)) {
+      if (keyword === undefined || rawPath === undefined || !keyword.startsWith("import")) continue;
+      const path = decodeCapnpImportPath(rawPath);
+      if (path === null) continue;
       if (path.startsWith("/")) {
         for (const dir of includes) pending.push(joinPath(dir, path.slice(1)));
       } else {
@@ -1049,6 +1118,8 @@ function lexStatements(source: string): Span[] | null {
         if (source[i] === "\\") i++;
         else if (source[i] === '"') break;
       }
+    } else if (c === "`") {
+      while (i + 1 < source.length && source[i + 1] !== "\n" && source[i + 1] !== "\r") i++;
     } else if (c === "(" || c === "[") {
       brackets.push(c);
     } else if (c === ")" || c === "]") {
@@ -1248,12 +1319,13 @@ class SchemaCopies {
       ref.keyword.startsWith("import") && ref.target !== null ? key(ref.target, ref.base) : null;
     const copied = new Set(
       [...files].filter(
-        ([, { file: f }]) =>
+        ([, { file: f, imports }]) =>
           this.allText !== null ||
           this.ids.has(f) ||
           this.sources.has(f) ||
           this.fileText.has(f) ||
-          (f === this.top && this.topText !== null),
+          (f === this.top && this.topText !== null) ||
+          imports.some((ref) => ref.escapesBase),
       ).map(([k]) => k),
     );
     for (let grew = true; grew; ) {
@@ -1267,7 +1339,7 @@ class SchemaCopies {
     for (const k of copied) {
       if (this.copies.has(k)) continue;
       const file = files.get(k)!.file;
-      const copy = joinPath(this.tmp, `${this.copies.size}-${basename(file)}`);
+      const copy = joinPath(this.tmp, `${this.copies.size}.capnp`);
       this.copies.set(k, copy);
       this.copied.add(file);
       this.originals.set(copy, file);
@@ -1278,14 +1350,20 @@ class SchemaCopies {
       let at = 0;
       for (const ref of imports) {
         const target = imported(ref);
-        let path = ref.path;
-        if (target !== null && copied.has(target)) {
-          path = basename(this.copies.get(target)!);
+        let rewritten: string | null = null;
+        if (ref.escapesBase) {
+          rewritten = `${ESCAPE_IMPORT_PREFIX}${ref.index}.capnp`;
+        } else if (target !== null && copied.has(target)) {
+          rewritten = basename(this.copies.get(target)!);
         } else if (ref.target !== null && !ref.path.startsWith("/")) {
-          path = ref.target;
+          rewritten = ref.target;
         }
-        if (path !== ref.path && (/["\\]/.test(path) || ref.path.includes("\\"))) return null;
-        text += `${source.slice(at, ref.index)}${ref.keyword}"${path}"`;
+        text += source.slice(at, ref.index);
+        if (rewritten !== null) {
+          text += `${ref.keyword}"${encodeCapnpImportPath(rewritten)}"`;
+        } else {
+          text += source.slice(ref.index, ref.index + ref.length);
+        }
         at = ref.index + ref.length;
       }
       text += source.slice(at);
@@ -1417,6 +1495,14 @@ function compileThroughCopies(
     if (file === null) return null;
     result = compile(file, ["/"]);
     if (result.ok) break;
+    if (result.stderr.includes(ESCAPE_IMPORT_PREFIX)) {
+      return {
+        result: { ok: false, stderr: 'can\'t use ".." to break out of starting directory' },
+        missingIds,
+        parseErrors,
+        otherErrors: true,
+      };
+    }
     const ids = new Map(copies.ids);
     const newIds = new Map<string, string>();
     const parsed = new Map<string, [number, number][]>();
@@ -1955,29 +2041,39 @@ function errorEdits(
     else if (ch === ")" || ch === "]") depth--;
     else if (depth === 0 && (ch === "=" || ch === "$" || ch === ";")) break;
   }
+  // The end of the default value after `=`, or null when no `$` or `;` ends it in the statement.
+  const fieldDefaultEnd = (): number | null => {
+    let valueEnd = typeEnd + 1;
+    for (let d = 0; valueEnd < innermost.end; valueEnd++) {
+      const ch = source[valueEnd]!;
+      if (ch === '"') {
+        for (valueEnd++; valueEnd < innermost.end && source[valueEnd] !== '"'; valueEnd++) {
+          if (source[valueEnd] === "\\") valueEnd++;
+        }
+      } else if (ch === "#" || ch === "`") {
+        while (valueEnd + 1 < innermost.end && source[valueEnd + 1] !== "\n" && source[valueEnd + 1] !== "\r") valueEnd++;
+      } else if (ch === "(" || ch === "[") d++;
+      else if (ch === ")" || ch === "]") d--;
+      else if (d === 0 && (ch === "$" || ch === ";")) return valueEnd;
+    }
+    return null;
+  };
   let edit: Edit | null = null;
   if (offset >= typeStart && offset < typeEnd) {
     // `capnp` uses a generic type without its arguments when one fails.
     const open = source.indexOf("(", typeStart);
     const args = open < 0 || open >= typeEnd ? null : groupBefore(source, open, groupEnd(source, open));
     const callee = open < 0 ? "" : source.slice(typeStart, open).trim();
-    edit =
-      args !== null && offset > args.start && offset < args.end && callee !== "List"
-        ? { ...args, text: " ".repeat(args.end - args.start) }
-        : { start: typeStart, end: typeEnd, text: " Void " };
+    if (args !== null && offset > args.start && offset < args.end && callee !== "List") {
+      edit = { ...args, text: " ".repeat(args.end - args.start) };
+    } else {
+      const endSpan = (source[typeEnd] === "=" ? fieldDefaultEnd() : null) ?? typeEnd;
+      const tail = endSpan - typeStart >= 6 ? source.slice(typeStart + 6, endSpan).replace(/[^\n]/g, " ") : "";
+      edit = { start: typeStart, end: endSpan, text: ` Void ${tail}` };
+    }
     if (!fresh(edit)) return [];
   } else if (source[typeEnd] === "=" && offset > typeEnd) {
-    let valueEnd = typeEnd + 1;
-    for (depth = 0; valueEnd < innermost.end; valueEnd++) {
-      const ch = source[valueEnd]!;
-      if (ch === '"') {
-        for (valueEnd++; valueEnd < innermost.end && source[valueEnd] !== '"'; valueEnd++) {
-          if (source[valueEnd] === "\\") valueEnd++;
-        }
-      } else if (ch === "(" || ch === "[") depth++;
-      else if (ch === ")" || ch === "]") depth--;
-      else if (depth === 0 && (ch === "$" || ch === ";")) break;
-    }
+    const valueEnd = fieldDefaultEnd() ?? innermost.end;
     if (offset < valueEnd) edit = { start: typeEnd, end: valueEnd, text: " ".repeat(valueEnd - typeEnd) };
   }
   return edit === null || !fresh(edit) ? null : [edit];
@@ -2247,7 +2343,6 @@ interface RootWrapper {
  * generic arguments and imports.
  */
 function rootWrapper(typeName: string, top: string, topNames: ReadonlySet<string>): RootWrapper | null {
-  if (/["\\\n]/.test(basename(top))) return null;
   let expr = "";
   const offsets: number[] = [];
   let prev = "";
@@ -2257,7 +2352,7 @@ function rootWrapper(typeName: string, top: string, topNames: ReadonlySet<string
     if (m === null) return null;
     const token = m[0];
     const startsName = prev === "" || prev === "(" || prev === ",";
-    let out = token;
+    let out = m[2] !== undefined ? Buffer.from(token, "utf8").toString("latin1") : token;
     if (startsName && m[3] !== undefined && (!BUILTIN_TYPE_NAMES.has(token) || topNames.has(token))) {
       out = `${ROOT_TOP}.${token}`;
     } else if (startsName && token === ".") {
@@ -2273,7 +2368,7 @@ function rootWrapper(typeName: string, top: string, topNames: ReadonlySet<string
   const id = (BigInt(`0x${randomBytes(8).toString("hex")}`) | (1n << 63n)).toString(16);
   return {
     source:
-      `@0x${id};\nusing ${ROOT_TOP} = import "${basename(top)}";\n${ROOT_FIELD_PREFIX}${expr}; }\n`,
+      `@0x${id};\nusing ${ROOT_TOP} = import "${encodeCapnpImportPath(basename(top))}";\n${ROOT_FIELD_PREFIX}${expr}; }\n`,
     offsets,
   };
 }
@@ -2419,7 +2514,7 @@ function rootSchemaOf(
     if (/^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*$/.test(typeName)) {
       let id: bigint | null = fileId ?? null;
       for (const part of typeName.split(".")) id = id === null ? null : loader.lookupChild(id, part);
-      if (id !== null && loader.get(id).which === "struct") return loader.resolveStruct(typeName, fileId);
+      if (id !== null && loader.get(id).which === "struct") return loader.get(id).asStruct();
     }
     try {
       fallback = loader.resolveStruct(typeName, fileId);

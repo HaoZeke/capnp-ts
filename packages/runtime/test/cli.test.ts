@@ -2520,4 +2520,98 @@ describe("root types and imports like capnp 1.6.1", () => {
       expect(ts.stderr).toContain("top.capnp:2:19-22: error: Type mismatch; expected UInt32.");
       expect(ts.stderr).not.toContain("top.capnp:1:");
     }));
+
+
+  test.skipIf(!hasCapnp)("a relative import or embed escaping cwd is refused like capnp, however it is spelled", () =>
+    inTree(
+      {
+        "dep.capnp": "@0x9400000000000001;\nstruct Dep { x @0 :UInt32; }\n",
+        "child/main.capnp": '@0x9400000000000002;\nusing D = import "../dep.capnp";\nstruct Main { d @0 :D.Dep; }\n',
+        "child/hex.capnp": '@0x9400000000000007;\nusing D = import "\\x2e\\x2e/dep.capnp";\nstruct Main { d @0 :D.Dep; }\n',
+        "child/oct.capnp": '@0x9400000000000008;\nusing D = import "\\56\\056/dep.capnp";\nstruct Main { d @0 :D.Dep; }\n',
+        "child/embed.capnp": '@0x9400000000000009;\nconst c :Data = embed "../dep.capnp";\nstruct Main { d @0 :Data = .c; }\n',
+        "child/unused.capnp":
+          '@0x940000000000000a;\nusing D = import "../dep.capnp";\nconst c :Data = embed "../dep.capnp";\nstruct Main { d @0 :UInt32; }\n',
+      },
+      async (root) => {
+        const prev = process.cwd();
+        process.chdir(join(root, "child"));
+        try {
+          for (const file of ["main", "hex", "oct", "embed"]) {
+            const ts = await execCliInMemory(["convert", "text:text", `${file}.capnp`, "Main"], enc("()"));
+            expect([file, ts.code, dec(ts.stdout)]).toEqual([file, 1, ""]);
+            expect(ts.stderr).toContain('can\'t use ".." to break out of starting directory');
+            expect(ts.stderr).not.toContain("__capnp_ts_escape");
+          }
+          const lazy = await execCliInMemory(["convert", "text:text", "unused.capnp", "Main"], enc("(d = 1)"));
+          expect([lazy.code, dec(lazy.stdout), lazy.stderr]).toEqual([0, "(d = 1)\n", ""]);
+        } finally {
+          process.chdir(prev);
+        }
+      },
+    ));
+
+  test.skipIf(!hasCapnp)("an escaping import is refused when the path with the first `..` folded away names a file", () =>
+    inTree({ "dep.capnp": "@0x940000000000000b;\nstruct Dep { x @0 :UInt32; }\n" }, async (root) => {
+      mkdirSync(join(root, "child"));
+      writeFileSync(
+        join(root, "child", "main.capnp"),
+        `@0x940000000000000c;\nusing D = import "../${root.slice(1)}/dep.capnp";\nstruct Main { d @0 :D.Dep; }\n`,
+      );
+      const prev = process.cwd();
+      process.chdir(join(root, "child"));
+      try {
+        const ts = await execCliInMemory(["convert", "text:text", "main.capnp", "Main"], enc("(d = (x = 1))"));
+        expect([ts.code, dec(ts.stdout)]).toEqual([1, ""]);
+        expect(ts.stderr).toContain('can\'t use ".." to break out of starting directory');
+      } finally {
+        process.chdir(prev);
+      }
+    }));
+
+  test.skipIf(!hasCapnp)("wrapper schema handles UTF-8 and quoted filenames", () =>
+    inTree(
+      {
+        "café/gen.capnp": "@0x9400000000000003;\nstruct Box(T) { val @0 :T; }\nusing BoxText = Box(Text);\n",
+        'q"dir/g"1.capnp': "@0x9400000000000004;\nstruct Box(T) { val @0 :T; }\nusing BoxText = Box(Text);\n",
+      },
+      async (root) => {
+        for (const rel of ["café/gen.capnp", 'q"dir/g"1.capnp']) {
+          const ts = await execCliInMemory(["convert", "text:text", join(root, rel), "BoxText"], enc('(val = "ok")'));
+          expect([ts.code, dec(ts.stdout), ts.stderr]).toEqual([0, '(val = "ok")\n', ""]);
+        }
+      },
+    ));
+
+  test.skipIf(!hasCapnp)("a struct shadowing a builtin type name resolves as root", () =>
+    inTree({ "s.capnp": "@0x9400000000000005;\nstruct Text { v @0 :UInt32; }\n" }, async (root) => {
+      const ts = await execCliInMemory(["convert", "text:text", join(root, "s.capnp"), "Text"], enc("(v = 7)"));
+      expect([ts.code, dec(ts.stdout), ts.stderr]).toEqual([0, "(v = 7)\n", ""]);
+    }));
+
+  test.skipIf(!hasCapnp)("a kept field with both a bad type and a default still converts", () =>
+    inTree(
+      { "f.capnp": "@0x9400000000000006;\nstruct BadBoth { a @0 :UInt32; b @1 :NoSuchType = 123; c @2 :UInt32; }\n" },
+      async (root) => {
+        const ts = await execCliInMemory(["convert", "text:text", join(root, "f.capnp"), "BadBoth"], enc("(a = 1, c = 2)"));
+        expect([ts.code, dec(ts.stdout)]).toEqual([1, "(a = 1, b = void, c = 2)\n"]);
+        expect(ts.stderr).toContain("Not defined: NoSuchType");
+      },
+    ));
+
+  test.skipIf(!hasCapnp)("a kept field whose default holds a comment or backtick line with `;` still converts", () =>
+    inTree(
+      {
+        "c.capnp":
+          "@0x940000000000000d;\nstruct BadBoth {\n  a @0 :UInt32;\n  b @1 :NoSuchType = 123 # note; more\n  ;\n  c @2 :UInt32;\n}\n",
+        "t.capnp": "@0x940000000000000e;\nstruct BadBoth {\n  a @0 :UInt32;\n  b @1 :NoSuchType = `x; y\n  ;\n  c @2 :UInt32;\n}\n",
+      },
+      async (root) => {
+        for (const file of ["c.capnp", "t.capnp"]) {
+          const ts = await execCliInMemory(["convert", "text:text", join(root, file), "BadBoth"], enc("(a = 1, c = 2)"));
+          expect([file, ts.code, dec(ts.stdout)]).toEqual([file, 1, "(a = 1, b = void, c = 2)\n"]);
+          expect(ts.stderr).toBe(`${join(root, file)}:4:9-19: error: Not defined: NoSuchType`);
+        }
+      },
+    ));
 });
