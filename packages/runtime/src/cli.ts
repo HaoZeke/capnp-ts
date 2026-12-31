@@ -13,6 +13,7 @@ import { dirname, resolve } from "node:path";
 import { MessageBuilder } from "./builder.ts";
 import { canonicalize, isCanonical, messageFromRawSegment } from "./canonical.ts";
 import { deepCopyPtrToSlot } from "./copy.ts";
+import { readFlatPackedWords } from "./flat-packed.ts";
 import {
   DynamicStruct,
   DynamicStructReader,
@@ -31,7 +32,7 @@ import {
   splitJsonMessages,
 } from "./json.ts";
 import { Message, type RecoverableReadError } from "./message.ts";
-import { pack, readPackedFrame, unpack } from "./packed.ts";
+import { pack, readPackedFrame } from "./packed.ts";
 import { SchemaLoader, StructSchema, Type } from "./schema.ts";
 import {
   encodeTextBytes,
@@ -479,7 +480,7 @@ function* iterateMessagesInFormat(
       return;
     }
     case "flat-packed": {
-      const raw = unpack(input, { maxWords: CLI_MAX_PACKED_WORDS });
+      const raw = readFlatPackedWords(input, CLI_MAX_PACKED_WORDS);
       yield { message: messageFromRawSegment(raw, CLI_READ_LIMITS) };
       return;
     }
