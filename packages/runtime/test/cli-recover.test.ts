@@ -60,3 +60,35 @@ const FRAMING = /^m0[1-4]-|^m1[67]-/;
 describe("convert writes the fallback for a pointer capnp cannot read", () => {
   checkRecorded((c) => c.suite === "corpus-malformed-cli" && !FRAMING.test(c.name));
 });
+
+describe("convert reads a binary stream as capnp's InputStreamMessageReader does", () => {
+  checkRecorded(
+    (c) =>
+      c.suite === "cli-binary-stream" ||
+      (c.suite === "corpus-malformed-cli" && FRAMING.test(c.name)),
+  );
+
+  test("every message consumes input, so a stream of bad frames ends", async () => {
+    // Each frame declares 512 segments and a first segment of 2 words. capnp
+    // reads the 2 words anyway, so 16000 bytes give 667 empty messages.
+    const frame = Buffer.from("ff01000002000000", "hex");
+    const stdin = Buffer.concat(Array.from({ length: 2000 }, () => frame));
+    const ts = await convert("binary:binary", stdin);
+    expect(ts.code).toBe(1);
+    expect(ts.stdout).toBe("0000000001000000fcffffff00000000".repeat(667));
+  });
+});
+
+describe("convert ends on packed input that capnp never finishes", () => {
+  // capnp 1.6.1 never stops on these: `00 10` asks for 16 zero words that
+  // never arrive, and the frame of 512 segments is read again and again.
+  test.each([
+    ["a zero run past the end", "0010"],
+    ["a table of 512 segments", "00ff0000"],
+  ])("%s ends with status 1", async (_name, hex) => {
+    for (const pair of ["packed:text", "packed:binary"]) {
+      const ts = await convert(pair, Buffer.from(hex, "hex"));
+      expect([pair, ts.code, ts.stdout]).toEqual([pair, 1, ""]);
+    }
+  });
+});
