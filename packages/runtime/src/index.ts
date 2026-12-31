@@ -14,6 +14,7 @@ export * from "./list-view.ts";
 export * from "./serialize.ts";
 export * from "./packed.ts";
 export * from "./canonical.ts";
+export { targetSize, totalSize, type MessageSize } from "./size.ts";
 export * from "./builder.ts";
 export * from "./list-builder.ts";
 export * from "./blob.ts";

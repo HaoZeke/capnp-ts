@@ -44,6 +44,7 @@ import {
   structDataFieldInRange,
 } from "./kinds.ts";
 import { Message, Ptr } from "./message.ts";
+import { type MessageSize, totalSize } from "./size.ts";
 import { wpCompositeElementCount } from "./pointer.ts";
 import {
   AppliedAnnotation,
@@ -1179,6 +1180,11 @@ export class DynamicStructReader {
     return this.schema;
   }
 
+  /** C++ `DynamicStruct::Reader::totalSize()`. See {@link totalSize}. */
+  totalSize(): MessageSize {
+    return totalSize(this.ptr);
+  }
+
   private resolveField(fieldOrName: StructField | string): StructField {
     if (typeof fieldOrName === "string") {
       return this.schema.getFieldByName(fieldOrName);
@@ -1421,6 +1427,14 @@ export class DynamicStructBuilder {
       this.sb.pwords,
     );
     return new DynamicStructReader(this.schema, p);
+  }
+
+  /** C++ `DynamicStruct::Builder::totalSize()`. A builder has no nesting limit. */
+  totalSize(): MessageSize {
+    const msg = builderMessageView(this.sb.builder);
+    return totalSize(
+      Ptr.struct(msg, this.sb.seg, this.sb.word, this.sb.dwords, this.sb.pwords, -1),
+    );
   }
 
   private resolveField(fieldOrName: StructField | string): StructField {

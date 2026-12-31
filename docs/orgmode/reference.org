@@ -24,6 +24,7 @@ You import the =capnp-ts= program from =@haozeke/capnp/cli=.
 | JSON format | =decodeJson=, =encodeJson=, =JsonCodec= |
 | Packed bytes | =pack=, =unpack= |
 | Canonical bytes | =canonicalize=, =canonicalizeFlat= |
+| The size of a message | =totalSize=, =targetSize= |
 | One RPC call | =Client.call=, which returns an =RpcPromise= |
 | A connection | =RpcConnection=, =pump=, =pumpOnce=, =bootstrap= |
 | In-memory frames | =MemoryTransportPair= |
@@ -1562,6 +1563,36 @@ messageFromRawSegment(raw: Uint8Array, limits?: { traversalWords?: number; depth
 **** capnp.isCanonical
 #+begin_src text
 isCanonical(message: Message): boolean
+#+end_src
+
+** capnp size.ts
+
+Message sizes as Cap'n Proto 1.6.1 counts them. =totalSize(ptr)= is C++ =AnyStruct::Reader::totalSize()= for a struct and =AnyList::Reader::totalSize()= for a list. It charges the words it reads to the message's traversal budget and gives the counted words back. =targetSize(message)= is =getRoot<AnyPointer>().targetSize()=, and =targetSize(ptr, i)= reads pointer field =i= of a struct or element =i= of a pointer list. =targetSize= gives nothing back. A struct list counts the size of its elements rather than its claimed word count. Far pointer landing pads are charged and not counted. A non-null pointer past the nesting limit throws =Message is too deeply-nested.=
+
+**** capnp.targetSize
+#+begin_src text
+targetSize(message: Message): MessageSize
+targetSize(parent: Ptr, index: number): MessageSize
+#+end_src
+
+**** capnp.totalSize
+#+begin_src text
+totalSize(value: Ptr): MessageSize
+#+end_src
+
+**** capnp.MessageSize
+#+begin_src text
+interface MessageSize
+#+end_src
+
+***** capnp.MessageSize.wordCount
+#+begin_src text
+wordCount: number
+#+end_src
+
+***** capnp.MessageSize.capCount
+#+begin_src text
+capCount: number
 #+end_src
 
 ** capnp builder.ts
@@ -4744,6 +4775,11 @@ ptr: Ptr
 getSchema(): StructSchema
 #+end_src
 
+***** capnp.DynamicStructReader.totalSize
+#+begin_src text
+totalSize(): MessageSize
+#+end_src
+
 ***** capnp.DynamicStructReader.which
 #+begin_src text
 which(): StructField | null
@@ -4787,6 +4823,11 @@ getSchema(): StructSchema
 ***** capnp.DynamicStructBuilder.asReader
 #+begin_src text
 asReader(): DynamicStructReader
+#+end_src
+
+***** capnp.DynamicStructBuilder.totalSize
+#+begin_src text
+totalSize(): MessageSize
 #+end_src
 
 ***** capnp.DynamicStructBuilder.which

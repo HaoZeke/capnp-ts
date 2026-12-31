@@ -109,6 +109,7 @@ const fileOrder = [
   "serialize.ts",
   "packed.ts",
   "canonical.ts",
+  "size.ts",
   "builder.ts",
   "blob.ts",
   "copy.ts",
@@ -150,6 +151,8 @@ const fileBlurbs: Record<string, string> = {
     "Packed codec. =pack= encodes the bytes it is given. =compactFramed: true= copies reachable objects into one segment and then packs that frame. A one-segment frame with a 16000-byte Data field stays 16024 bytes and 1 segment. Cap'n Proto 1.6.1 =capnp convert binary:packed= uses a 1024-word first segment, so that blob spills. The tool writes 16040 bytes and 2 segments. =unpack(pack(x))= keeps the input bytes when that option is omitted. =unpack= decodes words and does not check the frame. =readPackedFrame= and =readPackedMessage= read one packed message the way Cap'n Proto 1.6.1 =PackedMessageReader= does, with its segment count and traversal limits.",
   "canonical.ts":
     "Canonical form is one raw segment that starts at the root pointer, with no segment table. =canonicalize= requires a struct root and throws =KIND= for a list or capability root. =isCanonical= reports whether a message already has that shape. It returns false for an empty message. Without =limits=, =canonicalize= reads with the message's nesting limit and charges the words it reads to the message's traversal budget. With =limits=, it reads with a fresh budget of those limits and leaves the message's budget alone.",
+  "size.ts":
+    "Message sizes as Cap'n Proto 1.6.1 counts them. =totalSize(ptr)= is C++ =AnyStruct::Reader::totalSize()= for a struct and =AnyList::Reader::totalSize()= for a list. It charges the words it reads to the message's traversal budget and gives the counted words back. =targetSize(message)= is =getRoot<AnyPointer>().targetSize()=, and =targetSize(ptr, i)= reads pointer field =i= of a struct or element =i= of a pointer list. =targetSize= gives nothing back. A struct list counts the size of its elements rather than its claimed word count. Far pointer landing pads are charged and not counted. A non-null pointer past the nesting limit throws =Message is too deeply-nested.=",
   "builder.ts":
     "Builders and orphans. =initRoot= reserves the root pointer and allocates the struct body, writing a far pointer when the body is larger than the root segment. =initList= allocates a composite list and returns the first element. =nextElement= steps by =dwords + pwords=. =toFlat= throws =ARG= for an unreserved root pointer. Data setters write only inside the struct data section. A store past the data section is dropped while it stays inside the live segment, and one past the live segment throws =BOUNDS=.",
   "blob.ts":
@@ -531,6 +534,7 @@ function renderReference(): { text: string; names: string[] } {
   body.push("| JSON format | =decodeJson=, =encodeJson=, =JsonCodec= |");
   body.push("| Packed bytes | =pack=, =unpack= |");
   body.push("| Canonical bytes | =canonicalize=, =canonicalizeFlat= |");
+  body.push("| The size of a message | =totalSize=, =targetSize= |");
   body.push("| One RPC call | =Client.call=, which returns an =RpcPromise= |");
   body.push("| A connection | =RpcConnection=, =pump=, =pumpOnce=, =bootstrap= |");
   body.push("| In-memory frames | =MemoryTransportPair= |");
