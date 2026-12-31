@@ -3295,7 +3295,7 @@ export class SchemaLoader {
             traversalWords: 1_073_741_824,
             depthLimit: 256,
           });
-    const root = msg.root();
+    const root = msg.root("struct");
     assertCapnp(
       root.kind === PtrKind.Struct,
       "KIND",

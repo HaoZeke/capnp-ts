@@ -3260,7 +3260,7 @@ export function readDynamicRoot(
   msg: Message,
   schema: StructSchema,
 ): DynamicStructReader {
-  return new DynamicStructReader(schema, msg.root());
+  return new DynamicStructReader(schema, msg.root("struct"));
 }
 
 /** Allocate and return a root DynamicStructBuilder on a fresh MessageBuilder. */

@@ -259,10 +259,24 @@ export class Message {
     }
     // C++ charges the root word in MessageReader::getRootInternal and again
     // in PointerReader::getRoot. Nesting limit 0 rejects this read.
-    if (elementSize === undefined) return resolvePtr(this, 0, 0, 0, 2, expected);
-    assertElementSize(elementSize);
-    const p = resolvePtr(this, 0, 0, 0, 2, expected);
-    return listOfSize(this, p, elementSize) ? p : Ptr.nullPtr(this, 0, 0, 0);
+    if (elementSize !== undefined) {
+      assertElementSize(elementSize);
+      const p = resolvePtr(this, 0, 0, 0, 2, expected);
+      return listOfSize(this, p, elementSize) ? p : Ptr.nullPtr(this, 0, 0, 0);
+    }
+    if (expected !== undefined) return resolvePtr(this, 0, 0, 0, 2, expected);
+    const traversalLeft = this.traversalLeft;
+    try {
+      return resolvePtr(this, 0, 0, 0, 2);
+    } catch (err) {
+      // C++ reads a root with getRoot<T> of a struct type, which rejects an
+      // OTHER pointer on its kind before it looks at the other bits.
+      if (err instanceof CapnpError && err.message === "Unknown pointer type.") {
+        this.traversalLeft = traversalLeft;
+        return resolvePtr(this, 0, 0, 0, 2, "struct");
+      }
+      throw err;
+    }
   }
 
   /** Word count of segment `seg`. */
