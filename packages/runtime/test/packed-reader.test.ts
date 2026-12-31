@@ -122,6 +122,31 @@ describe("packed message reads that C++ 1.6.1 rejects", () => {
     );
   });
 
+  // A packed one-segment message of `words` zero words, in zero runs of 256 words.
+  function zeroSegment(words: number): Uint8Array {
+    const first = new Uint8Array(8);
+    storeU32(first, 4, words);
+    const out = [...pack(first)];
+    for (let left = words; left > 0; left -= 256) out.push(0, Math.min(left, 256) - 1);
+    return new Uint8Array(out);
+  }
+
+  // capnp 1.6.1 PackedMessageReader over kj::ArrayInputStream, default ReaderOptions:
+  //   seg-8388608.packed  OK  1 segment of 8388608 words, 65538 bytes read
+  //   seg-8388609.packed  ERROR  ...[8388609 <= 8388608]; Message is too large. ...
+  test("the traversal limit counts segment words, not the segment table", () => {
+    const input = zeroSegment(8388608);
+    expect(input.byteLength).toBe(65538);
+    const { frame, end } = readPackedFrame(input);
+    expect(end).toBe(65538);
+    expect(frame.byteLength).toBe(8 + 8388608 * 8);
+    expect(readError(zeroSegment(8388609))).toMatch(
+      /^expected totalWords <= options\.traversalLimitInWords \[8388609 <= 8388608\]; Message is too large\./,
+    );
+    expect(readPackedFrame(zeroSegment(4), { traversalWords: 4 }).frame.byteLength).toBe(40);
+    expect(() => readPackedFrame(zeroSegment(5), { traversalWords: 4 })).toThrow("[5 <= 4]");
+  });
+
   test("unpack still decodes the raw words of input the reader rejects", () => {
     expect(unpack(hex(""))).toEqual(new Uint8Array(0));
     expect(unpack(hex("0010"))).toEqual(new Uint8Array(136));
