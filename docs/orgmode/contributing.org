@@ -88,6 +88,8 @@ It needs =capnp= 1.6.1 on =PATH= with its headers and libraries under the same p
 It reads packed streams with =readPackedMessage=, =readPackedFrame= and =unpack=, canonicalizes messages with large, shared and deeply nested objects, and runs =capnp-ts= and =capnp= with the same arguments and input.
 =FUZZ_SEED=, =FUZZ_PACKED=, =FUZZ_CANON= and =FUZZ_CLI_MSGS= set the seed and the case counts, and =scripts/diff-fuzz/run.mjs= lists the other variables.
 Inputs that differ are written to =build-fuzz/mismatch/=, and the same seed gives the same inputs.
+The CI job also sets =FUZZ_CLI_MALFORMED=1=, which adds cut packed streams and messages that =capnp= rejects to the CLI family.
+=pixi run diff-fuzz= builds the packages and runs the same script in the project's environment.
 
 =prek run -a= is the lint job in =.github/workflows/ci_prek.yml=.
 It runs the hooks in =prek.toml=, including typecheck via =bun run build= when TypeScript or JSON changes.

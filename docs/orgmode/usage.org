@@ -415,7 +415,8 @@ A value of 65 nested objects throws =CapnpError= with code =DEPTH= and message =
 65 nested arrays throw that same =DEPTH= error before the codec asks for an object.
 64 nested arrays pass the depth check and then throw =CapnpError= with code =JSON= and message =expected JSON object=, because =decodeJson= expects a struct.
 Pass =maxNestingDepth= to =decodeJson=, or call =setMaxNestingDepth= on a =JsonCodec=, to change the cap.
-=Infinity= is no limit. Any other value that is not a whole number from 0 to =Number.MAX_SAFE_INTEGER= throws =CapnpError= with code =ARG= before anything is decoded.
+=Infinity= is no limit.
+Any other value that is not a whole number from 0 to =Number.MAX_SAFE_INTEGER= throws =CapnpError= with code =ARG= before anything is decoded.
 In 0.2.5 =decodeText= and =TextCodec= do not apply that cap.
 64 nested parentheses still reach the type check.
 200 empty () decode.

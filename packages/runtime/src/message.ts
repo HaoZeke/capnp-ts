@@ -351,6 +351,7 @@ export class Message {
    * A schema mismatch that capnp-C++ reports through its exception callback
    * before it reads the default. Passes it to `onRecoverable`, or throws it
    * with `code` when there is no handler. `line` is the check in layout.c++.
+   * @internal
    */
   recoverMismatch(code: CapnpErrorCode, description: string, line: number): void {
     const handler = this.onRecoverable;
@@ -1401,6 +1402,7 @@ export function decodeWireText(list: Ptr, dflt = ""): string {
  * The bytes of a Text blob without its NUL, as a view of the segment.
  * The checks are those of `decodeWireText`; the bytes are not decoded, so
  * invalid UTF-8 comes back as it is on the wire.
+ * @internal
  */
 export function wireTextBytes(list: Ptr, dflt: Uint8Array = EMPTY_DATA): Uint8Array {
   if (list.kind !== PtrKind.List) {
@@ -2036,6 +2038,7 @@ export class Ptr {
    * The check of `assertListCompat`. With `onRecoverable` set a mismatch is
    * reported there and the result is false, where capnp-C++ reads an empty
    * list. Without a handler it throws SCHEMA.
+   * @internal
    */
   checkListCompat(expectedBits: number, expectedPointers: number): boolean {
     if (listCompatOk(this, expectedBits, expectedPointers)) return true;

@@ -1,1 +1,1 @@
-Generated code declares a `T_Builder` type for each struct and gives each `List(Struct)` field `T_getXsBuilderAt(b, i)`, which returns element `i` as the builder of the element struct, like `getXs()[i]` in Cap'n Proto C++.
+Generated code declares a `T_Builder` type for each struct and gives each `List(Struct)` field `T_getXsBuilderAt(b, i)`, which returns element `i` as the builder of the element struct, like `getXs()[i]` in Cap'n Proto C++ 1.6.1.
