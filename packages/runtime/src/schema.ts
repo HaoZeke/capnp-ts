@@ -2794,7 +2794,6 @@ interface GroupRef {
 }
 
 interface LoaderSnap {
-  records: Map<bigint, RawNodeRecord>;
   placeholders: Set<bigint>;
   initialized: Set<bigint>;
   sizes: Map<bigint, { dataWordCount: number; pointerCount: number }>;
@@ -2825,6 +2824,11 @@ export class SchemaLoader {
   private readonly initialized = new Set<bigint>();
   /** Outermost ingest snapshots the loader and rolls a rejection back. */
   private txDepth = 0;
+  /**
+   * During an ingest, the first saved state of each record the ingest
+   * changes, or null for a record the ingest adds.
+   */
+  private journal: Map<bigint, RawNodeRecord | null> | null = null;
 
   static fromCgr(input: Uint8Array | Message): SchemaLoader {
     const loader = new SchemaLoader();
@@ -2859,18 +2863,25 @@ export class SchemaLoader {
       throw err;
     } finally {
       this.txDepth -= 1;
+      if (snap) this.journal = null;
     }
   }
 
+  /** Save record `id` before its first change in this ingest. */
+  private saveRecord(id: bigint): void {
+    const journal = this.journal;
+    if (journal === null || journal.has(id)) return;
+    const raw = this.rawNodes.get(id);
+    journal.set(id, raw ? { ...raw } : null);
+  }
+
   private captureLoader(): LoaderSnap {
-    const records = new Map<bigint, RawNodeRecord>();
-    for (const [id, raw] of this.rawNodes) records.set(id, { ...raw });
+    this.journal = new Map();
     const sizes = new Map<bigint, { dataWordCount: number; pointerCount: number }>();
     for (const [id, size] of this.structSizeRequirements) {
       sizes.set(id, { dataWordCount: size.dataWordCount, pointerCount: size.pointerCount });
     }
     return {
-      records,
       placeholders: new Set(this.placeholders),
       initialized: new Set(this.initialized),
       sizes,
@@ -2880,12 +2891,10 @@ export class SchemaLoader {
   }
 
   private restoreLoader(snap: LoaderSnap): void {
-    for (const id of this.rawNodes.keys()) {
-      if (!snap.records.has(id)) this.rawNodes.delete(id);
-    }
-    for (const [id, saved] of snap.records) {
+    for (const [id, saved] of this.journal!) {
       const live = this.rawNodes.get(id);
-      if (live) Object.assign(live, saved);
+      if (saved === null) this.rawNodes.delete(id);
+      else if (live) Object.assign(live, saved);
       else this.rawNodes.set(id, saved);
     }
     this.placeholders.clear();
@@ -2929,6 +2938,7 @@ export class SchemaLoader {
     const existing = this.rawNodes.get(raw.id);
     if (!existing) {
       assertNodeDeps(raw);
+      this.saveRecord(raw.id);
       this.rawNodes.set(raw.id, raw);
       if (isPlaceholder) this.placeholders.add(raw.id);
       this.commitGroupRefs(groupRefs);
@@ -2943,6 +2953,7 @@ export class SchemaLoader {
     const shouldReplace = preferReplacement ? direction !== "older" : direction === "newer";
     if (shouldReplace) {
       assertNodeDeps(raw);
+      this.saveRecord(existing.id);
       overwriteRaw(existing, raw);
       this.commitGroupRefs(groupRefs);
     }
@@ -3004,6 +3015,7 @@ export class SchemaLoader {
     if (!this.placeholderHidden(groupId)) return;
     const existing = this.rawNodes.get(groupId);
     if (!existing || existing.which !== "struct") return;
+    this.saveRecord(groupId);
     this.applyGroupScope(existing);
     const req = this.structSizeRequirements.get(groupId);
     const dw = Math.max(existing.dataWordCount, req?.dataWordCount ?? 0);
@@ -3039,6 +3051,7 @@ export class SchemaLoader {
     if (!loaded || loaded.which !== "struct") return;
     const beforeData = loaded.dataWordCount;
     const beforePointers = loaded.pointerCount;
+    this.saveRecord(id);
     growStruct(loaded, dw, pw);
     if (
       loaded.isGroup &&
