@@ -2,7 +2,8 @@
 // Interface fields of Holder (pointer-kinds.capnp) whose pointer fails a check
 // other than its kind: far pointer failures, an object past the segment end,
 // the traversal limit, the nesting limit and a capability index past the
-// capability table. Each read runs through DynamicStruct::Reader::get ("dyn")
+// capability table. It also reads a capability behind a far or double-far
+// pointer. Each read runs through DynamicStruct::Reader::get ("dyn")
 // and the generated getter ("gen") with a kj::ExceptionCallback that records
 // recoverable errors, and without it ("sdyn", "sgen").
 // Build against Cap'n Proto 1.6.1:
@@ -78,7 +79,7 @@ static const char* FIELDS[] = {"s", "t", "d", "i", "sd", "td", "dd"};
 static const int SLOTS[] = {0, 3, 4, 5, 7, 8, 9};
 static const char* CASES[] = {"valid", "far-seg", "far-oob", "dfar-seg", "dfar-pad", "dfar-oob",
                               "body-oob", "far-body-oob", "traversal", "far-traversal", "depth", "depth-null",
-                              "cap-index", "cap-notable"};
+                              "cap-index", "cap-notable", "far-cap", "dfar-cap"};
 
 // Root at word 1, Holder h at words 3..16, the probe list body at word 17.
 static const int H = 3;
@@ -146,6 +147,13 @@ static bool build(const std::string& f, const std::string& c, Shape& out) {
   } else if (c == "depth") {
     w[slot] = validPointer(type, w, slot, B);
     out.nesting = 2;
+  } else if (c == "far-cap") {
+    w[slot] = farPtr(B, false, 0);
+    w[B] = capPtr(0);
+  } else if (c == "dfar-cap") {
+    w[slot] = farPtr(B, true, 0);
+    w[B] = farPtr(0, false, 0);
+    w[B + 1] = capPtr(0);
   } else if (c == "depth-null") {
     out.nesting = 2;
   } else if (c == "cap-index") {

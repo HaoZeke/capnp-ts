@@ -4,11 +4,12 @@
  * a far pointer to an unknown segment or past the segment end, a double-far
  * pad that names an unknown segment or is not far, an object past the
  * segment end, the traversal limit, the nesting limit and a capability index
- * that the capability table does not hold. "dyn" is `DynamicStructReader.get`
- * and "gen" is the `Ptr` read that generated code makes. With
- * `Message.onRecoverable` set ("dyn", "gen") each error is reported with the
- * C++ text and location and the field reads as C++ reads it. Without it
- * ("sdyn", "sgen") the read throws as before.
+ * that the capability table does not hold, and a capability behind a far or
+ * double-far pointer. "dyn" is `DynamicStructReader.get` and "gen" is the
+ * `Ptr` read that generated code makes. With `Message.onRecoverable` set
+ * ("dyn", "gen") each error is reported with the C++ text and location and
+ * the field reads as C++ reads it. Without it ("sdyn", "sgen") the read
+ * throws the C++ text.
  *
  * golden/recover-read-errors-161.txt is the output of
  * recover-read-errors-oracle.c++ linked against Cap'n Proto C++ 1.6.1. A
@@ -157,28 +158,32 @@ describe("recoverable errors on struct, Text, Data and Interface fields", () => 
   test("every recovering read matches C++ 1.6.1", () => {
     const mismatches = got.filter((line, i) => recovering(line) && line !== results[i]);
     expect(mismatches).toEqual([]);
-    expect(got.filter(recovering).length).toBe(158);
+    expect(got.filter(recovering).length).toBe(184);
   });
 
-  // A strict Interface read follows the pointer before the kind check, and
-  // does not look the index up in the cap table. C++ does neither.
-  test("strict reads match C++ 1.6.1 except Interface fields", () => {
+  // A strict Interface read of a message with no cap table returns the
+  // index, where C++ throws, because readers of `fromFlat` messages use it.
+  test("strict reads match C++ 1.6.1 except a capability with no cap table", () => {
     const mismatches = got
       .filter((line, i) => !recovering(line) && line !== results[i])
-      .map((line) => line.split("\t").slice(0, 2).join(" "));
-    expect(mismatches).toEqual([
-      "i far-seg",
-      "i far-oob",
-      "i dfar-seg",
-      "i dfar-pad",
-      "i dfar-oob",
-      "i body-oob",
-      "i far-body-oob",
-      "i far-traversal",
-      "i cap-index",
-      "i cap-notable",
-    ]);
-    expect(got.length).toBe(316);
+      .map((line) => line.split("\t").slice(0, 5).join(" "));
+    expect(mismatches).toEqual(["i cap-notable sdyn OK cap"]);
+    expect(got.length).toBe(368);
+  });
+
+  test("a strict Interface read checks the pointer word and the cap table", () => {
+    const read = (kase: string, slots: unknown[] | null) => {
+      const msg = Message.fromSegments([setups.get(`i\t${kase}`)!.segment]);
+      msg.capSlots = slots;
+      return () => new DynamicStructReader(Holder, msg.root().readStructPointer(0)).get("i");
+    };
+    const notCap = "Schema mismatch: Message contains non-capability pointer where capability pointer was expected.";
+    expect(read("far-cap", [{}])).toThrow(notCap);
+    expect(read("dfar-cap", [{}])).toThrow(notCap);
+    expect(read("cap-index", [{}])).toThrow("Message contains invalid capability pointer.");
+    expect(read("valid", [null])).toThrow("Message contains invalid capability pointer.");
+    expect(read("valid", [{}])().asCapability().getCapIndex()).toBe(0);
+    expect(read("valid", null)().asCapability().getCapIndex()).toBe(0);
   });
 
   test("a recovering read charges the traversal limit as C++ does", () => {
@@ -194,7 +199,7 @@ describe("recoverable errors on struct, Text, Data and Interface fields", () => 
       return `${field}\t${kase}\t${op}\t${least}`;
     });
     expect(got.filter((line, i) => line !== probes[i])).toEqual([]);
-    expect(got.length).toBe(106);
+    expect(got.length).toBe(132);
   });
 
   test("a capability index past the table reads as a broken capability", async () => {

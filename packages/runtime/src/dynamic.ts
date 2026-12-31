@@ -930,12 +930,13 @@ function readPtrAsTextBytes(p: Ptr, dflt: () => Uint8Array = () => new Uint8Arra
 }
 
 /**
- * C++ `readCapabilityPointer` with `Message.onRecoverable` set. The pointer
- * word is not followed. A word that is not a capability, or a capability
- * that the reader cap table does not hold, is reported and reads as a broken
- * capability.
+ * C++ `readCapabilityPointer`. The pointer word is not followed. A word that
+ * is not a capability, or a capability that the reader cap table does not
+ * hold, throws KIND. With `Message.onRecoverable` set it is reported instead
+ * and reads as a broken capability. Without the handler, a message with no
+ * cap table returns the index, where C++ throws.
  */
-function recoverCapabilityField(
+function readCapabilityField(
   ptr: Ptr,
   index: number,
   schema: InterfaceSchema,
@@ -955,7 +956,13 @@ function recoverCapabilityField(
   }
   const capIndex = hi >>> 0;
   const slots = m.capSlots;
-  if (slots === null || capIndex >= slots.length || slots[capIndex] == null) {
+  // A strict read of a message with no cap table keeps the index, which
+  // TextCodec and other readers of `fromFlat` messages use.
+  const missing =
+    slots === null
+      ? m.onRecoverable !== undefined
+      : capIndex >= slots.length || slots[capIndex] == null;
+  if (missing) {
     m.recover("Message contains invalid capability pointer.", "capnp/layout.c++:2244");
     return new DynamicCapabilityClient(schema, null, INVALID_CAPABILITY_HOOK);
   }
@@ -1373,23 +1380,10 @@ export class DynamicStructReader {
             ),
           ),
         );
-      case TypeKind.Interface: {
-        if (this.ptr.msg.onRecoverable !== undefined) {
-          return DynamicValueReader.fromCapability(
-            recoverCapabilityField(this.ptr, field.offset, t.asInterface()),
-          );
-        }
-        const p = slotPtr();
-        if (p.isNull) {
-          return DynamicValueReader.fromCapability(
-            new DynamicCapabilityClient(t.asInterface(), null),
-          );
-        }
-        if (p.kind !== PtrKind.Cap) throw new CapnpError("KIND", NOT_A_CAPABILITY);
+      case TypeKind.Interface:
         return DynamicValueReader.fromCapability(
-          new DynamicCapabilityClient(t.asInterface(), p.count),
+          readCapabilityField(this.ptr, field.offset, t.asInterface()),
         );
-      }
       case TypeKind.AnyPointer: {
         const p = this.ptr.getAnyPointer(field.offset);
         if (p.isNull && dval.which === "anyPointer" && !dval.ptr.isNull) {
