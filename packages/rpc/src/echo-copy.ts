@@ -120,17 +120,17 @@ export function echoCopy(src: Message, builder: MessageBuilder, slot: BuilderPoi
     }
     const pad = read(tseg, toff);
     const tag = read(tseg, toff + 1);
-    if (wpKind(pad) !== WireKind.Far) {
-      throw new CapnpError(
-        "KIND",
-        `expected pad->kind() == WirePointer::FAR [${wpKind(pad)} == 2]; Second word of double-far pad must be far pointer.`,
-      );
-    }
     const cseg = wpFarSeg(pad);
     if (cseg < 0 || cseg >= src.segs.length || src.segs[cseg]!.words === 0) {
       throw new CapnpError(
         "SEGMENT",
         "expected newSegment != nullptr [0 != nullptr]; Message contains double-far pointer to unknown segment.",
+      );
+    }
+    if (wpKind(pad) !== WireKind.Far) {
+      throw new CapnpError(
+        "KIND",
+        `expected pad->kind() == WirePointer::FAR [${wpKind(pad)} == 2]; Second word of double-far pad must be far pointer.`,
       );
     }
     return { seg: cseg, word: target(cseg, 0, wpFarOff(pad)), tag };

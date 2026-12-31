@@ -484,6 +484,13 @@ describe("unimplemented echo against a C++ 1.6.1 vat", () => {
         "expected elementTag->kind() == WirePointer::STRUCT [1 == 0]; Don't know how to handle non-STRUCT inline composite.",
       ],
       [joinKeyWords(7n), "Unknown pointer type."],
+      [
+        flatSegments([
+          [wpMakeStruct(0, 1, 1), BigInt(Message.join), wpMakeStruct(0, 1, 2), 1n, 0n, wpMakeFar(true, 0, 1)],
+          [wpMakeStruct(0, 9, 0), wpMakeStruct(0, 1, 0)],
+        ]),
+        "expected newSegment != nullptr [0 != nullptr]; Message contains double-far pointer to unknown segment.",
+      ],
     ];
     for (const [frame, reason] of cases) {
       await sameBytes(frame, true);

@@ -1,0 +1,1 @@
+The unimplemented echo of a double-far pointer whose landing pad names a missing segment and does not start with a far pointer now aborts with `Message contains double-far pointer to unknown segment.`, the first check Cap'n Proto C++ 1.6.1 makes.
