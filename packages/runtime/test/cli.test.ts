@@ -2434,6 +2434,44 @@ describe("root types and imports like capnp 1.6.1", () => {
       },
     ));
 
+  const lazyTypes = {
+    "l.capnp":
+      "@0xb1d2c3e4f5a6b7d2;\nstruct Root { a @0 :UInt32; m @1 :Mid; d @2 :Dep; }\n" +
+      "struct Mid { x @0 :UInt32; d @1 :Dep2; }\nstruct Dep { b @0 :Nope; }\nstruct Dep2 { b @0 :Nope2; }\n",
+    "leaf.capnp": "struct Leaf { z @0 :UInt8; }\n",
+    "mid.capnp": '@0xa1b2c3d4e5f60711;\nusing L = import "leaf.capnp";\nstruct Mid { l @0 :L.Leaf; }\n',
+    "top.capnp": '@0xa1b2c3d4e5f60710;\nusing M = import "mid.capnp";\nstruct T { a @0 :UInt8; m @1 :M.Mid; }\n',
+  };
+
+  test.skipIf(!hasCapnp).each([
+    ["encode", [], "00000000040000000000000001000200050000000000000000000000000000000000000000000000", []],
+    ["convert", ["text:text"], "(a = 5)\n", ["l.capnp:4:20-24: error: Not defined: Nope"]],
+    [
+      "convert",
+      ["text:json"],
+      '{"a": 5}\n',
+      ["l.capnp:4:20-24: error: Not defined: Nope", "l.capnp:5:21-26: error: Not defined: Nope2"],
+    ],
+  ])("%s %j reports the errors of the structs it loads", (cmd, spec, output, errors) =>
+    inTree(lazyTypes, async (root) => {
+      const ts = await execCliInMemory([cmd, ...spec, join(root, "l.capnp"), "Root"], enc("(a = 5)"));
+      const out = cmd === "encode" ? Buffer.from(ts.stdout).toString("hex") : dec(ts.stdout);
+      expect([ts.code, out]).toEqual([errors.length > 0 ? 1 : 0, output]);
+      expect(ts.stderr.split("\n").filter((line) => line !== "").map((line) => line.replace(/^.*\/(l\.capnp)/, "$1"))).toEqual(
+        errors,
+      );
+    }),
+  );
+
+  test.skipIf(!hasCapnp)("a file without an ID is reported once a struct that names its type loads", () =>
+    inTree(lazyTypes, async (root) => {
+      const encoded = await execCliInMemory(["encode", join(root, "top.capnp"), "T"], enc("(a = 1)"));
+      expect([encoded.code, encoded.stderr]).toEqual([0, ""]);
+      const text = await execCliInMemory(["convert", "text:text", join(root, "top.capnp"), "T"], enc("(a = 1)"));
+      expect([text.code, dec(text.stdout)]).toEqual([1, "(a = 1)\n"]);
+      expect(text.stderr).toMatch(/leaf\.capnp:1:1: error: File does not declare an ID\./);
+    }));
+
   test.skipIf(!hasCapnp)("eval reports only the error of the evaluated constant", () =>
     inTree({ "top.capnp": 'const bad :UInt32 = "x";\nconst k :UInt32 = "y";\n' }, async (root) => {
       const ts = await execCliInMemory(["eval", join(root, "top.capnp"), "k"]);

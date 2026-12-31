@@ -52,7 +52,7 @@ import {
 import { Message, Ptr, type RecoverableReadError } from "./message.ts";
 import { copyPointerError } from "./recover.ts";
 import { pack, readPackedFrame } from "./packed.ts";
-import { SchemaLoader, StructSchema, Type } from "./schema.ts";
+import { type Schema, SchemaLoader, StructSchema, Type } from "./schema.ts";
 import {
   encodeTextBytes,
   TextCodec,
@@ -1183,6 +1183,8 @@ class SchemaCopies {
   readonly sources = new Map<string, string>();
   /** Rewrites the text of `top` each time the copies are written. */
   topText: ((source: string) => string) | null = null;
+  /** Rewrites the text of other files each time the copies are written. */
+  readonly fileText = new Map<string, (source: string) => string>();
   /** Rewrites the text of every file; all files are copied when it is set. */
   allText: ((source: string) => string) | null = null;
   /**
@@ -1212,7 +1214,8 @@ class SchemaCopies {
 
   private source(file: string): string {
     const text = this.baseSource(file);
-    const own = file === this.top && this.topText !== null ? this.topText(text) : text;
+    const rewrite = file === this.top ? this.topText : this.fileText.get(file);
+    const own = rewrite != null ? rewrite(text) : text;
     return this.allText === null ? own : this.allText(own);
   }
 
@@ -1249,6 +1252,7 @@ class SchemaCopies {
           this.allText !== null ||
           this.ids.has(f) ||
           this.sources.has(f) ||
+          this.fileText.has(f) ||
           (f === this.top && this.topText !== null),
       ).map(([k]) => k),
     );
@@ -1371,8 +1375,9 @@ class SchemaCopies {
   }
 }
 
-/** An error `capnp` reported in the top file, at a line and column of the original text. */
+/** An error `capnp` reported in a file, at a line and column of the original text. */
 interface TopError {
+  readonly file: string;
   readonly row: number;
   readonly column: number;
   readonly line: string;
@@ -1392,6 +1397,7 @@ interface CopiedCompile {
  * Compile `entry` through `copies`. Each round but the last gives an ID to 1
  * more file, drops the statements with parse errors of 1 more file, or has
  * `onTopErrors` blank more of the top file for its errors at the rows given.
+ * With `everyFile`, `onTopErrors` gets the errors of the other files too.
  */
 function compileThroughCopies(
   copies: SchemaCopies,
@@ -1399,6 +1405,7 @@ function compileThroughCopies(
   compile: (file: string, lastIncludes: readonly string[]) => CompileResult,
   maxRounds: number,
   onTopErrors?: (errors: readonly TopError[]) => boolean,
+  everyFile = false,
 ): CopiedCompile | null {
   const missingIds: string[] = [];
   const parseErrors: string[] = [];
@@ -1438,8 +1445,8 @@ function compileThroughCopies(
         if (parsed.has(errorFile)) parsed.get(errorFile)!.push(at);
         else parsed.set(errorFile, [at]);
         parseLines.push(copies.shown(line, ids));
-      } else if (errorFile === copies.top) {
-        topErrors.push({ row: at[0], column: at[1], line });
+      } else if (errorFile === copies.top || (everyFile && !copies.sources.has(errorFile))) {
+        topErrors.push({ file: errorFile, row: at[0], column: at[1], line });
       } else {
         otherErrors = true;
       }
@@ -1624,7 +1631,8 @@ function blankFailedDeclarations(
     const starts = lineStarts(source);
     const declarations = topLevelDeclarations(source);
     let progress = false;
-    for (const { row, column, line } of errors) {
+    for (const { file, row, column, line } of errors) {
+      if (file !== copies.top) return false;
       const offset = (starts[row - 1] ?? Infinity) + column - 1;
       const d = declarations.find((x) => x.start <= offset && offset < x.end);
       if (d === undefined || d.name === null || d.name === keep || !accept(line)) return false;
@@ -1740,138 +1748,222 @@ function renumberOrdinals(source: string, statements: readonly Span[], scope: Sp
 }
 
 /**
- * Edits that let `capnp compile` take declarations of the top file with
- * errors that `capnp encode`, `decode` and `convert` report and then pass
+ * The types a `capnp` command loads, which compiles them: `input` loads
+ * only the root type and the types of default values it holds, as `encode`
+ * does for text that sets no field of another type; `fields` loads the type
+ * of each field of the root too, as text output does; `graph` loads every
+ * type the root reaches, as JSON does.
+ */
+type Reach = "input" | "fields" | "graph";
+
+/**
+ * The nodes `capnp` compiles to load `root` for `reach`, in the order it
+ * loads them, the nodes it needs the IDs of for them, and all nodes `root`
+ * reaches.
+ */
+function compiledNodes(
+  root: StructSchema,
+  reach: Reach,
+): { compiled: Set<bigint>; needed: Set<bigint>; all: Set<bigint> } {
+  const typesOf = (struct: StructSchema, withDefault: boolean): Schema[] => {
+    const out: Schema[] = [];
+    for (const field of struct.getFields()) {
+      let type = field.getType();
+      if (field.isGroup()) {
+        out.push(type.asStruct(), ...typesOf(type.asStruct(), withDefault));
+        continue;
+      }
+      if (withDefault && !field.hadExplicitDefault) continue;
+      while (type.isList()) type = type.asList().getElementType();
+      if (type.isStruct()) out.push(type.asStruct());
+      else if (type.isEnum()) out.push(type.asEnum());
+      else if (type.isInterface()) out.push(type.asInterface());
+    }
+    return out;
+  };
+  const closure = (start: readonly Schema[], withDefault: boolean): Set<bigint> => {
+    const seen = new Set<bigint>();
+    const pending = [...start];
+    while (pending.length > 0) {
+      const node = pending.shift()!;
+      if (seen.has(node.id)) continue;
+      seen.add(node.id);
+      if (node instanceof StructSchema) pending.push(...typesOf(node, withDefault));
+    }
+    return seen;
+  };
+  const all = closure([root], false);
+  const start = reach === "fields" ? [root, ...typesOf(root, false)] : [root];
+  const compiled = reach === "graph" ? all : closure(start, true);
+  const needed = new Set(compiled);
+  for (const id of compiled) {
+    const node = root.loader.get(id);
+    if (node instanceof StructSchema) for (const type of typesOf(node, false)) needed.add(type.id);
+  }
+  return { compiled, needed, all };
+}
+
+/** The ID of a schema file of `copies`, as it declares it or as `capnp` suggested it. */
+function schemaFileId(copies: SchemaCopies, file: string): bigint | null {
+  const given = copies.ids.get(file);
+  if (given !== undefined) return BigInt(given.slice(1));
+  try {
+    const m = /^(?:\s|#[^\n]*\n)*@(0x[0-9a-fA-F]+)\s*;/.exec(copies.baseSource(file));
+    return m === null ? null : BigInt(m[1]!);
+  } catch {
+    return null;
+  }
+}
+
+/** An error as `capnp` shows it, with its file and the names of the declarations that hold it. */
+interface ShownError {
+  readonly line: string;
+  readonly file: string;
+  readonly scope: readonly string[];
+}
+
+/**
+ * Edits that let `capnp compile` take declarations with errors that `capnp encode`, `decode` and `convert` report and then pass
  * over: a field type that does not resolve becomes Void, a default value
  * that does not fit its type is dropped, generic arguments of the wrong
  * number are dropped, and ordinals with a hole are numbered again.
  * Declarations `capnp` keeps after an error keep their place: a name that
  * breaks the naming rule gets one that keeps it, recorded in `renames`, an
  * invalid or duplicate ID is dropped, and so is a second definition of a
- * name. An alias whose import fails is dropped. Records the edits in `edits`
- * and the errors as `capnp` shows them in `shown`; returns the other errors.
+ * name. An alias whose import fails is dropped. Records the edits of each
+ * file in `edits` and the errors in `shown`; returns the other errors.
  */
 function editFailedFields(
   copies: SchemaCopies,
-  edits: Map<string, Edit>,
-  shown: string[],
+  edits: Map<string, Map<string, Edit>>,
+  shown: ShownError[],
   renames: Map<string, string>,
 ): (errors: readonly TopError[]) => { rest: TopError[]; progress: boolean } {
   return (errors) => {
-    const source = copies.baseSource(copies.top);
-    const statements = lexStatements(source) ?? [];
-    const starts = lineStarts(source);
     const rest: TopError[] = [];
     let progress = false;
-    const add = (error: TopError, more: readonly Edit[]): void => {
-      for (const edit of more) edits.set(`${edit.start}:${edit.text}`, edit);
-      shown.push(copies.shown(error.line));
-      if (more.length > 0) progress = true;
-    };
-    for (const error of errors) {
-      const offset = (starts[error.row - 1] ?? Infinity) + error.column - 1;
-      let innermost: Span | undefined;
-      let scope: Span | undefined;
-      for (const st of statements) {
-        if (st.start > offset || offset >= st.end) continue;
-        if (innermost === undefined || st.start >= innermost.start) innermost = st;
-        if (SCOPE_DECLARATION.test(source.slice(st.start, st.end)) && (scope === undefined || st.start >= scope.start)) {
-          scope = st;
-        }
+    const byFile = new Map<string, TopError[]>();
+    for (const error of errors) byFile.set(error.file, [...(byFile.get(error.file) ?? []), error]);
+    for (const [file, fileErrors] of byFile) {
+      let source: string;
+      try {
+        source = copies.baseSource(file);
+      } catch {
+        rest.push(...fileErrors);
+        continue;
       }
-      if (GENERIC_ARITY_ERROR.test(error.line)) {
-        const e = ERROR_LINE.exec(error.line)!;
-        const end = offset + (e[4] === undefined ? 1 : Number(e[4]) - Number(e[3]));
-        const group = groupBefore(source, offset, end);
-        if (group !== null && !edits.has(`${group.start}:${" ".repeat(group.end - group.start)}`)) {
-          add(error, [{ ...group, text: " ".repeat(group.end - group.start) }]);
+      const statements = lexStatements(source) ?? [];
+      const starts = lineStarts(source);
+      const fileEdits = edits.get(file) ?? new Map<string, Edit>();
+      edits.set(file, fileEdits);
+      for (const error of fileErrors) {
+        const offset = (starts[error.row - 1] ?? Infinity) + error.column - 1;
+        let innermost: Span | undefined;
+        let scope: Span | undefined;
+        const scopes: string[] = [];
+        for (const st of statements) {
+          if (st.start > offset || offset >= st.end) continue;
+          if (innermost === undefined || st.start >= innermost.start) innermost = st;
+          const named = SCOPE_DECLARATION.exec(source.slice(st.start, st.end));
+          if (named !== null) {
+            scopes.push(named[1]!);
+            if (scope === undefined || st.start >= scope.start) scope = st;
+          }
+        }
+        const more = errorEdits(source, statements, offset, innermost, scope, error.line, fileEdits, renames);
+        if (more === null) {
+          rest.push(error);
           continue;
         }
+        for (const edit of more) fileEdits.set(`${edit.start}:${edit.text}`, edit);
+        // `capnp` compiles an alias where a name resolves through it, not with the declaration that holds it.
+        const alias = innermost !== undefined && /^\s*using\b/.test(source.slice(innermost.start, innermost.end));
+        shown.push({ line: copies.shown(error.line), file, scope: alias ? [] : scopes });
+        if (more.length > 0) progress = true;
       }
-      if (SKIPPED_ORDINAL_ERROR.test(error.line) && scope !== undefined) {
-        const renumbered = renumberOrdinals(source, statements, scope);
-        if (renumbered.length > 0) {
-          add(error, renumbered.filter((edit) => !edits.has(`${edit.start}:${edit.text}`)));
-          continue;
-        }
-      }
-      const e = ERROR_LINE.exec(error.line)!;
-      const end = offset + (e[4] === undefined ? 0 : Number(e[4]) - Number(e[3]));
-      const rule = NAME_RULE_ERROR.exec(error.line);
-      if (rule !== null && /^[A-Za-z]\w*$/.test(source.slice(offset, end))) {
-        const name = source.slice(offset, end);
-        const to = ruleName(name, rule[1] !== undefined, new Set([...identifiers(source), ...renames.keys()]));
-        if (to !== null) {
-          renames.set(to, name);
-          add(error, renameEdits(source, offset, name, to, rule[1] !== undefined));
-          continue;
-        }
-      }
-      if (INVALID_ID_ERROR.test(error.line) && /^0x[0-9a-fA-F]+$/.test(source.slice(offset, end))) {
-        const start = source[offset - 1] === "@" ? offset - 1 : offset;
-        add(error, [{ start, end, text: " ".repeat(end - start) }]);
-        continue;
-      }
-      if (DEFINED_TWICE_ERROR.test(error.line) && innermost !== undefined) {
-        add(error, [{ ...innermost, text: blankSpans(source.slice(innermost.start, innermost.end), [{ start: 0, end: innermost.end - innermost.start }]) }]);
-        continue;
-      }
-      if (DUPLICATE_ID_ERROR.test(error.line) && innermost !== undefined) {
-        const header = /^[^{;]*/.exec(source.slice(innermost.start, innermost.end))![0];
-        const id = /@0x[0-9a-fA-F]+/.exec(header);
-        add(error, id === null ? [] : [{ start: innermost.start + id.index, end: innermost.start + id.index + id[0].length, text: " ".repeat(id[0].length) }]);
-        continue;
-      }
-      if (FIRST_DEFINED_ERROR.test(error.line)) {
-        shown.push(copies.shown(error.line));
-        continue;
-      }
-      if (
-        IMPORT_FAILED_ERROR.test(error.line) &&
-        innermost !== undefined &&
-        /^\s*using\b/.test(source.slice(innermost.start, innermost.end))
-      ) {
-        add(error, [{ ...innermost, text: blankSpans(source.slice(innermost.start, innermost.end), [{ start: 0, end: innermost.end - innermost.start }]) }]);
-        continue;
-      }
-      const field =
-        innermost === undefined ? null : /^\s*[A-Za-z_]\w*\s*@\d+\s*:/.exec(source.slice(innermost.start, innermost.end));
-      if (innermost === undefined || field === null) {
-        rest.push(error);
-        continue;
-      }
-      const typeStart = innermost.start + field[0].length;
-      let depth = 0;
-      let typeEnd = typeStart;
-      for (; typeEnd < innermost.end; typeEnd++) {
-        const ch = source[typeEnd]!;
-        if (ch === "(" || ch === "[") depth++;
-        else if (ch === ")" || ch === "]") depth--;
-        else if (depth === 0 && (ch === "=" || ch === "$" || ch === ";")) break;
-      }
-      let edit: Edit | null = null;
-      if (offset >= typeStart && offset < typeEnd) {
-        edit = { start: typeStart, end: typeEnd, text: " Void " };
-      } else if (source[typeEnd] === "=" && offset > typeEnd) {
-        let end = typeEnd + 1;
-        for (depth = 0; end < innermost.end; end++) {
-          const ch = source[end]!;
-          if (ch === '"') {
-            for (end++; end < innermost.end && source[end] !== '"'; end++) if (source[end] === "\\") end++;
-          } else if (ch === "(" || ch === "[") depth++;
-          else if (ch === ")" || ch === "]") depth--;
-          else if (depth === 0 && (ch === "$" || ch === ";")) break;
-        }
-        if (offset < end) edit = { start: typeEnd, end, text: " ".repeat(end - typeEnd) };
-      }
-      if (edit === null || edits.has(`${edit.start}:${edit.text}`)) {
-        rest.push(error);
-        continue;
-      }
-      add(error, [edit]);
     }
     return { rest, progress };
   };
+}
+
+/** The new edits of `editFailedFields` for 1 error at `offset` of `source`, or null when there are none. */
+function errorEdits(
+  source: string,
+  statements: readonly Span[],
+  offset: number,
+  innermost: Span | undefined,
+  scope: Span | undefined,
+  line: string,
+  edits: ReadonlyMap<string, Edit>,
+  renames: Map<string, string>,
+): Edit[] | null {
+  const fresh = (edit: Edit): boolean => !edits.has(`${edit.start}:${edit.text}`);
+  const blank = (span: Span): Edit => ({ ...span, text: blankSpans(source.slice(span.start, span.end), [{ start: 0, end: span.end - span.start }]) });
+  const e = ERROR_LINE.exec(line)!;
+  const end = offset + (e[4] === undefined ? 0 : Number(e[4]) - Number(e[3]));
+  if (GENERIC_ARITY_ERROR.test(line)) {
+    const group = groupBefore(source, offset, Math.max(end, offset + 1));
+    if (group !== null && fresh({ ...group, text: " ".repeat(group.end - group.start) })) {
+      return [{ ...group, text: " ".repeat(group.end - group.start) }];
+    }
+  }
+  if (SKIPPED_ORDINAL_ERROR.test(line) && scope !== undefined) {
+    const renumbered = renumberOrdinals(source, statements, scope);
+    if (renumbered.length > 0) return renumbered.filter(fresh);
+  }
+  const rule = NAME_RULE_ERROR.exec(line);
+  if (rule !== null && /^[A-Za-z]\w*$/.test(source.slice(offset, end))) {
+    const name = source.slice(offset, end);
+    const to = ruleName(name, rule[1] !== undefined, new Set([...identifiers(source), ...renames.keys()]));
+    if (to !== null) {
+      renames.set(to, name);
+      return renameEdits(source, offset, name, to, rule[1] !== undefined);
+    }
+  }
+  if (INVALID_ID_ERROR.test(line) && /^0x[0-9a-fA-F]+$/.test(source.slice(offset, end))) {
+    const start = source[offset - 1] === "@" ? offset - 1 : offset;
+    return [{ start, end, text: " ".repeat(end - start) }];
+  }
+  if (DEFINED_TWICE_ERROR.test(line) && innermost !== undefined) return [blank(innermost)];
+  if (DUPLICATE_ID_ERROR.test(line) && innermost !== undefined) {
+    const header = /^[^{;]*/.exec(source.slice(innermost.start, innermost.end))![0];
+    const id = /@0x[0-9a-fA-F]+/.exec(header);
+    return id === null ? [] : [blank({ start: innermost.start + id.index, end: innermost.start + id.index + id[0].length })];
+  }
+  if (FIRST_DEFINED_ERROR.test(line)) return [];
+  if (IMPORT_FAILED_ERROR.test(line) && innermost !== undefined && /^\s*using\b/.test(source.slice(innermost.start, innermost.end))) {
+    return [blank(innermost)];
+  }
+  const field =
+    innermost === undefined ? null : /^\s*[A-Za-z_]\w*\s*@\d+\s*:/.exec(source.slice(innermost.start, innermost.end));
+  if (innermost === undefined || field === null) return null;
+  const typeStart = innermost.start + field[0].length;
+  let depth = 0;
+  let typeEnd = typeStart;
+  for (; typeEnd < innermost.end; typeEnd++) {
+    const ch = source[typeEnd]!;
+    if (ch === "(" || ch === "[") depth++;
+    else if (ch === ")" || ch === "]") depth--;
+    else if (depth === 0 && (ch === "=" || ch === "$" || ch === ";")) break;
+  }
+  let edit: Edit | null = null;
+  if (offset >= typeStart && offset < typeEnd) {
+    edit = { start: typeStart, end: typeEnd, text: " Void " };
+  } else if (source[typeEnd] === "=" && offset > typeEnd) {
+    let valueEnd = typeEnd + 1;
+    for (depth = 0; valueEnd < innermost.end; valueEnd++) {
+      const ch = source[valueEnd]!;
+      if (ch === '"') {
+        for (valueEnd++; valueEnd < innermost.end && source[valueEnd] !== '"'; valueEnd++) {
+          if (source[valueEnd] === "\\") valueEnd++;
+        }
+      } else if (ch === "(" || ch === "[") depth++;
+      else if (ch === ")" || ch === "]") depth--;
+      else if (depth === 0 && (ch === "$" || ch === ";")) break;
+    }
+    if (offset < valueEnd) edit = { start: typeEnd, end: valueEnd, text: " ".repeat(valueEnd - typeEnd) };
+  }
+  return edit === null || !fresh(edit) ? null : [edit];
 }
 
 /**
@@ -1998,6 +2090,8 @@ interface LazyCompile {
   readonly reportMissingIds: boolean;
   /** Whether the command compiles annotations, as conversions to or from JSON do. */
   readonly annotations: boolean;
+  /** The types the command loads besides the root type (see `compiledNodes`). */
+  readonly reach: Reach;
   readonly onErrors: (lines: string) => void;
   readonly onWarnings: (lines: string) => void;
 }
@@ -2351,8 +2445,8 @@ function rootSchemaOf(
       "",
       (line) => EAGER_ERROR.test(line) || FILE_SCOPE_ERROR.test(line),
     );
-    const edits = new Map<string, Edit>();
-    const fieldErrors: string[] = [];
+    const edits = new Map<string, Map<string, Edit>>();
+    const fieldErrors: ShownError[] = [];
     const renames = new Map<string, string>();
     const editFields = editFailedFields(copies, edits, fieldErrors, renames);
     const compiled = compileThroughCopies(
@@ -2362,16 +2456,20 @@ function rootSchemaOf(
       importClosureSize(top, includes) + topNames.size + 2,
       (errors) => {
         copies.topText = (source) => {
-          const edited = applyEdits(source, edits.values());
+          const edited = applyEdits(source, edits.get(top)?.values() ?? []);
           return blankSpans(
             edited,
             topLevelDeclarations(edited).filter((d) => d.name !== null && failed.has(d.name)),
           );
         };
         const { rest, progress } = editFields(errors);
+        for (const [file, fileEdits] of edits) {
+          if (file !== top) copies.fileText.set(file, (source) => applyEdits(source, fileEdits.values()));
+        }
         if (rest.length === 0) return progress;
         return blankFailed(rest);
       },
+      true,
     );
     if (compiled === null) return unresolved();
     const lazyResult = { ...compiled, parseErrors: [...parseErrors, ...compiled.parseErrors] };
@@ -2382,23 +2480,57 @@ function rootSchemaOf(
     const missingIds = !lazy.reportMissingIds || lazyResult.parseErrors.some((line) => fileOfLine(line) === top)
       ? []
       : lazyResult.missingIds;
-    const reported = [
+    const reportedWith = (shownErrors: readonly string[], shownIds: readonly string[]): string[] => [
       ...lazyResult.parseErrors,
-      ...missingIds.filter((line) => fileOfLine(line) === top),
+      ...shownIds.filter((line) => fileOfLine(line) === top),
       ...(result.ok ? [] : result.stderr.split("\n").filter((line) => eager.has(line))),
-      ...fieldErrors.filter((line) => !eager.has(line)),
-      ...missingIds.filter((line) => fileOfLine(line) !== top),
+      ...shownErrors.filter((line) => !eager.has(line)),
+      ...shownIds.filter((line) => fileOfLine(line) !== top),
     ];
+    const reported = reportedWith(fieldErrors.map((error) => error.line), missingIds);
     if (lazyResult.result.ok) {
-      if (reported.length > 0) lazy.onErrors(reported.join("\n"));
       const loader = SchemaLoader.fromCgr(restoreNames(new Uint8Array(lazyResult.result.stdout), renames));
       const fileId = loader.requestedFiles()[0]?.id;
       const wrapId = fileId === undefined ? null : loader.lookupChild(fileId, "CapnpWrap");
       const field = wrapId === null ? null : loader.get(wrapId).asStruct().findFieldByName("root");
       const type = field?.getType();
       if (type === undefined || !type.isStruct()) {
+        if (reported.length > 0) lazy.onErrors(reported.join("\n"));
         throw new CliUsageError(program, `${typeName}: Type is not a struct.`);
       }
+      const nodes = compiledNodes(type.asStruct(), lazy.reach);
+      const fileIds = new Map<string, bigint | null>();
+      const fileIdOf = (file: string): bigint | null => {
+        if (!fileIds.has(file)) fileIds.set(file, schemaFileId(copies, file));
+        return fileIds.get(file)!;
+      };
+      const order = [...nodes.compiled];
+      // An error outside any struct, enum or interface, or in one the schema does not hold, comes first.
+      const loadOrder = (error: ShownError): number | null => {
+        let id = fileIdOf(error.file);
+        for (const name of error.scope) id = id === null ? null : loader.lookupChild(id, name);
+        if (id === null || error.scope.length === 0) return -1;
+        const at = order.indexOf(id);
+        return at < 0 ? null : at;
+      };
+      const loaded = fieldErrors
+        .map((error) => ({ error, at: loadOrder(error) }))
+        .filter((e): e is { error: ShownError; at: number } => e.at !== null)
+        .sort((a, b) => a.at - b.at)
+        .map(({ error }) => error);
+      const fileOfNode = (id: bigint): bigint => {
+        for (let node = loader.get(id); ; node = loader.get(node.scopeId)) {
+          if (node.which === "file" || node.scopeId === 0n || !loader.has(node.scopeId)) return node.id;
+        }
+      };
+      const reachedFiles = new Set([...nodes.all].map(fileOfNode));
+      const neededFiles = new Set([...nodes.needed].map(fileOfNode));
+      const shownIds = missingIds.filter((line) => {
+        const id = fileIdOf(fileOfLine(line));
+        return id === null || !reachedFiles.has(id) || neededFiles.has(id);
+      });
+      const shown = reportedWith(loaded.map((error) => error.line), shownIds);
+      if (shown.length > 0) lazy.onErrors(shown.join("\n"));
       return type.asStruct();
     }
     // Errors in the wrapper are errors in the type name; `capnp` shows the last one.
@@ -2954,10 +3086,11 @@ export async function runCli(
     const cmd = flags.command;
     const args = flags.positionals;
     let compileErrors = false;
-    const lazyFor = (name: string, reportMissingIds = true, annotations = false): LazyCompile => ({
+    const lazyFor = (name: string, reportMissingIds = true, reach: Reach = "input"): LazyCompile => ({
       name,
       reportMissingIds,
-      annotations,
+      annotations: reach === "graph",
+      reach,
       onErrors: (lines) => {
         compileErrors = true;
         writeErr(lines);
@@ -2984,7 +3117,7 @@ export async function runCli(
 
     if (cmd === "decode") {
       const from = deprecatedFormat(flags, "binary");
-      const rootSchema = loadRootSchema(args[0]!, args[1]!, flags, lazyFor(args[1]!), `capnp-ts ${cmd}`);
+      const rootSchema = loadRootSchema(args[0]!, args[1]!, flags, lazyFor(args[1]!, true, "fields"), `capnp-ts ${cmd}`);
       const input = openStdin(io);
       assertStdinPresent(input, flags.quiet);
       return withCompileStatus(writeConvertedStream(
@@ -3017,16 +3150,16 @@ export async function runCli(
       assertCapnp(to !== null, "ARG", `unknown format '${spec.slice(colon + 1)}'`);
 
       let rootSchema: StructSchema | undefined;
-      const json = from === "json" || to === "json";
+      const reach: Reach = from === "json" || to === "json" ? "graph" : to === "text" ? "fields" : "input";
       if (formatNeedsSchema(from) || formatNeedsSchema(to)) {
         assertCapnp(
           args.length === 3,
           "ARG",
           `conversion '${spec}' requires <schema-file> and <type>`,
         );
-        rootSchema = loadRootSchema(args[1]!, args[2]!, flags, lazyFor(args[2]!, true, json), `capnp-ts ${cmd}`);
+        rootSchema = loadRootSchema(args[1]!, args[2]!, flags, lazyFor(args[2]!, true, reach), `capnp-ts ${cmd}`);
       } else if (args.length === 3) {
-        rootSchema = loadRootSchema(args[1]!, args[2]!, flags, lazyFor(args[2]!, true, json), `capnp-ts ${cmd}`);
+        rootSchema = loadRootSchema(args[1]!, args[2]!, flags, lazyFor(args[2]!, true, reach), `capnp-ts ${cmd}`);
       }
 
       const input = openStdin(io);
