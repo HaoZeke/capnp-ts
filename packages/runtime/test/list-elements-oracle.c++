@@ -73,7 +73,7 @@ static std::vector<std::string> range(const char* prefix, int n) {
 
 static const char* CASES[] = {
     "li-ptr", "li-ptr-nocaps", "li-comp", "lc",
-    "a-far-empty", "a-dfar-empty", "la-far-empty", "la-dfar-empty",
+    "a-far-empty", "a-dfar-empty", "a-dpad-empty", "la-far-empty", "la-dfar-empty",
     "a-bytes-depth", "la-bytes-depth",
     "la-oob", "la-far-unknown", "la-void-trav", "la-depth", "la-ok", "la-comp"};
 
@@ -116,13 +116,17 @@ static Shape build(const std::string& c) {
   } else if (c == "a-far-empty") {
     w[A] = farPtr(0, false, 1);
     s.segs.push_back({});
-    s.steps = {"a", "a-type", "a-has"};
+    s.steps = {"a", "a-type", "a-has", "a-copy"};
   } else if (c == "a-dfar-empty") {
     w[A] = farPtr(14, true, 0);
     w[14] = farPtr(0, false, 1);
     w[15] = structPtr(0, 1, 0);
     s.segs.push_back({});
-    s.steps = {"a", "a-type", "a-has"};
+    s.steps = {"a", "a-type", "a-has", "a-copy"};
+  } else if (c == "a-dpad-empty") {
+    w[A] = farPtr(0, true, 1);
+    s.segs.push_back({});
+    s.steps = {"a", "a-type", "a-has", "a-copy"};
   } else if (c == "la-far-empty" || c == "la-dfar-empty") {
     w[LA] = listPtr(B - LA - 1, 6, 1);
     if (c == "la-far-empty") {

@@ -498,7 +498,7 @@ function pointerWordType(m: Message, seg: number, word: number): number {
   if (kindOf(lo) === WireKind.Far) {
     const tseg = idOf(hi);
     const toff = padOf(lo);
-    if (tseg >= m.segs.length) {
+    if (tseg >= m.segs.length || m.segs[tseg]!.words === 0) {
       return recoverNull(
         m,
         "expected segment != nullptr [0 != nullptr]; Message contains far pointer to unknown segment.",
@@ -518,7 +518,8 @@ function pointerWordType(m: Message, seg: number, word: number): number {
     if (!isDoubleFar(lo)) {
       lo = pad;
     } else {
-      if (idOf(hiOf(target, toff)) >= m.segs.length) {
+      const cseg = idOf(hiOf(target, toff));
+      if (cseg >= m.segs.length || m.segs[cseg]!.words === 0) {
         return recoverNull(
           m,
           "expected newSegment != nullptr [0 != nullptr]; Message contains double-far pointer to unknown segment.",
@@ -817,7 +818,9 @@ function wordInBounds(
   line: number,
   segmentDetail = "",
 ): boolean {
-  if (seg < 0 || seg >= m.segs.length) return readFault(m, expected, "SEGMENT", segmentDetail, 580);
+  if (seg < 0 || seg >= m.segs.length || m.segs[seg]!.words === 0) {
+    return readFault(m, expected, "SEGMENT", segmentDetail, 580);
+  }
   if (word >= 0 && word < m.segs[seg]!.words) return true;
   return readFault(m, expected, "BOUNDS", boundsDetail, line);
 }
@@ -829,7 +832,7 @@ function boundsWord(
   boundsDetail?: string,
   segmentDetail?: string,
 ): void {
-  assertCapnp(seg >= 0 && seg < m.segs.length, "SEGMENT", segmentDetail);
+  assertCapnp(seg >= 0 && seg < m.segs.length && m.segs[seg]!.words > 0, "SEGMENT", segmentDetail);
   // A negative word would read before the start of the segment.
   assertCapnp(word >= 0 && word < m.segs[seg]!.words, "BOUNDS", boundsDetail);
 }

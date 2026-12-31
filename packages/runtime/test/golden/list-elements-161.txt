@@ -42,16 +42,29 @@ SETUP	a-far-empty	64	1	000000000000040000000000000000000000000000000000000000000
 RESULT	a-far-empty	strict	a	OK	any
 RESULT	a-far-empty	strict	a-type	ERR	expected segment != nullptr [0 != nullptr]; Message contains far pointer to unknown segment.
 RESULT	a-far-empty	strict	a-has	ERR	expected segment != nullptr [0 != nullptr]; Message contains far pointer to unknown segment.
+RESULT	a-far-empty	strict	a-copy	ERR	expected segment != nullptr [0 != nullptr]; Message contains far pointer to unknown segment.
 RESULT	a-far-empty	rec	a	OK	any
 RESULT	a-far-empty	rec	a-type	OK	null	REC	expected segment != nullptr [0 != nullptr]; Message contains far pointer to unknown segment. @ capnp/layout.c++:580
 RESULT	a-far-empty	rec	a-has	OK	false	REC	expected segment != nullptr [0 != nullptr]; Message contains far pointer to unknown segment. @ capnp/layout.c++:580
+RESULT	a-far-empty	rec	a-copy	OK	copied(null)	REC	expected segment != nullptr [0 != nullptr]; Message contains far pointer to unknown segment. @ capnp/layout.c++:580
 SETUP	a-dfar-empty	64	1	000000000000040000000000000000000000000000000000000000000000000076000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000200000001000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000	-
 RESULT	a-dfar-empty	strict	a	OK	any
 RESULT	a-dfar-empty	strict	a-type	ERR	expected newSegment != nullptr [0 != nullptr]; Message contains double-far pointer to unknown segment.
 RESULT	a-dfar-empty	strict	a-has	ERR	expected newSegment != nullptr [0 != nullptr]; Message contains double-far pointer to unknown segment.
+RESULT	a-dfar-empty	strict	a-copy	ERR	expected newSegment != nullptr [0 != nullptr]; Message contains double-far pointer to unknown segment.
 RESULT	a-dfar-empty	rec	a	OK	any
 RESULT	a-dfar-empty	rec	a-type	OK	null	REC	expected newSegment != nullptr [0 != nullptr]; Message contains double-far pointer to unknown segment. @ capnp/layout.c++:606
 RESULT	a-dfar-empty	rec	a-has	OK	false	REC	expected newSegment != nullptr [0 != nullptr]; Message contains double-far pointer to unknown segment. @ capnp/layout.c++:606
+RESULT	a-dfar-empty	rec	a-copy	OK	copied(null)	REC	expected newSegment != nullptr [0 != nullptr]; Message contains double-far pointer to unknown segment. @ capnp/layout.c++:606
+SETUP	a-dpad-empty	64	1	000000000000040000000000000000000000000000000000000000000000000006000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000	-
+RESULT	a-dpad-empty	strict	a	OK	any
+RESULT	a-dpad-empty	strict	a-type	ERR	expected segment != nullptr [0 != nullptr]; Message contains far pointer to unknown segment.
+RESULT	a-dpad-empty	strict	a-has	ERR	expected segment != nullptr [0 != nullptr]; Message contains far pointer to unknown segment.
+RESULT	a-dpad-empty	strict	a-copy	ERR	expected segment != nullptr [0 != nullptr]; Message contains far pointer to unknown segment.
+RESULT	a-dpad-empty	rec	a	OK	any
+RESULT	a-dpad-empty	rec	a-type	OK	null	REC	expected segment != nullptr [0 != nullptr]; Message contains far pointer to unknown segment. @ capnp/layout.c++:580
+RESULT	a-dpad-empty	rec	a-has	OK	false	REC	expected segment != nullptr [0 != nullptr]; Message contains far pointer to unknown segment. @ capnp/layout.c++:580
+RESULT	a-dpad-empty	rec	a-copy	OK	copied(null)	REC	expected segment != nullptr [0 != nullptr]; Message contains far pointer to unknown segment. @ capnp/layout.c++:580
 SETUP	la-far-empty	64	1	00000000000004000000000000000000090000000e000000000000000000000000000000000000000200000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000	-
 RESULT	la-far-empty	strict	la0	OK	any
 RESULT	la-far-empty	strict	la0-type	ERR	expected segment != nullptr [0 != nullptr]; Message contains far pointer to unknown segment.

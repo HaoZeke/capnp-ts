@@ -135,8 +135,11 @@ function run(kase: string, mode: string, step: string): string {
   return [`${kase}\t${mode}\t${step}\t${out}`, ...recs].join("\t");
 }
 
-function check(cases: readonly string[], count: number): void {
-  const lines = expected.filter((line) => cases.includes(line.split("\t")[0]!));
+function check(cases: readonly string[], count: number, steps: (step: string) => boolean = () => true): void {
+  const lines = expected.filter((line) => {
+    const [kase, , step] = line.split("\t");
+    return cases.includes(kase!) && steps(step!);
+  });
   const got = lines.map((line) => {
     const [kase, mode, step] = line.split("\t");
     return run(kase!, mode!, step!);
@@ -148,5 +151,9 @@ function check(cases: readonly string[], count: number): void {
 describe("list elements read like C++ 1.6.1", () => {
   test("a List(Iface) element and a capability field of a struct list element check the word and the cap table", () => {
     check(["li-ptr", "li-ptr-nocaps", "li-comp", "lc"], 36);
+  });
+
+  test("a far or double-far pointer to an empty segment points to an unknown segment", () => {
+    check(["a-far-empty", "a-dfar-empty", "a-dpad-empty"], 18, (step) => step !== "a-copy");
   });
 });
