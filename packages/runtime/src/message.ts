@@ -1069,11 +1069,13 @@ function finishList(
     // contentWords = words after the tag.
     const contentWords = wireCount;
     if (copy) {
-      // totalSize bounds-checks, then rejects a non-struct tag, then an overrun.
-      // It charges the whole list and refunds the words a copy would keep.
-      // copyPointer charges the whole list again, and each zero-sized element.
+      // totalSize bounds-checks and charges the whole list, then rejects a
+      // non-struct tag, then an overrun. It refunds the words a copy would
+      // keep. copyPointer charges the whole list again, and each zero-sized
+      // element.
       boundsWord(m, seg, start, boundsDetail);
       if (contentWords > 0) boundsWord(m, seg, start + contentWords, boundsDetail);
+      chargeWords(m, contentWords + 1);
       const data = m.segs[seg]!.data;
       const tagLo = loOf(data, start);
       if (kindOf(tagLo) !== WireKind.Struct) {
@@ -1095,7 +1097,6 @@ function finishList(
           `expected actualSize <= wordCount [${actual} <= ${contentWords}]; Struct list pointer's elements overran size. ${OUT_OF_BOUNDS_DETAIL}`,
         );
       }
-      chargeWords(m, contentWords + 1);
       if (copyReadLog.reads === null) {
         chargeCopyWords(m, contentWords - actual + (step === 0 ? nelem : 0));
       } else {
