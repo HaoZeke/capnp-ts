@@ -27,6 +27,12 @@ const SMALL = "00000000010001008877665544332211010000001a0000000102030000000000"
 const OVERRUN = "0000000000000100010000000f00000008000000010000000500000000000000";
 // Root struct whose pointer is a 1 word composite list with a byte list pointer as its tag.
 const TAG_NOT_STRUCT = "0000000000000100010000000f00000005000000020000000500000000000000";
+// A capability pointer as the root.
+const CAP_ROOT = "0300000000000000";
+// Root struct of 1 data word and 2 capability pointers.
+const CAP_FIELDS = "0000000001000200090000000000000003000000000000000300000001000000";
+const NESTING =
+  "error expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.";
 const TRAVERSAL = "error Exceeded message traversal limit.  See capnp::ReaderOptions.";
 
 describe("root pointer charge", () => {
@@ -56,6 +62,33 @@ describe("canonicalize charges a struct list before checking its tag", () => {
   test("a tag that is not a struct is reported after the list is charged", () => {
     expect(run(TAG_NOT_STRUCT, 5)).toBe(
       "error expected elementTag->kind() == WirePointer::STRUCT [1 == 0]; Don't know how to handle non-STRUCT inline composite. [left 0]",
+    );
+  });
+});
+
+describe("a capability read as a struct or a list checks the nesting limit first", () => {
+  test("a capability root read as a struct at nesting limit 0", () => {
+    const msg = Message.fromSegments([bytes(CAP_ROOT)], { traversalWords: 10, depthLimit: 0 });
+    expect(outcome(msg, () => msg.root("struct"))).toBe(`${NESTING} [left 8]`);
+  });
+
+  test("a capability field read as a struct at nesting limit 1", () => {
+    const msg = Message.fromSegments([bytes(CAP_FIELDS)], { traversalWords: 20, depthLimit: 1 });
+    const root = msg.root("struct");
+    expect(outcome(msg, () => root.getP(0, "struct"))).toBe(`${NESTING} [left 15]`);
+  });
+
+  test("a capability field read as a list at nesting limit 1", () => {
+    const msg = Message.fromSegments([bytes(CAP_FIELDS)], { traversalWords: 20, depthLimit: 1 });
+    const root = msg.root("struct");
+    expect(outcome(msg, () => root.getP(1, "list"))).toBe(`${NESTING} [left 15]`);
+  });
+
+  test("below the limit the kind is checked", () => {
+    const msg = Message.fromSegments([bytes(CAP_FIELDS)], { traversalWords: 20, depthLimit: 2 });
+    const root = msg.root("struct");
+    expect(outcome(msg, () => root.getP(0, "struct"))).toBe(
+      "error expected ref->kind() == WirePointer::STRUCT [3 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected. [left 15]",
     );
   });
 });

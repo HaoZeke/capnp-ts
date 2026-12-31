@@ -896,12 +896,13 @@ function resolveWord(
   // struct or list. Text and data stay at the caller's depth.
   // AnyPointer is typed after the landing is known, so a byte blob is not charged
   // before a far hop the way a struct or list read is.
-  // A plain read of a capability does not consult the limit. The copy walk
-  // does: a capability at the limit is "Message is too deeply-nested."
+  // A plain read of a capability does not consult the limit. A struct or list
+  // read checks it before the kind, and the copy walk checks it too: a
+  // capability at the limit is "Message is too deeply-nested."
   if (
     depth >= m.depthLimit &&
     expected !== "any" &&
-    (kind !== WireKind.Cap || expected === "copy")
+    (kind !== WireKind.Cap || expected === "copy" || expected === "struct" || expected === "list")
   ) {
     if (expected === "list" || expected === "struct") {
       readFault(m, expected, "DEPTH", nestingLimitMessage(m.depthLimit - depth), nestingLine(expected));
