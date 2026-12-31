@@ -15,6 +15,7 @@ authors:
 license: MIT
 version: 0.3.0
 date-released: "2026-12-31"
+doi: "10.5281/zenodo.25821930"
 identifiers:
   - type: doi
     value: "10.5281/zenodo.25821930"
