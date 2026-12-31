@@ -69,6 +69,26 @@ export function readCopyChild(parent: Ptr, index: number, fromList: boolean): Pt
   return recoveringCopyRead(() => (fromList ? parent.listGetP(index, "copy") : parent.getP(index, "copy")));
 }
 
+/**
+ * `readCopyChild` with `copyOnly` set on the parent's message, as
+ * `withCopyOnly` sets it, for the per-pointer reads of a recovering deep copy.
+ */
+export function readCopyOnlyChild(parent: Ptr, index: number, fromList: boolean): Ptr {
+  const m = parent.msg;
+  const prev = m.copyOnly;
+  const recovering = sizeWalkState.recovering;
+  m.copyOnly = true;
+  sizeWalkState.recovering = true;
+  copyOnlyMessages.push(m);
+  try {
+    return fromList ? parent.listGetP(index, "copy") : parent.getP(index, "copy");
+  } finally {
+    copyOnlyMessages.pop();
+    sizeWalkState.recovering = recovering;
+    m.copyOnly = prev;
+  }
+}
+
 /** Run `read`, a copy read of one pointer, as `readCopyChild` runs its read. */
 export function recoveringCopyRead(read: () => Ptr): Ptr {
   const recovering = sizeWalkState.recovering;

@@ -19,7 +19,7 @@ import {
   listStepBits,
   primitiveBodySize,
 } from "./kinds.ts";
-import { readCopyChild, withCopyOnly } from "./copy-reads.ts";
+import { readCopyOnlyChild } from "./copy-reads.ts";
 import { Ptr } from "./message.ts";
 import {
   BuilderPointer,
@@ -105,7 +105,7 @@ function copyChild(
     deepCopyPtrToSlot(builder, slot, fromList ? parent.listGetP(index) : parent.getP(index), depth);
     return;
   }
-  deepCopyPtrToSlot(builder, slot, withCopyOnly(m, () => readCopyChild(parent, index, fromList)), depth);
+  deepCopyPtrToSlot(builder, slot, readCopyOnlyChild(parent, index, fromList), depth);
 }
 
 function copyStructData(
