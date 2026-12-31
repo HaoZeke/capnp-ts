@@ -1,0 +1,84 @@
+/**
+ * Recovering canonicalize where capnp 1.6.1 records an error and still copies:
+ * a root it cannot read. Expected lines were printed by
+ * message-size-oracle.c++ (step `canonhex`, REC=1) linked against capnp 1.6.1.
+ */
+import { describe, expect, test } from "bun:test";
+import { Message, canonicalize } from "../src/index.ts";
+
+function bytes(hex: string): Uint8Array {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(2 * i, 2 * i + 2), 16);
+  return out;
+}
+
+function hexOf(b: Uint8Array): string {
+  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+function run(mode: "seg" | "flat", hex: string, traversalWords: number, depthLimit: number, steps: number): string[] {
+  const records: string[] = [];
+  const onRecoverable = (e: { description: string; location: string }) =>
+    void records.push(`${e.description} @ ${e.location}`);
+  const msg =
+    mode === "seg"
+      ? Message.fromSegments([bytes(hex)], { traversalWords, depthLimit })
+      : Message.fromFlat(bytes(hex), { traversalWords, depthLimit, onRecoverable });
+  msg.onRecoverable = onRecoverable;
+  const out: string[] = [];
+  for (let i = 0; i < steps; i++) {
+    let res: string;
+    try {
+      res = hexOf(canonicalize(msg));
+    } catch (e) {
+      res = `error ${(e as Error).message}`;
+    }
+    out.push(`canonhex ${res} [left ${msg.remainingTraversal()}] {${records.splice(0).join(" | ")}}`);
+  }
+  return out;
+}
+
+const TRAVERSAL = "Exceeded message traversal limit.  See capnp::ReaderOptions. @ capnp/arena.c++:153";
+const NO_ROOT =
+  "expected segment != nullptr && segment->checkObject(segment->getStartPtr(), ONE * WORDS); Message did not contain a root pointer. @ capnp/message.c++:99";
+const ROOT_OOB = "expected WireHelpers::boundsCheck(segment, location, POINTER_SIZE_IN_WORDS); Root location out-of-bounds.";
+const EMPTY = "fcffffff00000000";
+
+// Root struct of 1 data word and 1 pointer to a 3 byte list.
+const SMALL = "00000000010001008877665544332211010000001a0000000102030000000000";
+
+describe("canonicalize of a root it cannot read with onRecoverable like capnp 1.6.1", () => {
+  const cases: [string, "seg" | "flat", string, number, number, string[]][] = [
+    [
+      "a budget of 0 copies the empty struct, twice",
+      "seg",
+      SMALL,
+      0,
+      64,
+      [`canonhex ${EMPTY} [left 0] {${TRAVERSAL} | ${NO_ROOT}}`, `canonhex ${EMPTY} [left 0] {${TRAVERSAL} | ${NO_ROOT}}`],
+    ],
+    [
+      "a budget of 1 throws, then copies the empty struct",
+      "seg",
+      SMALL,
+      1,
+      64,
+      [`canonhex error ${ROOT_OOB} [left 0] {${TRAVERSAL}}`, `canonhex ${EMPTY} [left 0] {${TRAVERSAL} | ${NO_ROOT}}`],
+    ],
+    ["an empty first segment", "flat", "0000000000000000", 100, 64, [`canonhex ${EMPTY} [left 100] {${NO_ROOT}}`]],
+    [
+      "a frame that ends in the first segment",
+      "flat",
+      "0000000005000000",
+      100,
+      64,
+      [
+        `canonhex ${EMPTY} [left 100] {expected array.size() - offset >= segmentSize [0 >= 5]; Message ends prematurely in first segment. @ capnp/serialize.c++:58 | ${NO_ROOT}}`,
+      ],
+    ],
+  ];
+
+  test.each(cases)("%s", (_name, mode, hex, traversalWords, depthLimit, expected) => {
+    expect(run(mode, hex, traversalWords, depthLimit, expected.length)).toEqual(expected);
+  });
+});

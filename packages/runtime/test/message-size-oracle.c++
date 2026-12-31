@@ -6,6 +6,7 @@
 //   total      getRoot<AnyStruct>().totalSize()
 //   target     getRoot<AnyPointer>().targetSize()
 //   canon      getRoot<AnyStruct>().canonicalize(), prints words
+//   canonhex   getRoot<AnyStruct>().canonicalize(), prints the bytes in hex
 //   ptarget:i  getRoot<AnyStruct>().getPointerSection()[i].targetSize()
 //   stotal:i   getRoot<AnyStruct>().getPointerSection()[i].getAs<AnyStruct>().totalSize()
 //   ltotal:i   getRoot<AnyStruct>().getPointerSection()[i].getAs<AnyList>().totalSize()
@@ -113,6 +114,15 @@ static std::string run(capnp::MessageReader& reader, const std::string& step) {
     return sz(reader.getRoot<capnp::AnyPointer>().targetSize());
   } else if (op == "canon") {
     return std::to_string(reader.getRoot<capnp::AnyStruct>().canonicalize().size());
+  } else if (op == "canonhex") {
+    auto words = reader.getRoot<capnp::AnyStruct>().canonicalize();
+    static const char* digits = "0123456789abcdef";
+    std::string hex;
+    for (auto b: words.asBytes()) {
+      hex += digits[b >> 4];
+      hex += digits[b & 15];
+    }
+    return hex;
   } else if (op == "ptarget") {
     return sz(field().targetSize());
   } else if (op == "stotal") {

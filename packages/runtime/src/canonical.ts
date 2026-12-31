@@ -351,16 +351,22 @@ function writeListToSlot(
  *
  * With an `onRecoverable` handler on `message`, a pointer below the root that
  * capnp-C++ cannot copy is reported there and written as null, as capnp-C++
- * does. When that leaves the result out of canonical form, canonicalize
- * throws `CapnpError("CANONICAL")` with the text of the C++ assertion
+ * does. A missing root pointer, or a root word the traversal budget cannot
+ * pay for, is reported and the root copies as the empty struct. When a null
+ * pointer leaves the result out of canonical form, canonicalize throws
+ * `CapnpError("CANONICAL")` with the text of the C++ assertion
  * `expected builder.isCanonical()` after the reports.
  */
 export function canonicalize(
   message: Message,
   limits?: { traversalWords?: number; depthLimit?: number },
 ): Uint8Array {
-  // Without a root pointer `root` throws the C++ text before a reader is made.
-  if (message.segmentCount === 0 || message.segWords(0) === 0) strictRoot(message);
+  // Without a root pointer `root` throws the C++ text before a reader is made,
+  // or reports it and reads the empty struct that C++ copies.
+  if (message.segmentCount === 0 || message.segWords(0) === 0) {
+    message.root("struct");
+    return emptyStructRoot();
+  }
   if (limits !== undefined) {
     // Explicit limits read a fresh Message over the same segment bodies and
     // leave the caller's traversal budget alone.
@@ -403,19 +409,11 @@ function callHandler(handler: (error: RecoverableReadError) => void, error: Reco
   }
 }
 
-/**
- * `root("struct")`, except that a missing root pointer or a traversal budget
- * the root word cannot pay for throws even with `onRecoverable` set:
- * canonicalize does not make a message out of a root it could not read.
- */
-function strictRoot(m: Message): Ptr {
-  const handler = m.onRecoverable;
-  if (m.segmentCount === 0 || m.segWords(0) === 0 || m.traversalLeft < 2) m.onRecoverable = undefined;
-  try {
-    return m.root("struct");
-  } finally {
-    m.onRecoverable = handler;
-  }
+/** The canonical form of the empty struct: a root pointer with offset -1. */
+function emptyStructRoot(): Uint8Array {
+  const out = new Uint8Array(WORD_BYTES);
+  storeU64(out, 0, wpMakeStruct(-1, 0, 0));
+  return out;
 }
 
 /**
@@ -529,7 +527,7 @@ function cppCopy(
 
 function canonicalCopy(fresh: Message, bufferWords?: number): Uint8Array {
   // `getRoot<AnyStruct>` rejects another kind before it reads the object.
-  const root = strictRoot(fresh);
+  const root = fresh.root("struct");
   const b = new CanonBuilder(Math.max(64, estimateWords(fresh)));
   const rootWord = b.alloc(1);
   // StructReader::canonicalize of a null struct is the empty-struct pointer.

@@ -251,21 +251,32 @@ describe("root with onRecoverable", () => {
     return recorded;
   }
 
-  test("a root the budget cannot pay for still throws", () => {
-    for (const traversalWords of [0, 1]) {
-      const msg = Message.fromSegments([bytes(SMALL)], { traversalWords });
-      const recorded = recovering(msg);
-      expect(() => canonicalize(msg)).toThrow("Exceeded message traversal limit.  See capnp::ReaderOptions.");
-      expect(recorded).toEqual([]);
-      expect(msg.remainingTraversal()).toBe(0);
-    }
+  // capnp 1.6.1 records the read and the missing root, then copies the empty
+  // struct, unless the budget pays for the root word and not its target.
+  test("a root the budget cannot pay for copies the empty struct, or throws at a budget of 1", () => {
+    const traversal = "Exceeded message traversal limit.  See capnp::ReaderOptions.";
+    const noRoot =
+      "expected segment != nullptr && segment->checkObject(segment->getStartPtr(), ONE * WORDS); Message did not contain a root pointer.";
+    const empty = Message.fromSegments([bytes(SMALL)], { traversalWords: 0 });
+    const emptyRecorded = recovering(empty);
+    expect(canonicalize(empty)).toEqual(bytes("fcffffff00000000"));
+    expect(emptyRecorded).toEqual([traversal, noRoot]);
+    expect(empty.remainingTraversal()).toBe(0);
+
+    const one = Message.fromSegments([bytes(SMALL)], { traversalWords: 1 });
+    const oneRecorded = recovering(one);
+    expect(() => canonicalize(one)).toThrow("Root location out-of-bounds.");
+    expect(oneRecorded).toEqual([traversal]);
+    expect(one.remainingTraversal()).toBe(0);
   });
 
-  test("a message without a root pointer still throws", () => {
+  test("a message without a root pointer copies the empty struct", () => {
     const msg = Message.fromFlat(bytes("0000000000000000"));
     const recorded = recovering(msg);
-    expect(() => canonicalize(msg)).toThrow("Message did not contain a root pointer.");
-    expect(recorded).toEqual([]);
+    expect(canonicalize(msg)).toEqual(bytes("fcffffff00000000"));
+    expect(recorded).toEqual([
+      "expected segment != nullptr && segment->checkObject(segment->getStartPtr(), ONE * WORDS); Message did not contain a root pointer.",
+    ]);
   });
 });
 
