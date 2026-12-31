@@ -45,13 +45,21 @@ const golden = readFileSync(join(here, "golden", "list-recover-161.txt"), "utf8"
 const FIELDS = ["u32", "u32d", "texts", "name", "inner", "elems", "root-as-u32"] as const;
 type Field = (typeof FIELDS)[number];
 
-const cases: { name: string; hex: string }[] = [];
+/** A case of the oracle file, with the C++ `ReaderOptions` it was read with. */
+type Case = { name: string; hex: string; traversalWords?: number; depthLimit?: number };
+const cases: Case[] = [];
 const expected = new Map<string, string>();
 for (const line of golden.split("\n")) {
   if (line === "") continue;
   if (line.startsWith("case ")) {
-    const [, name, hex] = line.split(" ");
-    cases.push({ name: name!, hex: hex! });
+    const [, name, hex, ...opts] = line.split(" ");
+    const c: Case = { name: name!, hex: hex! };
+    for (const opt of opts) {
+      const [key, value] = opt.split("=");
+      if (key === "traversal") c.traversalWords = Number(value);
+      if (key === "nesting") c.depthLimit = Number(value);
+    }
+    cases.push(c);
     continue;
   }
   const colon = line.indexOf(": ");
@@ -193,8 +201,8 @@ const ptrReader: Reader = (msg, field) => {
 };
 
 /** The oracle's line for `field`: the value or `err <description>`, then the records. */
-function run(hex: string, recover: boolean, read: Reader, field: Field): string {
-  const msg = Message.fromFlat(flatOf(hex));
+function run(c: Case, recover: boolean, read: Reader, field: Field): string {
+  const msg = Message.fromFlat(flatOf(c.hex), { traversalWords: c.traversalWords, depthLimit: c.depthLimit });
   const seen: string[] = [];
   if (recover) msg.onRecoverable = (e) => seen.push(e.description);
   let out: string;
@@ -209,11 +217,12 @@ function run(hex: string, recover: boolean, read: Reader, field: Field): string 
 
 describe("list schema mismatches like capnp 1.6.1", () => {
   test("the oracle file has every case", () => {
-    expect(cases.length).toBe(33);
-    expect(expected.size).toBe(33 * 2 * FIELDS.length);
+    expect(cases.length).toBe(45);
+    expect(expected.size).toBe(45 * 2 * FIELDS.length);
   });
 
-  for (const { name, hex } of cases) {
+  for (const c of cases) {
+    const { name } = c;
     for (const mode of ["strict", "recover"] as const) {
       for (const [path, read] of [
         ["dynamic", dynamicReader],
@@ -222,7 +231,7 @@ describe("list schema mismatches like capnp 1.6.1", () => {
         test(`${name} ${mode} through the ${path} getters`, () => {
           for (const field of FIELDS) {
             const want = expected.get(`${name} ${mode} ${field}`);
-            expect(`${field}: ${run(hex, mode === "recover", read, field)}`).toBe(`${field}: ${want}`);
+            expect(`${field}: ${run(c, mode === "recover", read, field)}`).toBe(`${field}: ${want}`);
           }
         });
       }
@@ -273,6 +282,13 @@ describe("a malformed list pointer on every list read path", () => {
     ["elems-overrun", "elems"],
     ["elems-tag-list", "elems"],
     ["elems-oob", "elems"],
+    ["nest1", "u32"],
+    ["trav-u32", "u32"],
+    ["trav-void", "u32"],
+    ["trav-far", "u32"],
+    ["trav-dfar", "u32"],
+    ["trav-zero-structs", "elems"],
+    ["trav-composite", "elems"],
   ];
   const paths: [string, (root: Ptr, index: number, size: number) => number][] = [
     ["getP", (r, i) => r.getP(i, "list").listLen()],
@@ -291,10 +307,11 @@ describe("a malformed list pointer on every list read path", () => {
     for (const [path, read] of paths) {
       if (field === "elems" && path.startsWith("list")) continue;
       test(`${name} through ${path}`, () => {
-        expect(() => read(Message.fromFlat(flatOf(c.hex)).root(), index, size)).toThrow(
+        const opts = { traversalWords: c.traversalWords, depthLimit: c.depthLimit };
+        expect(() => read(Message.fromFlat(flatOf(c.hex), opts).root(), index, size)).toThrow(
           cut(strict.slice("err ".length)),
         );
-        const msg = Message.fromFlat(flatOf(c.hex));
+        const msg = Message.fromFlat(flatOf(c.hex), opts);
         const seen: string[] = [];
         msg.onRecoverable = (e) => seen.push(`[${cut(e.description)}]`);
         const value = read(msg.root(), index, size);
@@ -316,4 +333,43 @@ describe("a malformed list pointer on every list read path", () => {
     expect(`1:[], rec ${seen[0]}`).toBe(rec);
     expect(seen.length).toBe(2);
   });
+});
+
+describe("repeated recovering reads of an amplified list", () => {
+  // The trav-void message with 2^29 - 1 elements in its List(Void). Each
+  // read asks for more words than the limit leaves, so it charges nothing.
+  const base = cases.find((c) => c.name === "trav-void")!.hex;
+  const flat = flatOf(base.replace("401f0000", "f8ffffff"));
+  const READS = 100_000;
+
+  for (const [path, open] of [
+    ["Ptr", (msg: Message) => {
+      const root = msg.root();
+      return () => root.getP(0, "list", ElemSize.FourBytes).listLen();
+    }],
+    ["dynamic", (msg: Message) => {
+      const root = readDynamicRoot(msg, holder);
+      return () => root.get("u32").asList().size();
+    }],
+  ] as const) {
+    test(`${READS} reads through the ${path} getters stay bounded`, () => {
+      const msg = Message.fromFlat(flat, { traversalWords: 1000 });
+      let records = 0;
+      msg.onRecoverable = () => {
+        records++;
+      };
+      const read = open(msg);
+      const left = msg.remainingTraversal();
+      Bun.gc(true);
+      const heap = process.memoryUsage().heapUsed;
+      const t0 = performance.now();
+      for (let i = 0; i < READS; i++) expect(read()).toBe(0);
+      const ms = performance.now() - t0;
+      Bun.gc(true);
+      expect(records).toBe(2 * READS);
+      expect(msg.remainingTraversal()).toBe(left);
+      expect(ms).toBeLessThan(5000);
+      expect(process.memoryUsage().heapUsed - heap).toBeLessThan(16 * 1024 * 1024);
+    });
+  }
 });

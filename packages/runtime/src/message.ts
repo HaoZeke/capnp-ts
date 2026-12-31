@@ -317,12 +317,7 @@ export class Message {
   }
 
   charge(words: number): void {
-    if (words > this.traversalLeft) {
-      throw new CapnpError(
-        "TRAVERSAL",
-        "Exceeded message traversal limit.  See capnp::ReaderOptions.",
-      );
-    }
+    if (words > this.traversalLeft) throw new CapnpError("TRAVERSAL", TRAVERSAL_MSG);
     this.traversalLeft -= words;
   }
 
@@ -676,6 +671,41 @@ function readFault(
   return false;
 }
 
+const TRAVERSAL_MSG = "Exceeded message traversal limit.  See capnp::ReaderOptions.";
+const AMPLIFIED_VOID = kjExpected(
+  "amplifiedRead(segment, elementCount * (ONE * WORDS / ELEMENTS))",
+  "Message contains amplified list pointer.",
+);
+const AMPLIFIED_STRUCTS = kjExpected(
+  "amplifiedRead(segment, size * (ONE * WORDS / ELEMENTS))",
+  "Message contains amplified list pointer.",
+);
+
+/**
+ * Charge `words` for a read that `readFault` may recover. Past the limit,
+ * capnp-C++ `ReadLimiter::canRead` charges nothing and reports the limit,
+ * then the check that called it fails with `description`.
+ */
+function chargeRead(
+  m: Message,
+  words: number,
+  expected: Expect | undefined,
+  description: string,
+  line: number,
+): boolean {
+  const handler = m.onRecoverable;
+  if (
+    words <= m.traversalLeft ||
+    handler === undefined ||
+    (expected !== "list" && expected !== "text" && expected !== "data")
+  ) {
+    chargeWords(m, words);
+    return true;
+  }
+  handler({ description: TRAVERSAL_MSG, location: "capnp/arena.c++:153" });
+  return readFault(m, expected, "BOUNDS", description, line);
+}
+
 /** `boundsWord` for a read that `readFault` may recover. */
 function wordInBounds(
   m: Message,
@@ -819,6 +849,10 @@ function resolveWord(
     expected !== "any" &&
     (kind !== WireKind.Cap || expected === "copy")
   ) {
+    if (expected === "list") {
+      readFault(m, expected, "DEPTH", DEPTH_MSG, 2277);
+      return Ptr.nullPtr(m, seg, word, depth);
+    }
     enforceNesting(m, depth, expected);
   }
   if (kind === WireKind.Far) {
@@ -839,7 +873,7 @@ function resolveWord(
       ) {
         return Ptr.nullPtr(m, seg, word, depth);
       }
-      m.charge(2);
+      if (!chargeRead(m, 2, expected, FAR_OOB, 587)) return Ptr.nullPtr(m, seg, word, depth);
       if (expected === "copy") chargeCopyWords(m, 2);
       const target = m.segs[tseg]!.data;
       const pad = loOf(target, toff);
@@ -906,8 +940,9 @@ function resolveWord(
       readFault(m, expected, "SEGMENT", FAR_UNKNOWN, 580);
       return Ptr.nullPtr(m, seg, word, depth);
     }
-    if (!wordInBounds(m, tseg, toff, expected, FAR_OOB, 587)) return Ptr.nullPtr(m, seg, word, depth);
-    m.charge(1);
+    if (!wordInBounds(m, tseg, toff, expected, FAR_OOB, 587) || !chargeRead(m, 1, expected, FAR_OOB, 587)) {
+      return Ptr.nullPtr(m, seg, word, depth);
+    }
     if (expected === "copy") chargeCopyWords(m, 1);
     return resolveWord(m, tseg, toff, depth, true, expected);
   }
@@ -1030,7 +1065,7 @@ function finishList(
     ) {
       return Ptr.nullPtr(m, seg, start, depth);
     }
-    chargeWords(m, contentWords + 1);
+    if (!chargeRead(m, contentWords + 1, expected, boundsDetail, 2302)) return Ptr.nullPtr(m, seg, start, depth);
     const data = m.segs[seg]!.data;
     const tagLo = loOf(data, start);
     const tagHi = hiOf(data, start);
@@ -1060,10 +1095,10 @@ function finishList(
       );
       return Ptr.nullPtr(m, seg, start, depth);
     }
-    if (step === 0) {
-      // Zero-sized structs carry no words. The reader charges one word per
-      // element so the count cannot outrun the traversal limit.
-      chargeWords(m, nelem);
+    // Zero-sized structs carry no words. The reader charges one word per
+    // element so the count cannot outrun the traversal limit.
+    if (step === 0 && !chargeRead(m, nelem, expected, AMPLIFIED_STRUCTS, 2326)) {
+      return Ptr.nullPtr(m, seg, start, depth);
     }
     return Ptr.list(m, seg, start + 1, esize, nelem, dwords, pwords, step, depth);
   }
@@ -1072,7 +1107,7 @@ function finishList(
     // The reader and copyPointer charge one word per void element so a huge
     // count cannot slip past the traversal limit. totalSize charges nothing.
     if (copy) chargeCopyWords(m, wireCount);
-    else chargeWords(m, wireCount);
+    else if (!chargeRead(m, wireCount, expected, AMPLIFIED_VOID, 2399)) return Ptr.nullPtr(m, seg, start, depth);
     return Ptr.list(m, seg, start, esize, wireCount, 0, 0, 0, depth);
   }
 
@@ -1085,7 +1120,7 @@ function finishList(
     ) {
       return Ptr.nullPtr(m, seg, start, depth);
     }
-    chargeWords(m, words);
+    if (!chargeRead(m, words, expected, boundsDetail, line)) return Ptr.nullPtr(m, seg, start, depth);
     if (copy) recordCopyObject(words, words);
   }
   return Ptr.list(m, seg, start, esize, wireCount, 0, 0, 0, depth);
@@ -1486,7 +1521,7 @@ export class Ptr {
       if (listOfSize(this.msg, list, elementSize)) return list;
       // A default that fails the check is not read again, as in C++.
       if (list.msg !== this.msg) return Ptr.nullPtr(this.msg, this.seg, 0, OPEN_DEPTH);
-      const dflt = this.finishDefault(fallback, this.depth < 0);
+      const dflt = this.finishDefault(fallback, this.depth < 0, "list");
       return dflt.kind === PtrKind.Null || listOfSize(this.msg, dflt, elementSize)
         ? dflt
         : Ptr.nullPtr(this.msg, this.seg, 0, OPEN_DEPTH);
@@ -1534,28 +1569,36 @@ export class Ptr {
   }
 
   private readNested(index: number, expected: "struct" | "list", fallback: Ptr | null): Ptr {
-    if (this.kind === PtrKind.Null) return this.finishDefault(fallback, true);
+    if (this.kind === PtrKind.Null) return this.finishDefault(fallback, true, expected);
     assertCapnp(this.kind === PtrKind.Struct, "KIND");
-    if (index < 0 || index >= this.pwords) return this.finishDefault(fallback, true);
+    if (index < 0 || index >= this.pwords) return this.finishDefault(fallback, true, expected);
     const wordIndex = this.word + this.dwords + index;
     boundsWord(this.msg, this.seg, wordIndex);
     const data = this.msg.segs[this.seg]!.data;
     if ((loOf(data, wordIndex) | hiOf(data, wordIndex)) === 0) {
-      return this.finishDefault(fallback, this.depth < 0);
+      return this.finishDefault(fallback, this.depth < 0, expected);
     }
     const p = resolveWord(this.msg, this.seg, wordIndex, this.childDepth(), false, expected);
-    // A non-zero word resolves to null only after a reported kind mismatch.
-    if (p.kind === PtrKind.Null) return this.finishDefault(fallback, this.depth < 0);
+    // A non-zero word resolves to null only after a reported fault.
+    if (p.kind === PtrKind.Null) return this.finishDefault(fallback, this.depth < 0, expected);
     return p;
   }
 
-  /** `open` is C++ nestingLimit 0x7fffffff, applied before the check. */
-  private finishDefault(fallback: Ptr | null, open: boolean): Ptr {
+  /**
+   * `open` is C++ nestingLimit 0x7fffffff, applied before the check. A list
+   * default past the nesting limit is reported as C++ reports it, and reads
+   * as an empty list once recovered.
+   */
+  private finishDefault(fallback: Ptr | null, open: boolean, expected?: "struct" | "list"): Ptr {
     if (fallback === null || (fallback.kind !== PtrKind.Struct && fallback.kind !== PtrKind.List)) {
       return Ptr.nullPtr(this.msg, this.seg, 0, OPEN_DEPTH);
     }
     if (open) return Ptr.viewed(fallback, OPEN_DEPTH);
     const depth = this.depth + 1;
+    if (expected === "list" && depth >= this.msg.depthLimit) {
+      readFault(this.msg, expected, "DEPTH", DEPTH_MSG, 2277);
+      return Ptr.nullPtr(this.msg, this.seg, 0, OPEN_DEPTH);
+    }
     enforceNesting(this.msg, depth);
     return Ptr.viewed(fallback, depth, this.msg.depthLimit);
   }

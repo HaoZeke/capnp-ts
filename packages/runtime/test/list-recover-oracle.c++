@@ -59,11 +59,12 @@ static std::string field(F f) {
   return out;
 }
 
-static void readMode(const char* name, Words& m, Recorder* rec) {
+static void readMode(const char* name, Words& m, Recorder* rec, ReaderOptions opts) {
   kj::ArrayPtr<const word> seg = kj::arrayPtr(reinterpret_cast<const word*>(m.w.data()), m.w.size());
-  SegmentArrayMessageReader reader(kj::arrayPtr(&seg, 1));
+  auto segs = kj::arrayPtr(&seg, 1);
   const char* modeName = rec ? "recover" : "strict";
-  auto h = reader.getRoot<Holder>();
+  // Each field is read from a reader of its own, so the traversal budget of
+  // one field does not depend on the reads before it.
   auto emit = [&](const char* f, std::string v) {
     printf("%s %s %s: %s", name, modeName, f, v.c_str());
     if (rec && !rec->seen.empty()) {
@@ -73,21 +74,27 @@ static void readMode(const char* name, Words& m, Recorder* rec) {
     }
     printf("\n");
   };
+  auto read = [&](auto f) {
+    return field([&]() {
+      SegmentArrayMessageReader reader(segs, opts);
+      return f(reader.getRoot<Holder>());
+    });
+  };
   auto u32s = [](List<uint32_t>::Reader l) {
     std::string s = std::to_string(l.size()) + ":";
     for (auto v : l) s += std::to_string(v) + ",";
     return s;
   };
-  emit("u32", field([&]() { return u32s(h.getU32()); }));
-  emit("u32d", field([&]() { return u32s(h.getU32d()); }));
-  emit("texts", field([&]() {
+  emit("u32", read([&](Holder::Reader h) { return u32s(h.getU32()); }));
+  emit("u32d", read([&](Holder::Reader h) { return u32s(h.getU32d()); }));
+  emit("texts", read([&](Holder::Reader h) {
     auto l = h.getTexts();
     std::string s = std::to_string(l.size()) + ":";
     for (auto t : l) s += "t" + hex(t.asBytes()) + ",";
     return s;
   }));
-  emit("name", field([&]() { return "t" + hex(h.getName().asBytes()); }));
-  emit("inner", field([&]() {
+  emit("name", read([&](Holder::Reader h) { return "t" + hex(h.getName().asBytes()); }));
+  emit("inner", read([&](Holder::Reader h) {
     auto l = h.getInner();
     std::string s = std::to_string(l.size()) + ":";
     for (auto i : l) {
@@ -97,22 +104,31 @@ static void readMode(const char* name, Words& m, Recorder* rec) {
     }
     return s;
   }));
-  emit("elems", field([&]() {
+  emit("elems", read([&](Holder::Reader h) {
     auto l = h.getElems();
     std::string s = std::to_string(l.size()) + ":";
     for (auto e : l) s += "(" + std::to_string(e.getA()) + ",t" + hex(e.getT().asBytes()) + "),";
     return s;
   }));
-  emit("root-as-u32", field([&]() { return u32s(reader.getRoot<List<uint32_t>>()); }));
+  emit("root-as-u32", field([&]() {
+    SegmentArrayMessageReader reader(segs, opts);
+    return u32s(reader.getRoot<List<uint32_t>>());
+  }));
 }
 
-static void readCase(const char* name, Words& m) {
+// `traversal` and `nesting` are ReaderOptions; 0 keeps the default.
+static void readCase(const char* name, Words& m, uint64_t traversal = 0, int nesting = 0) {
+  ReaderOptions opts;
+  if (traversal) opts.traversalLimitInWords = traversal;
+  if (nesting) opts.nestingLimit = nesting;
   printf("case %s ", name);
   for (auto w : m.w) printf("%016llx", (unsigned long long)__builtin_bswap64(w));
+  if (traversal) printf(" traversal=%llu", (unsigned long long)traversal);
+  if (nesting) printf(" nesting=%d", nesting);
   printf("\n");
-  readMode(name, m, nullptr);
+  readMode(name, m, nullptr, opts);
   Recorder rec;
-  readMode(name, m, &rec);
+  readMode(name, m, &rec, opts);
 }
 
 static Words holder() {
@@ -230,6 +246,69 @@ int main() {
     m.w[tag] = ((uint64_t)(1 << 16 | 1) << 32) | (1 << 2);
     m.list(tag + 2, m.w.size(), 2, 100);
     readCase("elems-text-oob", m);
+  }
+  {
+    m = holder();
+    m.list(1, m.add({0x0000000200000001ull}), 4, 2);
+    m.list(5, m.add({0}), 6, 1);
+    m.list(6, m.add({0}), 7, 0);
+    readCase("nest1", m, 0, 1);
+  }
+  m = holder(); m.list(2, m.add({3}), 4, 1); readCase("nest1-u32d", m, 0, 1);
+  {
+    m = holder();
+    size_t l = m.add({0});
+    m.list(5, l, 6, 1);
+    m.list(l, m.add({0x05}), 2, 1);
+    readCase("nest2-inner", m, 0, 2);
+  }
+  m = holder(); m.list(1, m.add({0x0000000200000001ull, 0x0000000400000003ull}), 4, 4); readCase("trav-u32", m, 9);
+  m = holder(); m.list(4, m.add({bytesWord("hello\0", 6)}), 2, 6); readCase("trav-text", m, 8);
+  m = holder(); m.list(1, m.add({}), 0, 1000); readCase("trav-void", m, 9);
+  {
+    m = holder();
+    size_t tag = m.add({0});
+    m.list(6, tag, 7, 0);
+    m.w[tag] = (uint64_t)1000 << 2;
+    readCase("trav-zero-structs", m, 9);
+  }
+  {
+    m = holder();
+    size_t tag = m.add({0, 1, 2});
+    m.list(6, tag, 7, 2);
+    m.w[tag] = ((uint64_t)1 << 32) | (2 << 2);
+    readCase("trav-composite", m, 10);
+  }
+  {
+    m = holder();
+    size_t pad = m.add({0});
+    m.w[1] = (uint64_t)pad << 3 | 2;
+    m.list(pad, m.add({0x0000000200000001ull}), 4, 2);
+    readCase("trav-far", m, 8);
+  }
+  {
+    m = holder();
+    size_t pad = m.add({0, 0});
+    m.w[1] = (uint64_t)pad << 3 | 6;
+    size_t body = m.add({0x0000000200000001ull});
+    m.w[pad] = (uint64_t)body << 3 | 2;
+    m.w[pad + 1] = (uint64_t)(2 << 3 | 4) << 32 | 1;
+    readCase("trav-dfar", m, 9);
+  }
+  {
+    m = holder();
+    size_t l = m.add({0});
+    m.list(5, l, 6, 1);
+    m.list(l, m.add({0x0807060504030201ull}), 2, 8);
+    readCase("trav-inner", m, 9);
+  }
+  {
+    m = holder();
+    size_t l = m.add({0, 0});
+    m.list(3, l, 6, 2);
+    m.list(l, m.add({bytesWord("abcdefgh", 8), bytesWord("ijklmnop", 8), 0}), 2, 17);
+    m.list(l + 1, m.add({bytesWord("ok\0", 3)}), 2, 3);
+    readCase("trav-texts", m, 11);
   }
   return 0;
 }
