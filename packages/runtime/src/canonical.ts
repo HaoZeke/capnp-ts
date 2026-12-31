@@ -387,6 +387,23 @@ export function canonicalize(
 }
 
 /**
+ * Call the caller's `onRecoverable` handler with the state of this walk set
+ * aside, so that a canonicalize inside the handler starts from the defaults.
+ */
+function callHandler(handler: (error: RecoverableReadError) => void, error: RecoverableReadError): void {
+  const walk = copyOnlyWalk;
+  const overran = copyOverran;
+  copyOnlyWalk = false;
+  copyOverran = false;
+  try {
+    handler(error);
+  } finally {
+    copyOnlyWalk = walk;
+    copyOverran = overran;
+  }
+}
+
+/**
  * `root("struct")`, except that a missing root pointer or a traversal budget
  * the root word cannot pay for throws even with `onRecoverable` set:
  * canonicalize does not make a message out of a root it could not read.
@@ -417,7 +434,7 @@ function canonicalizeFresh(fresh: Message): Uint8Array {
     recorded = true;
     const text = copyPointerError(error).description;
     pending.set(text, (pending.get(text) ?? 0) + 1);
-    handler(error);
+    callHandler(handler, error);
   };
   let out: Uint8Array;
   copyOverran = false;
@@ -433,7 +450,7 @@ function canonicalizeFresh(fresh: Message): Uint8Array {
     // report whose text is still pending is that fault and is not repeated.
     const copied = cppCopy(fresh, startLeft, (error) => {
       const left = pending.get(error.description);
-      if (left === undefined) return handler(error);
+      if (left === undefined) return callHandler(handler, error);
       if (left === 1) pending.delete(error.description);
       else pending.set(error.description, left - 1);
     });

@@ -48,7 +48,7 @@ import {
   assertCapnp,
   listStepBits,
 } from "./kinds.ts";
-import { copyReadLog, sizeWalkState } from "./copy-reads.ts";
+import { callRecoverable, copyReadLog, sizeWalkState } from "./copy-reads.ts";
 import { HOST_LE, hasIntrinsicLength, uint8Bytes } from "./typed-array.ts";
 import { decodeUtf8, textNotNulMessage } from "./wire-text.ts";
 
@@ -345,7 +345,7 @@ export class Message {
 
   recover(description: string, location: string): void {
     if (!this.onRecoverable) throw new CapnpError("KIND", description);
-    this.onRecoverable({ description, location });
+    callRecoverable(this.onRecoverable, { description, location });
   }
 
   /**
@@ -357,7 +357,7 @@ export class Message {
   recoverMismatch(code: CapnpErrorCode, description: string, line: number): void {
     const handler = this.onRecoverable;
     if (handler === undefined) throw new CapnpError(code, description);
-    handler({ description, location: `capnp/layout.c++:${line}` });
+    callRecoverable(handler, { description, location: `capnp/layout.c++:${line}` });
   }
 
   /** Re-frame segments into a stream buffer. */
@@ -777,7 +777,7 @@ function chargeRead(
     chargeWords(m, words);
     return true;
   }
-  handler({ description: TRAVERSAL_MSG, location: "capnp/arena.c++:153" });
+  callRecoverable(handler, { description: TRAVERSAL_MSG, location: "capnp/arena.c++:153" });
   return readFault(m, expected, "BOUNDS", description, line);
 }
 

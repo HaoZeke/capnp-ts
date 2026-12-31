@@ -1,4 +1,4 @@
-import type { Ptr } from "./message.ts";
+import type { Ptr, RecoverableReadError } from "./message.ts";
 
 /**
  * Reads of the copy path, recorded while `canonicalize` walks a copy that
@@ -15,6 +15,26 @@ export const copyReadLog: { reads: number[] | null } = { reads: null };
  * `copyPointer` do. Not exported from the package.
  */
 export const sizeWalkState: { recovering: boolean } = { recovering: false };
+
+/**
+ * Call an `onRecoverable` handler with the state above set aside, so that
+ * reads of another message inside the handler read as they do outside it.
+ */
+export function callRecoverable(
+  handler: (error: RecoverableReadError) => void,
+  error: RecoverableReadError,
+): void {
+  const recovering = sizeWalkState.recovering;
+  const reads = copyReadLog.reads;
+  sizeWalkState.recovering = false;
+  copyReadLog.reads = null;
+  try {
+    handler(error);
+  } finally {
+    sizeWalkState.recovering = recovering;
+    copyReadLog.reads = reads;
+  }
+}
 
 /**
  * Pointer `index` of the struct or pointer list `parent`, read for a copy of
