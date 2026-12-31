@@ -735,6 +735,11 @@ depth: number
 isNull: boolean
 #+end_src
 
+***** capnp.Ptr.isFarCapability
+#+begin_src text
+isFarCapability: boolean
+#+end_src
+
 ***** capnp.Ptr.getU8
 #+begin_src text
 getU8(byteOffset: number, dflt?: number): number
@@ -1033,6 +1038,11 @@ depth: number
 ***** capnp.CapnpPointer.isNull
 #+begin_src text
 isNull: boolean
+#+end_src
+
+***** capnp.CapnpPointer.isFarCapability
+#+begin_src text
+isFarCapability: boolean
 #+end_src
 
 ***** capnp.CapnpPointer.getU8

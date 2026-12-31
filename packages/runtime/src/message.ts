@@ -926,6 +926,9 @@ function resolvePtr(
   return resolveWord(m, seg, word, depth, false, expected);
 }
 
+/** Capability pointers read at the end of a far or double-far hop. */
+const farCapabilities = new WeakSet<Ptr>();
+
 /** Resolve the pointer word at `seg`/`word`, which the caller has checked to be in the segment. */
 function resolveWord(
   m: Message,
@@ -1041,7 +1044,7 @@ function resolveWord(
       // followFars leaves `ref` on the tag. A capability tag is a capability
       // pointer; the copy then fails with an empty cap table.
       if (tagKind === WireKind.Cap) {
-        return readCapPointer(m, tseg, toff + 1, tagLo, tagHi, depth, expected);
+        return readCapPointer(m, tseg, toff + 1, tagLo, tagHi, depth, expected, true);
       }
       // totalSize / copyPointer: a far tag after the double-far hop.
       if (expected === "copy") {
@@ -1090,8 +1093,9 @@ function resolveWord(
     return finishList(m, seg, word + 1 + offsetOf(lo), hi, depth, expected);
   }
 
-  return readCapPointer(m, seg, word, lo, hi, depth, expected);
+  return readCapPointer(m, seg, word, lo, hi, depth, expected, fromFar);
 }
+
 
 /**
  * A wire capability pointer. Bits 2..31 must be zero; any other value is an
@@ -1105,13 +1109,16 @@ function readCapPointer(
   hi: number,
   depth: number,
   expected: Expect | undefined,
+  fromFar: boolean,
 ): Ptr {
   if (isTypedRead(expected)) return kindMismatch(m, seg, word, depth, expected, WireKind.Cap);
   if (lo !== WireKind.Cap) {
     readFault(m, expected, "KIND", "Unknown pointer type.", 909);
     return Ptr.nullPtr(m, seg, word, depth);
   }
-  return Ptr.cap(m, seg, word, idOf(hi), depth);
+  const p = Ptr.cap(m, seg, word, idOf(hi), depth);
+  if (fromFar) farCapabilities.add(p);
+  return p;
 }
 
 /**
@@ -1528,6 +1535,15 @@ export class Ptr {
 
   get isNull(): boolean {
     return this.kind === PtrKind.Null;
+  }
+
+  /**
+   * True for a capability pointer read through a far or double-far pointer.
+   * capnp-C++ `readCapabilityPointer` rejects such a pointer as a schema
+   * mismatch, since a far pointer is not a capability pointer.
+   */
+  get isFarCapability(): boolean {
+    return farCapabilities.has(this);
   }
 
   private dataBitCount(): number {
