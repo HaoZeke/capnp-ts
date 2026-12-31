@@ -11,6 +11,10 @@
 // Lines are SETUP<TAB>case<TAB>flat bytes in hex, then
 // RESULT<TAB>case<TAB>mode<TAB>target<TAB>OK<TAB>value or ERR<TAB>description,
 // followed by REC<TAB>description @ file:line for each recorded error.
+// PTR lines read the field with the generated Holder::Reader::getA() under a
+// nesting limit of 64 ("def") or 1, as Inner (fields a and t) and as Text:
+// PTR<TAB>case<TAB>limit<TAB>mode<TAB>target<TAB>result, then REC entries.
+// The case "other" is a pointer word of kind 3 with nonzero upper bits.
 #include "pointer-kinds.capnp.h"
 #include <capnp/dynamic.h>
 #include <capnp/message.h>
@@ -87,6 +91,8 @@ static std::vector<uint64_t> build(const std::string& c) {
   } else if (c == "far-oob") {
     w[A] = farPtr(BODY, false, 0);
     w[BODY] = structPtr(100, 1, 0);
+  } else if (c == "other") {
+    w[A] = 7;
   }
   return w;
 }
@@ -155,6 +161,40 @@ int main() {
           std::cout << attempt(get);
         }
         std::cout << "\n";
+      }
+    }
+  }
+  std::vector<std::string> ptrCases(std::begin(CASES), std::end(CASES));
+  ptrCases.push_back("other");
+  for (auto& c : ptrCases) {
+    auto w = build(c);
+    kj::ArrayPtr<const capnp::word> words(reinterpret_cast<const capnp::word*>(w.data()), w.size());
+    if (c == "other") {
+      std::cout << "SETUP\t" << c << "\t"
+                << hex(kj::arrayPtr(reinterpret_cast<const kj::byte*>(w.data()), w.size() * 8)) << "\n";
+    }
+    for (const char* limit : {"def", "1"}) {
+      for (const char* mode : {"strict", "rec"}) {
+        for (const char* target : {"Inner", "Text"}) {
+          capnp::ReaderOptions opts;
+          if (std::string(limit) == "1") opts.nestingLimit = 1;
+          capnp::SegmentArrayMessageReader reader(kj::arrayPtr(&words, 1), opts);
+          std::cout << "PTR\t" << c << "\t" << limit << "\t" << mode << "\t" << target << "\t";
+          auto get = [&]() -> std::string {
+            auto a = reader.getRoot<Holder>().getA();
+            if (std::string(target) == "Text") return "text(" + hex(a.getAs<capnp::Text>().asBytes()) + ")";
+            auto inner = a.getAs<Inner>();
+            return "struct(a=" + std::to_string(inner.getA()) + ",t=" + hex(inner.getT().asBytes()) + ")";
+          };
+          if (std::string(mode) == "rec") {
+            Recorder rec;
+            std::cout << attempt(get);
+            for (auto& r : rec.recs) std::cout << "\tREC\t" << r;
+          } else {
+            std::cout << attempt(get);
+          }
+          std::cout << "\n";
+        }
       }
     }
   }

@@ -148,3 +148,92 @@ RESULT	far-oob	rec	List(UInt32)	OK	list()	REC	expected ref->kind() == WirePointe
 RESULT	far-oob	rec	List(Inner)	OK	list()	REC	expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected. @ capnp/layout.c++:2289
 RESULT	far-oob	rec	Iface	OK	cap	REC	Schema mismatch: Message contains non-capability pointer where capability pointer was expected. @ capnp/layout.c++:2234
 RESULT	far-oob	rec	AnyPointer	OK	any(struct)
+PTR	null	def	strict	Inner	OK	struct(a=0,t=)
+PTR	null	def	strict	Text	OK	text()
+PTR	null	def	rec	Inner	OK	struct(a=0,t=)
+PTR	null	def	rec	Text	OK	text()
+PTR	null	1	strict	Inner	OK	struct(a=0,t=)
+PTR	null	1	strict	Text	OK	text()
+PTR	null	1	rec	Inner	OK	struct(a=0,t=)
+PTR	null	1	rec	Text	OK	text()
+PTR	struct	def	strict	Inner	OK	struct(a=42,t=)
+PTR	struct	def	strict	Text	ERR	expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where text was expected.
+PTR	struct	def	rec	Inner	OK	struct(a=42,t=)
+PTR	struct	def	rec	Text	OK	text()	REC	expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where text was expected. @ capnp/layout.c++:2463
+PTR	struct	1	strict	Inner	ERR	expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.
+PTR	struct	1	strict	Text	ERR	expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where text was expected.
+PTR	struct	1	rec	Inner	OK	struct(a=0,t=)	REC	expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions. @ capnp/layout.c++:2186
+PTR	struct	1	rec	Text	OK	text()	REC	expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where text was expected. @ capnp/layout.c++:2463
+PTR	text	def	strict	Inner	ERR	expected ref->kind() == WirePointer::STRUCT [1 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected.
+PTR	text	def	strict	Text	OK	text(6869)
+PTR	text	def	rec	Inner	OK	struct(a=0,t=)	REC	expected ref->kind() == WirePointer::STRUCT [1 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected. @ capnp/layout.c++:2198
+PTR	text	def	rec	Text	OK	text(6869)
+PTR	text	1	strict	Inner	ERR	expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.
+PTR	text	1	strict	Text	OK	text(6869)
+PTR	text	1	rec	Inner	OK	struct(a=0,t=)	REC	expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions. @ capnp/layout.c++:2186
+PTR	text	1	rec	Text	OK	text(6869)
+PTR	bytes	def	strict	Inner	ERR	expected ref->kind() == WirePointer::STRUCT [1 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected.
+PTR	bytes	def	strict	Text	ERR	expected cptr[unboundedSize] == '\0' [b == \0]; Message contains text that is not NUL-terminated.
+PTR	bytes	def	rec	Inner	OK	struct(a=0,t=)	REC	expected ref->kind() == WirePointer::STRUCT [1 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected. @ capnp/layout.c++:2198
+PTR	bytes	def	rec	Text	OK	text()	REC	expected cptr[unboundedSize] == '\0' [b == \0]; Message contains text that is not NUL-terminated. @ capnp/layout.c++:2487
+PTR	bytes	1	strict	Inner	ERR	expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.
+PTR	bytes	1	strict	Text	ERR	expected cptr[unboundedSize] == '\0' [b == \0]; Message contains text that is not NUL-terminated.
+PTR	bytes	1	rec	Inner	OK	struct(a=0,t=)	REC	expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions. @ capnp/layout.c++:2186
+PTR	bytes	1	rec	Text	OK	text()	REC	expected cptr[unboundedSize] == '\0' [b == \0]; Message contains text that is not NUL-terminated. @ capnp/layout.c++:2487
+PTR	u32	def	strict	Inner	ERR	expected ref->kind() == WirePointer::STRUCT [1 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected.
+PTR	u32	def	strict	Text	ERR	expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where text was expected.
+PTR	u32	def	rec	Inner	OK	struct(a=0,t=)	REC	expected ref->kind() == WirePointer::STRUCT [1 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected. @ capnp/layout.c++:2198
+PTR	u32	def	rec	Text	OK	text()	REC	expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where text was expected. @ capnp/layout.c++:2468
+PTR	u32	1	strict	Inner	ERR	expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.
+PTR	u32	1	strict	Text	ERR	expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where text was expected.
+PTR	u32	1	rec	Inner	OK	struct(a=0,t=)	REC	expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions. @ capnp/layout.c++:2186
+PTR	u32	1	rec	Text	OK	text()	REC	expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where text was expected. @ capnp/layout.c++:2468
+PTR	bits	def	strict	Inner	ERR	expected ref->kind() == WirePointer::STRUCT [1 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected.
+PTR	bits	def	strict	Text	ERR	expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where text was expected.
+PTR	bits	def	rec	Inner	OK	struct(a=0,t=)	REC	expected ref->kind() == WirePointer::STRUCT [1 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected. @ capnp/layout.c++:2198
+PTR	bits	def	rec	Text	OK	text()	REC	expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where text was expected. @ capnp/layout.c++:2468
+PTR	bits	1	strict	Inner	ERR	expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.
+PTR	bits	1	strict	Text	ERR	expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where text was expected.
+PTR	bits	1	rec	Inner	OK	struct(a=0,t=)	REC	expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions. @ capnp/layout.c++:2186
+PTR	bits	1	rec	Text	OK	text()	REC	expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where text was expected. @ capnp/layout.c++:2468
+PTR	ptrs	def	strict	Inner	ERR	expected ref->kind() == WirePointer::STRUCT [1 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected.
+PTR	ptrs	def	strict	Text	ERR	expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where text was expected.
+PTR	ptrs	def	rec	Inner	OK	struct(a=0,t=)	REC	expected ref->kind() == WirePointer::STRUCT [1 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected. @ capnp/layout.c++:2198
+PTR	ptrs	def	rec	Text	OK	text()	REC	expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where text was expected. @ capnp/layout.c++:2468
+PTR	ptrs	1	strict	Inner	ERR	expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.
+PTR	ptrs	1	strict	Text	ERR	expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where text was expected.
+PTR	ptrs	1	rec	Inner	OK	struct(a=0,t=)	REC	expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions. @ capnp/layout.c++:2186
+PTR	ptrs	1	rec	Text	OK	text()	REC	expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where text was expected. @ capnp/layout.c++:2468
+PTR	composite	def	strict	Inner	ERR	expected ref->kind() == WirePointer::STRUCT [1 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected.
+PTR	composite	def	strict	Text	ERR	expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where text was expected.
+PTR	composite	def	rec	Inner	OK	struct(a=0,t=)	REC	expected ref->kind() == WirePointer::STRUCT [1 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected. @ capnp/layout.c++:2198
+PTR	composite	def	rec	Text	OK	text()	REC	expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where text was expected. @ capnp/layout.c++:2468
+PTR	composite	1	strict	Inner	ERR	expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.
+PTR	composite	1	strict	Text	ERR	expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where text was expected.
+PTR	composite	1	rec	Inner	OK	struct(a=0,t=)	REC	expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions. @ capnp/layout.c++:2186
+PTR	composite	1	rec	Text	OK	text()	REC	expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Message contains list pointer of non-bytes where text was expected. @ capnp/layout.c++:2468
+PTR	cap	def	strict	Inner	ERR	expected ref->kind() == WirePointer::STRUCT [3 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected.
+PTR	cap	def	strict	Text	ERR	expected ref->kind() == WirePointer::LIST [3 == 1]; Schema mismatch: Message contains non-list pointer where text was expected.
+PTR	cap	def	rec	Inner	OK	struct(a=0,t=)	REC	expected ref->kind() == WirePointer::STRUCT [3 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected. @ capnp/layout.c++:2198
+PTR	cap	def	rec	Text	OK	text()	REC	expected ref->kind() == WirePointer::LIST [3 == 1]; Schema mismatch: Message contains non-list pointer where text was expected. @ capnp/layout.c++:2463
+PTR	cap	1	strict	Inner	ERR	expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.
+PTR	cap	1	strict	Text	ERR	expected ref->kind() == WirePointer::LIST [3 == 1]; Schema mismatch: Message contains non-list pointer where text was expected.
+PTR	cap	1	rec	Inner	OK	struct(a=0,t=)	REC	expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions. @ capnp/layout.c++:2186
+PTR	cap	1	rec	Text	OK	text()	REC	expected ref->kind() == WirePointer::LIST [3 == 1]; Schema mismatch: Message contains non-list pointer where text was expected. @ capnp/layout.c++:2463
+PTR	far-oob	def	strict	Inner	ERR	expected boundsCheck(segment, ptr, ref->structRef.wordSize()); Message contained out-of-bounds struct pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema.
+PTR	far-oob	def	strict	Text	ERR	expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where text was expected.
+PTR	far-oob	def	rec	Inner	OK	struct(a=0,t=)	REC	expected boundsCheck(segment, ptr, ref->structRef.wordSize()); Message contained out-of-bounds struct pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema. @ capnp/layout.c++:2204
+PTR	far-oob	def	rec	Text	OK	text()	REC	expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where text was expected. @ capnp/layout.c++:2463
+PTR	far-oob	1	strict	Inner	ERR	expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.
+PTR	far-oob	1	strict	Text	ERR	expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where text was expected.
+PTR	far-oob	1	rec	Inner	OK	struct(a=0,t=)	REC	expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions. @ capnp/layout.c++:2186
+PTR	far-oob	1	rec	Text	OK	text()	REC	expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where text was expected. @ capnp/layout.c++:2463
+SETUP	other	0000000000000e00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000070000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+PTR	other	def	strict	Inner	ERR	expected ref->kind() == WirePointer::STRUCT [3 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected.
+PTR	other	def	strict	Text	ERR	expected ref->kind() == WirePointer::LIST [3 == 1]; Schema mismatch: Message contains non-list pointer where text was expected.
+PTR	other	def	rec	Inner	OK	struct(a=0,t=)	REC	expected ref->kind() == WirePointer::STRUCT [3 == 0]; Schema mismatch: Message contains non-struct pointer where struct pointerwas expected. @ capnp/layout.c++:2198
+PTR	other	def	rec	Text	OK	text()	REC	expected ref->kind() == WirePointer::LIST [3 == 1]; Schema mismatch: Message contains non-list pointer where text was expected. @ capnp/layout.c++:2463
+PTR	other	1	strict	Inner	ERR	expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.
+PTR	other	1	strict	Text	ERR	expected ref->kind() == WirePointer::LIST [3 == 1]; Schema mismatch: Message contains non-list pointer where text was expected.
+PTR	other	1	rec	Inner	OK	struct(a=0,t=)	REC	expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions. @ capnp/layout.c++:2186
+PTR	other	1	rec	Text	OK	text()	REC	expected ref->kind() == WirePointer::LIST [3 == 1]; Schema mismatch: Message contains non-list pointer where text was expected. @ capnp/layout.c++:2463

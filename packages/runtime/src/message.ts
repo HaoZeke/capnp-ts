@@ -659,9 +659,13 @@ function isTypedRead(expected: Expect | undefined): expected is "struct" | "list
   return expected === "struct" || expected === "list" || expected === "text" || expected === "data";
 }
 
-/** A read whose faults `readFault` reports: a typed read, or a copy read of a recovering size walk. */
+/**
+ * A read whose faults `readFault` reports: a typed read, an AnyPointer read
+ * (the C++ `getAs` that follows it reports them), or a copy read of a
+ * recovering size walk.
+ */
 function recovers(expected: Expect | undefined): boolean {
-  return isTypedRead(expected) || (expected === "copy" && sizeWalkState.recovering);
+  return isTypedRead(expected) || expected === "any" || (expected === "copy" && sizeWalkState.recovering);
 }
 
 /**
@@ -787,6 +791,12 @@ function chargeRead(
 /** The nesting check of C++ `readStructPointer` or `readListPointer`. */
 function nestingLine(expected: "struct" | "list"): number {
   return expected === "struct" ? 2186 : 2277;
+}
+
+/** The nesting check of an AnyPointer target that is a struct or a list of more than bytes. False once reported. */
+function anyNesting(m: Message, depth: number, target: "struct" | "list"): boolean {
+  if (depth < 0 || depth < m.depthLimit) return true;
+  return readFault(m, "any", "DEPTH", nestingLimitMessage(m.depthLimit - depth), nestingLine(target));
 }
 
 /**
@@ -1029,7 +1039,7 @@ function resolveWord(
         if (expected === "text" || expected === "data" || expected === "list") {
           return kindMismatch(m, cseg, coff, depth, expected, WireKind.Struct);
         }
-        if (expected === "any") enforceNesting(m, depth);
+        if (expected === "any" && !anyNesting(m, depth, "struct")) return Ptr.nullPtr(m, seg, word, depth);
         const dwords = dwordsOf(tagHi);
         const pwords = pwordsOf(tagHi);
         if (!structInBounds(m, cseg, coff, dwords + pwords, expected)) {
@@ -1047,7 +1057,9 @@ function resolveWord(
         if ((expected === "text" || expected === "data") && esizeOf(tagHi) !== ElemSize.Byte) {
           return bytesMismatch(m, cseg, coff, depth, expected);
         }
-        if (expected === "any" && esizeOf(tagHi) !== ElemSize.Byte) enforceNesting(m, depth);
+        if (expected === "any" && esizeOf(tagHi) !== ElemSize.Byte && !anyNesting(m, depth, "list")) {
+          return Ptr.nullPtr(m, seg, word, depth);
+        }
         return finishList(m, cseg, coff, tagHi, depth, expected);
       }
       // followFars leaves `ref` on the tag. A capability tag is a capability
@@ -1080,7 +1092,7 @@ function resolveWord(
   }
 
   if (kind === WireKind.Struct) {
-    if (expected === "any") enforceNesting(m, depth);
+    if (expected === "any" && !anyNesting(m, depth, "struct")) return Ptr.nullPtr(m, seg, word, depth);
     const body = word + 1 + offsetOf(lo);
     const dwords = dwordsOf(hi);
     const pwords = pwordsOf(hi);
@@ -1098,7 +1110,9 @@ function resolveWord(
     if ((expected === "text" || expected === "data") && esizeOf(hi) !== ElemSize.Byte) {
       return bytesMismatch(m, seg, word, depth, expected);
     }
-    if (expected === "any" && esizeOf(hi) !== ElemSize.Byte) enforceNesting(m, depth);
+    if (expected === "any" && esizeOf(hi) !== ElemSize.Byte && !anyNesting(m, depth, "list")) {
+      return Ptr.nullPtr(m, seg, word, depth);
+    }
     return finishList(m, seg, word + 1 + offsetOf(lo), hi, depth, expected);
   }
 
@@ -1471,6 +1485,8 @@ export class Ptr {
   readonly depth: number;
   /** Lists read through this struct. */
   private kept: KeptList | null;
+  /** A struct read of this list or capability was reported to `onRecoverable`. */
+  private structMismatchReported = false;
 
   private constructor(
     msg: Message,
@@ -1566,15 +1582,19 @@ export class Ptr {
   }
 
   /**
-   * True for a struct, false for a null pointer. A list or capability throws
-   * the struct mismatch capnp-C++ raises from `getAs<Struct>()`.
+   * True for a struct, false for a null pointer. A list or capability is
+   * the struct mismatch capnp-C++ raises from `getAs<Struct>()`: it throws,
+   * or with `onRecoverable` set it is reported once for this handle and the
+   * handle reads as an empty struct.
    */
   private isStructData(): boolean {
     if (this.kind === PtrKind.Struct) return true;
-    if (this.kind === PtrKind.Null) return false;
+    if (this.kind === PtrKind.Null || this.structMismatchReported) return false;
     const wire =
       this.kind === PtrKind.List ? WireKind.List : this.kind === PtrKind.Cap ? WireKind.Cap : WireKind.Struct;
-    throw new CapnpError("KIND", nonStructPointerMessage(wire));
+    this.msg.recoverMismatch("KIND", nonStructPointerMessage(wire), 2198);
+    this.structMismatchReported = true;
+    return false;
   }
 
   /**
@@ -1654,10 +1674,9 @@ export class Ptr {
     if (elementSize !== undefined) assertElementSize(elementSize);
     // A null struct reads as empty: every pointer slot is null, and getters
     // then return the schema default. A list or capability still mismatches.
-    if (this.kind === PtrKind.Null) {
+    if (!this.isStructData()) {
       return Ptr.nullPtr(this.msg, this.seg, 0, this.depth);
     }
-    assertCapnp(this.kind === PtrKind.Struct, "KIND");
     if (!(ptrIndex >= 0 && ptrIndex < this.pwords)) {
       return Ptr.nullPtr(this.msg, this.seg, 0, this.depth);
     }
@@ -1674,7 +1693,11 @@ export class Ptr {
     return Ptr.nullPtr(this.msg, this.seg, 0, this.depth);
   }
 
-  /** AnyPointer field. A byte blob spends nothing; a struct or list still does. */
+  /**
+   * AnyPointer field. A byte blob spends nothing; a struct or list still does.
+   * With `onRecoverable` set, a fault in the target is reported there and the
+   * field reads as null.
+   */
   getAnyPointer(index: number): Ptr {
     return this.getP(index, "any");
   }

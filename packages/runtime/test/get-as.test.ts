@@ -5,7 +5,8 @@
  *
  * golden/get-as-161.txt is the output of get-as-oracle.c++ linked against
  * Cap'n Proto C++ 1.6.1, where the read is `AnyPointer::Reader::getAs<T>()`.
- * A SETUP line gives the segment in hex.
+ * A SETUP line gives the segment in hex. PTR lines read the target through
+ * the generated `Holder::Reader::getA()` under a nesting limit of 64 or 1.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -28,11 +29,21 @@ const Inner = loader.resolveStruct("Inner");
 const Iface = Holder.getFieldByName("i").getType().asInterface();
 const setups = new Map<string, Uint8Array>();
 const expected: string[] = [];
+const expectedPtr: string[] = [];
 for (const line of readFileSync(join(golden, "get-as-161.txt"), "utf8").split("\n")) {
   if (line.length === 0) continue;
   const cols = line.split("\t");
   if (cols[0] === "SETUP") setups.set(cols[1]!, new Uint8Array(Buffer.from(cols[2]!, "hex")));
+  else if (cols[0] === "PTR") expectedPtr.push(cols.slice(1).join("\t"));
   else expected.push(cols.slice(1).join("\t"));
+}
+
+/** The status and value of a result line, and the number of recorded errors. */
+function outcome(line: string): string {
+  const cols = line.split("\t");
+  const head = cols.slice(0, 4);
+  const status = cols[4] === "OK" ? `OK\t${cols[5]}` : "ERR";
+  return [...head, status, `rec=${cols.filter((c) => c === "REC").length}`].join("\t");
 }
 
 const TARGETS = {
@@ -129,6 +140,31 @@ describe("DynamicValueReader.getAs like C++ 1.6.1 AnyPointer::Reader::getAs", ()
       return [`${kase}\t${mode}\tText\t${out}`, ...recs].join("\t");
     });
     expect(got.filter((line, i) => line !== rows[i])).toEqual([]);
+  });
+
+  test("a raw AnyPointer target read as a struct or as Text recovers like getAs", () => {
+    // Status, value and count of recorded errors. Where a struct target past
+    // the nesting limit is read as Text, getAnyPointer reports the limit and
+    // C++ reports the kind, so the descriptions are not compared.
+    expect(expectedPtr.length).toBe(88);
+    const got = expectedPtr.map((line) => {
+      const [kase, limit, mode, target] = line.split("\t");
+      const msg = Message.fromSegments([setups.get(kase!)!], limit === "1" ? { depthLimit: 1 } : {});
+      let recs = 0;
+      if (mode === "rec") msg.onRecoverable = () => void recs++;
+      let out: string;
+      try {
+        const a = msg.root().getAnyPointer(6);
+        if (target === "Text") out = `OK\ttext(${hex(Buffer.from(a.asText()))})`;
+        else out = `OK\tstruct(a=${a.getU64(0)},t=${hex(a.getTextBytes(1))})`;
+      } catch (e) {
+        expect(e).toBeInstanceOf(CapnpError);
+        out = "ERR";
+      }
+      return `${kase}\t${limit}\t${mode}\t${target}\t${out}\trec=${recs}`;
+    });
+    const want = expectedPtr.map(outcome);
+    expect(got.filter((line, i) => line !== want[i])).toEqual([]);
   });
 
   test("getAs needs an AnyPointer value and a pointer type", () => {
