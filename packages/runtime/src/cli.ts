@@ -1948,7 +1948,15 @@ function errorEdits(
   }
   let edit: Edit | null = null;
   if (offset >= typeStart && offset < typeEnd) {
-    edit = { start: typeStart, end: typeEnd, text: " Void " };
+    // `capnp` uses a generic type without its arguments when one fails.
+    const open = source.indexOf("(", typeStart);
+    const args = open < 0 || open >= typeEnd ? null : groupBefore(source, open, groupEnd(source, open));
+    const callee = open < 0 ? "" : source.slice(typeStart, open).trim();
+    edit =
+      args !== null && offset > args.start && offset < args.end && callee !== "List"
+        ? { ...args, text: " ".repeat(args.end - args.start) }
+        : { start: typeStart, end: typeEnd, text: " Void " };
+    if (!fresh(edit)) return [];
   } else if (source[typeEnd] === "=" && offset > typeEnd) {
     let valueEnd = typeEnd + 1;
     for (depth = 0; valueEnd < innermost.end; valueEnd++) {
@@ -2466,8 +2474,8 @@ function rootSchemaOf(
         for (const [file, fileEdits] of edits) {
           if (file !== top) copies.fileText.set(file, (source) => applyEdits(source, fileEdits.values()));
         }
-        if (rest.length === 0) return progress;
-        return blankFailed(rest);
+        const blanked = rest.length > 0 && blankFailed(rest);
+        return progress || blanked;
       },
       true,
     );

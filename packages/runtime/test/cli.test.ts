@@ -2367,6 +2367,25 @@ describe("root types and imports like capnp 1.6.1", () => {
     }),
   );
 
+  test.skipIf(!hasCapnp)("a generic field whose argument fails keeps the generic type without arguments", () =>
+    inTree(
+      {
+        "g.capnp":
+          "@0xb1d2c3e4f5a6b7d6;\nstruct Gen(T) { t @0 :T; n @1 :UInt32; }\n" +
+          "struct R { a @0 :UInt32; g @1 :Gen(Nope); h @2 :Gen(List(Nope2)); b @3 :UInt32; }\n",
+      },
+      async (root) => {
+        const input = "(a = 1, g = (n = 3), h = (n = 4), b = 2)";
+        const ts = await execCliInMemory(["convert", "text:text", join(root, "g.capnp"), "R"], enc(input));
+        expect([ts.code, dec(ts.stdout)]).toEqual([1, `${input}\n`]);
+        expect(ts.stderr.split("\n").filter((line) => line !== "").map((line) => line.replace(/^.*\/g\.capnp/, "g.capnp"))).toEqual([
+          "g.capnp:3:36-40: error: Not defined: Nope",
+          "g.capnp:3:58-63: error: Not defined: Nope2",
+          "g.capnp:3:53-57: error: 'List' requires exactly one parameter.",
+        ]);
+      },
+    ));
+
   test.skipIf(!hasCapnp)("a parse error drops the member and the struct keeps the order of its ordinals", () =>
     inTree(passedOver, async (root) => {
       const ts = await execCliInMemory(["encode", join(root, "body.capnp"), "S"], enc('(a = 1, c = "q")'));
