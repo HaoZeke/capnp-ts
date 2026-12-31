@@ -200,7 +200,7 @@ export class Payload {
         throw new RpcError(nonStructPointerMessage(wire));
       }
       // `readCapabilityPointer` refuses a far pointer without following it.
-      if (i === ops.length - 1 && field < at.pwords) {
+      if (i === ops.length - 1 && field >= 0 && field < at.pwords) {
         const lo = at.msg.segs[at.seg]!.data[(at.word + at.dwords + field) * 8]!;
         if ((lo & 3) === 2) throw new RpcError(NOT_A_CAPABILITY);
       }

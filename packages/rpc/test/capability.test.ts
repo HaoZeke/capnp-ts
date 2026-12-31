@@ -473,4 +473,15 @@ describe("payloads", () => {
       shaped(doubleFar(4, 0), { 4: far(0, 1), 5: [3, 0] }, true).getPipelinedCap([0]),
     ).toThrow(mismatch);
   });
+
+  test("a negative pipeline field index reads as null, not as the data word before pointer 0", () => {
+    const seg = new Uint8Array(24);
+    const dv = new DataView(seg.buffer);
+    dv.setUint32(4, 1 | (1 << 16), true);
+    dv.setUint32(8, (4 << 3) | 2, true);
+    dv.setUint32(16, 3, true);
+    const payload = new Payload(Message.fromSegments([seg]).root(), [newBrokenCap(new RpcError("slot0"))]);
+    expect(payload.getPipelinedCap([0]).brokenError?.message).toBe("slot0");
+    expect(payload.getPipelinedCap([-1]).isNull).toBe(true);
+  });
 });
