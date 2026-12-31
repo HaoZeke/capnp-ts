@@ -123,3 +123,50 @@ describe("canonicalize reads the root as a struct", () => {
     expect(outcome(msg, () => canonicalize(msg))).toBe(`${NESTING} [left 8]`);
   });
 });
+
+// A capability pointer, or struct list elements past the nesting limit, fail
+// only the copy of C++ canonicalize. It first runs totalSize over the whole
+// message, which can fail on a later pointer, gives back the counted words,
+// and then charges the copy reads one at a time up to the failing one.
+// Root struct of a capability pointer and a struct pointer past the segment.
+const CAP_THEN_OOB = "00000000000002000300000000000000d007000001000000";
+// Root struct of a capability pointer and a pointer of the reserved kind.
+const CAP_THEN_UNKNOWN = "000000000000020003000000000000000700010000000000";
+// Root struct of a capability pointer and a chain of 4 structs.
+const CAP_THEN_DEEP = "0000000000000200030000000000000000000000000001000000000000000100000000000000010000000000010000000700000000000000";
+// Root struct of a capability pointer and a 1000 element List(Void).
+const CAP_THEN_VOID = "0000000000000200030000000000000001000000401f0000";
+// Root struct of a 1000 element List(Void) and a capability pointer.
+const VOID_THEN_CAP = "000000000000020005000000401f00000300000000000000";
+// Root struct of a 16 byte list and a capability pointer.
+const BYTES_THEN_CAP = "00000000000002000500000082000000030000000000000001000000000000000200000000000000";
+// Root struct of 1 data word and a struct list of 5 elements of 0 words.
+const ZERO_SIZE_STRUCT_LIST = "0000000001000100887766554433221101000000070000001400000000000000";
+
+const COPY_ERROR_CASES: [string, string, number, number, string[]][] = [
+  ["CAP_THEN_OOB", CAP_THEN_OOB, 64, 64, ["canon error expected boundsCheck(segment, ptr, ref->structRef.wordSize()); Message contained out-of-bounds struct pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema. [left 60]","root 0 [left 56]"]],
+  ["CAP_THEN_UNKNOWN", CAP_THEN_UNKNOWN, 64, 64, ["canon error Unknown pointer type. [left 60]","root 0 [left 56]"]],
+  ["CAP_THEN_DEEP", CAP_THEN_DEEP, 64, 3, ["canon error expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested. [left 58]","root 0 [left 54]"]],
+  ["CAP_THEN_VOID", CAP_THEN_VOID, 64, 64, ["canon error Cannot create a canonical message with a capability [left 62]","root 0 [left 58]"]],
+  ["CAP_THEN_VOID", CAP_THEN_VOID, 5, 64, ["canon error Cannot create a canonical message with a capability [left 3]","root error Exceeded message traversal limit.  See capnp::ReaderOptions. [left 1]"]],
+  ["VOID_THEN_CAP", VOID_THEN_CAP, 64, 64, ["canon error Exceeded message traversal limit.  See capnp::ReaderOptions. [left 62]","root 0 [left 58]"]],
+  ["VOID_THEN_CAP", VOID_THEN_CAP, 900, 64, ["canon error Exceeded message traversal limit.  See capnp::ReaderOptions. [left 898]","root 0 [left 894]"]],
+  ["VOID_THEN_CAP", VOID_THEN_CAP, 1100, 64, ["canon error Cannot create a canonical message with a capability [left 98]","root 0 [left 94]"]],
+  ["BYTES_THEN_CAP", BYTES_THEN_CAP, 8, 64, ["canon error Cannot create a canonical message with a capability [left 4]","root 0 [left 0]"]],
+  ["BYTES_THEN_CAP", BYTES_THEN_CAP, 64, 64, ["canon error Cannot create a canonical message with a capability [left 60]","root 0 [left 56]"]],
+  ["ZERO_SIZE_STRUCT_LIST", ZERO_SIZE_STRUCT_LIST, 64, 2, ["canon error expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions. [left 56]","root 1 [left 52]"]],
+  ["ZERO_SIZE_STRUCT_LIST", ZERO_SIZE_STRUCT_LIST, 6, 2, ["canon error Exceeded message traversal limit.  See capnp::ReaderOptions. [left 3]","root error Exceeded message traversal limit.  See capnp::ReaderOptions. [left 1]"]],
+];
+
+describe("canonicalize after an error that only the copy raises", () => {
+  for (const [name, seg, traversalWords, depthLimit, expected] of COPY_ERROR_CASES) {
+    test(`${name} with ${traversalWords} words and nesting limit ${depthLimit}`, () => {
+      const msg = Message.fromSegments([bytes(seg)], { traversalWords, depthLimit });
+      const got = [
+        `canon ${outcome(msg, () => canonicalize(msg))}`,
+        `root ${outcome(msg, () => msg.root("struct"))}`,
+      ];
+      expect(got).toEqual(expected.map((line) => line.replace(/^(canon|root) (\d+) /, "$1 ok ")));
+    });
+  }
+});

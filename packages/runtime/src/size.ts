@@ -29,29 +29,35 @@ export interface SizeCounter {
   caps: number;
 }
 
+const CANONICAL_CAP = "Cannot create a canonical message with a capability";
+
 /**
  * Count the objects below the read object `p` (not `p` itself) the way C++
  * `WireHelpers::totalSize` visits them. The reads are the copy reads of a
- * canonical copy of `p`, in the same order.
+ * canonical copy of `p`, in the same order. With `canonical`, the walk also
+ * throws where only a canonical copy does: at a capability, and at a
+ * non-empty struct list whose elements are past the nesting limit.
  */
-export function countChildren(p: Ptr, counter: SizeCounter): void {
+export function countChildren(p: Ptr, counter: SizeCounter, canonical = false): void {
   if (p.kind === PtrKind.Struct) {
-    for (let k = 0; k < p.pwords; k++) countTarget(p.getP(k, "copy"), counter);
+    for (let k = 0; k < p.pwords; k++) countTarget(p.getP(k, "copy"), counter, canonical);
     return;
   }
   if (p.kind !== PtrKind.List) return;
   const n = p.count;
   if (p.esize === ElemSize.Composite) {
+    // `getStructElement` checks the nesting limit before an element is copied.
+    if (canonical && n > 0) p.listGetStruct(0);
     if (p.pwords === 0) return;
     for (let i = 0; i < n; i++) {
       // Element pointers are read at the list's own level, as C++ reads them.
       const el = Ptr.struct(p.msg, p.seg, p.word + i * p.stepWords, p.dwords, p.pwords, p.depth);
-      for (let k = 0; k < p.pwords; k++) countTarget(el.getP(k, "copy"), counter);
+      for (let k = 0; k < p.pwords; k++) countTarget(el.getP(k, "copy"), counter, canonical);
     }
     return;
   }
   if (p.esize === ElemSize.Pointer) {
-    for (let i = 0; i < n; i++) countTarget(p.listGetP(i, "copy"), counter);
+    for (let i = 0; i < n; i++) countTarget(p.listGetP(i, "copy"), counter, canonical);
   }
 }
 
@@ -63,13 +69,14 @@ function ownWords(p: Ptr): number {
   return Math.ceil((p.count * listStepBits(p.esize)) / 64);
 }
 
-function countTarget(p: Ptr, counter: SizeCounter): void {
+function countTarget(p: Ptr, counter: SizeCounter, canonical = false): void {
   if (p.kind === PtrKind.Cap) {
+    if (canonical) throw new CapnpError("CANONICAL", CANONICAL_CAP);
     counter.caps++;
     return;
   }
   counter.words += ownWords(p);
-  countChildren(p, counter);
+  countChildren(p, counter, canonical);
 }
 
 /** Run `walk` with the copy path's extra charges collected aside, as `totalSize` does not make them. */
