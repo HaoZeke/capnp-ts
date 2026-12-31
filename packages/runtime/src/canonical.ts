@@ -222,7 +222,11 @@ function copyPtrToWord(
     for (let k = 0; k < np; k++) {
       const cslot = body + nd + k;
       if (k < src.pwords) {
-        copyChild(b, cslot, src, k, false, depth + 1);
+        if (src.msg.onRecoverable === undefined) {
+          copyPtrToWord(b, cslot, src.getP(k, "copy"), depth + 1);
+        } else {
+          copyChildRecovering(b, cslot, src, k, false, depth + 1);
+        }
       } else {
         b.storeWord(cslot, 0n);
       }
@@ -238,8 +242,8 @@ function copyFailed(b: CanonBuilder, slotWord: number, src: Ptr, err: unknown): 
   b.storeWord(slotWord, 0n);
 }
 
-/** Copy pointer `index` of the struct or pointer list `parent` into `slotWord`. */
-function copyChild(
+/** Copy pointer `index` of the struct or pointer list `parent` into `slotWord`, writing null on a recoverable error. */
+function copyChildRecovering(
   b: CanonBuilder,
   slotWord: number,
   parent: Ptr,
@@ -247,15 +251,6 @@ function copyChild(
   fromList: boolean,
   depth: number,
 ): void {
-  if (parent.msg.onRecoverable === undefined) {
-    copyPtrToWord(
-      b,
-      slotWord,
-      fromList ? parent.listGetP(index, "copy") : parent.getP(index, "copy"),
-      depth,
-    );
-    return;
-  }
   let child: Ptr;
   try {
     child = fromList ? parent.listGetP(index, "copy") : parent.getP(index, "copy");
@@ -310,7 +305,11 @@ function writeListToSlot(
         for (let k = 0; k < np; k++) {
           const cslot = first + i * step + nd + k;
           if (k < el.pwords) {
-            copyChild(b, cslot, el, k, false, depth + 1);
+            if (el.msg.onRecoverable === undefined) {
+              copyPtrToWord(b, cslot, el.getP(k, "copy"), depth + 1);
+            } else {
+              copyChildRecovering(b, cslot, el, k, false, depth + 1);
+            }
           } else {
             b.storeWord(cslot, 0n);
           }
@@ -325,7 +324,11 @@ function writeListToSlot(
     const off = listStart - slotWord - 1;
     b.storeWord(slotWord, wpMakeList(off, ElemSize.Pointer, n));
     for (let i = 0; i < n; i++) {
-      copyChild(b, listStart + i, list, i, true, depth + 1);
+      if (list.msg.onRecoverable === undefined) {
+        copyPtrToWord(b, listStart + i, list.listGetP(i, "copy"), depth + 1);
+      } else {
+        copyChildRecovering(b, listStart + i, list, i, true, depth + 1);
+      }
     }
     return;
   }
