@@ -173,4 +173,45 @@ describe("DynamicValueReader.getAs like C++ 1.6.1 AnyPointer::Reader::getAs", ()
     expect(() => h.get("t").getAs(Type.TEXT)).toThrow(CapnpError);
     expect(() => h.get("a").getAs(Type.UINT32)).toThrow(CapnpError);
   });
+
+  test("fromAnyPointer().getAs(Interface) refuses single-far and double-far capabilities", () => {
+    const word = (lo: number, hi: number): Uint8Array => {
+      const b = new Uint8Array(8);
+      const dv = new DataView(b.buffer);
+      dv.setUint32(0, lo >>> 0, true);
+      dv.setUint32(4, hi >>> 0, true);
+      return b;
+    };
+    const concat = (...parts: Uint8Array[]): Uint8Array => {
+      const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+      let off = 0;
+      for (const p of parts) {
+        out.set(p, off);
+        off += p.length;
+      }
+      return out;
+    };
+    // Root struct with 0 data words, 1 pointer word; slot 0 is a far or double-far pointer to cap(0).
+    const singleFar = [concat(word(0, 1 << 16), word(2, 1)), word(3, 0)];
+    const doubleFar = [concat(word(0, 1 << 16), word(4 | 2, 1)), concat(word(2, 2), word(3, 0)), word(0, 0)];
+    for (const segs of [singleFar, doubleFar]) {
+      const strict = Message.fromSegments(segs);
+      strict.capSlots = [{}];
+      const strictPtr = strict.root().getAnyPointer(0);
+      expect(strictPtr.kind).toBe(PtrKind.Cap);
+      expect(strictPtr.isFarCapability).toBe(true);
+      expect(() => DynamicValueReader.fromAnyPointer(strictPtr).getAs(Iface)).toThrow(
+        "non-capability pointer",
+      );
+
+      const rec = Message.fromSegments(segs);
+      rec.capSlots = [{}];
+      const locs: string[] = [];
+      rec.onRecoverable = (e) => locs.push(e.location);
+      const client = DynamicValueReader.fromAnyPointer(rec.root().getAnyPointer(0)).getAs(Iface).asCapability();
+      expect(client.capIndex).toBeNull();
+      expect(client.hook).not.toBeNull();
+      expect(locs).toEqual(["capnp/layout.c++:2234"]);
+    }
+  });
 });

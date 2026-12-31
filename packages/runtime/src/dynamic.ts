@@ -787,7 +787,7 @@ function readAnyAs(
 function readAnyAsCapability(v: Ptr | AnyPointerField, schema: InterfaceSchema): DynamicCapabilityClient {
   if (v instanceof AnyPointerField) return v.readCapability(schema);
   if (v.kind === PtrKind.Null) return new DynamicCapabilityClient(schema, null);
-  if (v.kind === PtrKind.Cap) return readCapabilityWord(v.msg, v.seg, v.word, schema);
+  if (v.kind === PtrKind.Cap && !v.isFarCapability) return readCapabilityWord(v.msg, v.seg, v.word, schema);
   v.msg.recover(NOT_A_CAPABILITY, "capnp/layout.c++:2234");
   return new DynamicCapabilityClient(schema, null, NOT_A_CAPABILITY_HOOK);
 }
