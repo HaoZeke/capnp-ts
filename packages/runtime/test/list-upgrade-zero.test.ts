@@ -1,5 +1,5 @@
 /**
- * In-place struct-list upgrades, byte for byte with Cap'n Proto 1.4.0
+ * In-place struct-list upgrades, byte for byte with Cap'n Proto 1.6.1
  * `getWritableStructListPointer`. The old list body and its landing pad
  * are zero after the copy.
  */
@@ -27,10 +27,10 @@ interface CapnpInstall {
   libDir: string;
 }
 
-function locateCapnp140(): CapnpInstall | null {
+function locateCapnp161(): CapnpInstall | null {
   const which = spawnSync("which", ["capnp"], { encoding: "utf8" });
   const bin = which.status === 0 ? which.stdout.trim() : "";
-  if (!bin || capnpVersion(bin) !== "1.4.0") return null;
+  if (!bin || capnpVersion(bin) !== "1.6.1") return null;
   const prefix = dirname(dirname(bin));
   const include = [
     process.env.CAPNP_INCLUDE,
@@ -58,7 +58,7 @@ function locateCapnp140(): CapnpInstall | null {
   return { bin, include, libDir };
 }
 
-const capnp140 = locateCapnp140();
+const capnp161 = locateCapnp161();
 const inCi = Boolean(
   process.env.CI ||
     process.env.GITHUB_ACTIONS ||
@@ -66,10 +66,10 @@ const inCi = Boolean(
     process.env.CIRRUS_CI,
 );
 
-function requireCapnp140(): CapnpInstall {
-  if (capnp140) return capnp140;
+function requireCapnp161(): CapnpInstall {
+  if (capnp161) return capnp161;
   throw new Error(
-    "capnp 1.4.0 was not found on PATH with its headers and libcapnp. Install it, or set CAPNP_INCLUDE to that install's include directory. This test fails in CI instead of skipping.",
+    "capnp 1.6.1 was not found on PATH with its headers and libcapnp. Install it, or set CAPNP_INCLUDE to that install's include directory. This test fails in CI instead of skipping.",
   );
 }
 
@@ -307,17 +307,17 @@ function expectSameBytes(name: string, actual: Uint8Array, expected: Uint8Array)
   for (let i = 0; i < actual.length; i++) {
     if (actual[i] !== expected[i]) {
       throw new Error(
-        `${name}: byte ${i} is ${actual[i]!.toString(16)}, capnp 1.4.0 wrote ${expected[i]!.toString(16)}`,
+        `${name}: byte ${i} is ${actual[i]!.toString(16)}, capnp 1.6.1 wrote ${expected[i]!.toString(16)}`,
       );
     }
   }
 }
 
-describe.skipIf(!capnp140 && !inCi)("struct list upgrade bytes match capnp 1.4.0", () => {
+describe.skipIf(!capnp161 && !inCi)("struct list upgrade bytes match capnp 1.6.1", () => {
   beforeAll(() => {
-    const install = requireCapnp140();
+    const install = requireCapnp161();
     if (spawnSync("g++", ["--version"]).status !== 0) {
-      throw new Error("g++ is required to compile the capnp 1.4.0 upgrade oracle");
+      throw new Error("g++ is required to compile the capnp 1.6.1 upgrade oracle");
     }
     const dir = mkdtempSync(join(tmpdir(), "capnp-list-upgrade-"));
     oracleDir = dir;
