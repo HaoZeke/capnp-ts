@@ -2024,7 +2024,7 @@ export class JsonCodec {
       case "string":
         return { text: encodeJsonString(value.value, this.rawText), multiline: false };
       case "raw":
-        return { text: value.value, multiline: value.value.includes("\n") };
+        return { text: value.value, multiline: false };
       case "array": {
         const subIndent = indent + (value.value.length > 1 ? 1 : 0);
         let childMultiline = false;

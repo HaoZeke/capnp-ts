@@ -1212,6 +1212,33 @@ describe("JSON encode fallback for an unpaired surrogate", () => {
   });
 });
 
+describe("JSON raw values in pretty output", () => {
+  // C++ 1.6.1 JsonCodec::encodeRaw of the same value prints these lines: a
+  // raw value never marks its list as multiline, even with a line break.
+  test("a line break in a raw value does not split its list", () => {
+    const ast = {
+      which: "object",
+      value: [
+        {
+          name: "a",
+          value: {
+            which: "array",
+            value: [
+              { which: "raw", value: "1\n2" },
+              { which: "raw", value: "3" },
+            ],
+          },
+        },
+        { name: "b", value: { which: "raw", value: "{\n}" } },
+      ],
+    } as const;
+    expect(new JsonCodec().encodeRaw(ast)).toBe('{"a":[1\n2,3],"b":{\n}}');
+    expect(new JsonCodec({ prettyPrint: true }).encodeRaw(ast)).toBe(
+      '{"a": [1\n2, 3], "b": {\n}}',
+    );
+  });
+});
+
 describe("JSON enum ordinals", () => {
   const loader = SchemaLoader.fromCgr(readGolden("dynamic-kitchen.cgr.bin"));
   const sinkSchema = loader.resolveStruct("KitchenSink");
