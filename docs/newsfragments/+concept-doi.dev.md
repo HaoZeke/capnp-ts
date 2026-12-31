@@ -1,0 +1,1 @@
+`CITATION.cff`, `codemeta.json` and the BibTeX records on the citing page and in `llms.txt` name the Zenodo concept DOI (Digital Object Identifier) 10.5281/zenodo.25821930, which resolves to the latest release.

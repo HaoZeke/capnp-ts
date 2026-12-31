@@ -15,6 +15,10 @@ authors:
 license: MIT
 version: 0.3.0
 date-released: "2026-12-31"
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.25821930"
+    description: "The concept DOI of the work."
 repository-code: "https://github.com/HaoZeke/capnp-ts"
 url: "https://capnp-ts.rgoswami.me"
 keywords:

@@ -85,6 +85,7 @@ reStructuredText:
   title = {{capnp-ts: pure TypeScript Cap'n Proto wire runtime, capnpc-ts plugin, and RPC vat}},
   year = {2026},
   version = {0.3.0},
+  doi = {10.5281/zenodo.25821930},
   url = {https://capnp-ts.rgoswami.me},
   license = {MIT},
 }
