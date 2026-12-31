@@ -14,6 +14,8 @@ import {
 } from "./builder.ts";
 import { writeData, writeTextBytes } from "./blob.ts";
 import { deepCopyPtrToSlot } from "./copy.ts";
+import { readCopyChild } from "./copy-reads.ts";
+import { nestingLimitMessage } from "./limits.ts";
 import { hiOf, loOf } from "./halves.ts";
 import { writeCap, zeroObject, zeroPointerAndFars } from "./zero-object.ts";
 import {
@@ -370,6 +372,8 @@ export type DynamicSetValue =
   | null
   | undefined;
 
+let anyPointerPayload: (v: DynamicValueReader) => Ptr | AnyPointerField;
+
 /** Read-only tagged dynamic value (models capnp::DynamicValue::Reader). */
 export class DynamicValueReader {
   readonly type: DynamicValueType;
@@ -698,6 +702,10 @@ export class DynamicValueReader {
    * The pointer of an AnyPointer, struct or list value. An AnyPointer field
    * is followed here, so a pointer that fails a check throws now.
    */
+  static {
+    anyPointerPayload = (v) => v.payload as Ptr | AnyPointerField;
+  }
+
   asAnyPointer(): Ptr {
     if (this.type === DynamicValueType.ANY_POINTER) {
       const v = this.payload as Ptr | AnyPointerField;
@@ -728,6 +736,44 @@ class AnyPointerField {
     this.resolved ??= this.parent.getAnyPointer(this.index);
     return this.resolved;
   }
+
+  /** The slot read as C++ `copyPointer` reads it, which checks the nesting limit for a byte list too. */
+  forCopy(): Ptr {
+    const parent = this.parent;
+    const m = parent.msg;
+    if (m.onRecoverable === undefined) return parent.getP(this.index);
+    const depth = parent.depth < 0 ? -1 : parent.depth + 1;
+    if (depth < 0 || depth < m.depthLimit) return readCopyChild(parent, this.index, false);
+    // `copyPointer` checks the limit after a far hop, with the reader's text, and not for a capability.
+    const type = parent.pointerTypeP(this.index);
+    if (type === PtrKind.Cap) return parent.getAnyPointer(this.index);
+    if (type === PtrKind.Struct || type === PtrKind.List) {
+      m.recoverMismatch(
+        "DEPTH",
+        nestingLimitMessage(m.depthLimit - depth),
+        type === PtrKind.Struct ? 1979 : 2000,
+      );
+    }
+    return Ptr.nullPtr(m, parent.seg, 0, depth);
+  }
+}
+
+/**
+ * Whether the list `p` is within the nesting limit. An AnyPointer read does
+ * not count a byte list against the limit, because it may be read as text or
+ * data. Opening it as a list does, as in C++ `readListPointer`.
+ */
+function listWithinNesting(p: Ptr, line: number): boolean {
+  if (p.kind !== PtrKind.List || p.depth < 0 || p.depth < p.msg.depthLimit) return true;
+  p.msg.recoverMismatch("DEPTH", nestingLimitMessage(p.msg.depthLimit - p.depth), line);
+  return false;
+}
+
+/** The source of a copy of the AnyPointer value `val`. */
+function anyPointerCopySource(val: DynamicValueReader): Ptr {
+  const v = anyPointerPayload(val);
+  if (v instanceof AnyPointerField) return v.forCopy();
+  return listWithinNesting(v, 2000) ? v : Ptr.nullPtr(v.msg, v.seg, 0, v.depth);
 }
 
 /** Mutable tagged dynamic value handle (models capnp::DynamicValue::Builder). */
@@ -2228,7 +2274,7 @@ function writeAnyPointerValue(
       deepCopyPtrToSlot(sb.builder, slot, val.asList().ptr, 0);
       return;
     case DynamicValueType.ANY_POINTER:
-      deepCopyPtrToSlot(sb.builder, slot, val.asAnyPointer(), 0);
+      deepCopyPtrToSlot(sb.builder, slot, anyPointerCopySource(val), 0);
       return;
     case DynamicValueType.CAPABILITY:
       writeCap(sb.builder, slot.seg, slot.word, val.asCapability().isNull ? null : val.asCapability());
@@ -2412,9 +2458,9 @@ export class DynamicListReader implements Iterable<DynamicValueReader> {
     );
     this.schema = schema;
     const [bits, pointers] = expectedListShape(schema.getElementType().whichCode);
-    // With onRecoverable set a mismatch is reported and the list reads as empty.
+    // With onRecoverable set a failure is reported and the list reads as empty.
     this.ptr =
-      ptr.kind !== PtrKind.List || ptr.checkListCompat(bits, pointers)
+      ptr.kind !== PtrKind.List || (listWithinNesting(ptr, 2277) && ptr.checkListCompat(bits, pointers))
         ? ptr
         : Ptr.nullPtr(ptr.msg, ptr.seg, 0, ptr.depth);
   }

@@ -74,7 +74,7 @@ static std::vector<std::string> range(const char* prefix, int n) {
 static const char* CASES[] = {
     "li-ptr", "li-ptr-nocaps", "li-comp", "lc",
     "a-far-empty", "a-dfar-empty", "a-dpad-empty", "la-far-empty", "la-dfar-empty",
-    "a-bytes-depth", "la-bytes-depth",
+    "a-bytes-depth", "la-bytes-depth", "a-far-bytes-depth", "a-struct-depth", "a-cap-depth",
     "la-oob", "la-far-unknown", "la-void-trav", "la-depth", "la-ok", "la-comp"};
 
 static Shape build(const std::string& c) {
@@ -143,6 +143,17 @@ static Shape build(const std::string& c) {
     w[B] = 0x004241;
     s.nesting = 1;
     s.steps = {"a-type", "a-u8", "a-text", "a-copy"};
+  } else if (c == "a-far-bytes-depth") {
+    w[A] = farPtr(14, false, 0);
+    w[14] = listPtr(0, 2, 3);
+    w[15] = 0x004241;
+    s.nesting = 1;
+    s.steps = {"a-type", "a-u8", "a-text", "a-copy"};
+  } else if (c == "a-struct-depth" || c == "a-cap-depth") {
+    w[A] = c == "a-cap-depth" ? capPtr(0) : structPtr(B - A - 1, 1, 0);
+    w[B] = 42;
+    s.nesting = 1;
+    s.steps = {"a-type", "a-copy"};
   } else if (c == "la-bytes-depth") {
     w[LA] = listPtr(B - LA - 1, 6, 1);
     w[B] = listPtr(0, 2, 3);

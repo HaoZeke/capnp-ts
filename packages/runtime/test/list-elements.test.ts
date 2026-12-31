@@ -156,4 +156,9 @@ describe("list elements read like C++ 1.6.1", () => {
   test("a far or double-far pointer to an empty segment points to an unknown segment", () => {
     check(["a-far-empty", "a-dfar-empty", "a-dpad-empty"], 18, (step) => step !== "a-copy");
   });
+
+  test("a byte list behind an AnyPointer spends a nesting level when opened as a list or copied", () => {
+    check(["a-bytes-depth", "a-far-bytes-depth", "a-struct-depth", "a-cap-depth"], 24);
+    check(["a-far-empty", "a-dfar-empty", "a-dpad-empty"], 6, (step) => step === "a-copy");
+  });
 });
