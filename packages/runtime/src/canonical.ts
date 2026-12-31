@@ -10,6 +10,7 @@
  * capnp_canonical.f90 (preorder copy into one segment).
  */
 
+import { copyReadLog } from "./copy-reads.ts";
 import { storeU64 } from "./endian.ts";
 import {
   CapnpError,
@@ -347,11 +348,40 @@ function canonicalizeFresh(fresh: Message): Uint8Array {
   fresh.deferredCopyWords = 0;
   copyPtrToWord(b, rootWord, root, 0);
   // totalSize refunds the root struct before copyPointer charges the deferred
-  // words, so the refund stays when that charge throws. C++ `unread` gives the
-  // words back even when the deferred words are fewer.
+  // words. C++ `unread` gives the words back even when the deferred words are
+  // fewer.
   fresh.traversalLeft += root.dwords + root.pwords;
-  if (fresh.deferredCopyWords > 0) fresh.charge(fresh.deferredCopyWords);
+  if (fresh.deferredCopyWords <= fresh.traversalLeft) {
+    fresh.traversalLeft -= fresh.deferredCopyWords;
+  } else {
+    chargeCopyReads(fresh);
+  }
   return b.finish();
+}
+
+/**
+ * Charge the copy reads of a canonicalize that exceeds the budget one at a
+ * time, as C++ `copyPointer` does: the read that fails deducts nothing, and
+ * the reads before it stay deducted. The copy is walked again to list them.
+ */
+function chargeCopyReads(fresh: Message): void {
+  const again = Message.fromSegments(fresh.segments, {
+    traversalWords: Number.POSITIVE_INFINITY,
+    depthLimit: fresh.depthLimit,
+    segmentLimit: fresh.segments.length,
+  });
+  const reads: number[] = [];
+  again.deferredCopyWords = 0;
+  copyReadLog.reads = reads;
+  try {
+    const b = new CanonBuilder(Math.max(64, estimateWords(again)));
+    copyPtrToWord(b, b.alloc(1), again.root(), 0);
+  } finally {
+    copyReadLog.reads = null;
+  }
+  // totalSize gives back every object it counted before copyPointer reads any.
+  for (const w of reads) if (w < 0) fresh.traversalLeft -= w;
+  for (const w of reads) if (w > 0) fresh.charge(w);
 }
 
 /** Upper bound for output words: sum of segment sizes + root pointer headroom. */

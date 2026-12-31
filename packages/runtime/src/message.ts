@@ -46,6 +46,7 @@ import {
   assertCapnp,
   listStepBits,
 } from "./kinds.ts";
+import { copyReadLog } from "./copy-reads.ts";
 import { HOST_LE, hasIntrinsicLength, uint8Bytes } from "./typed-array.ts";
 import { decodeUtf8, textNotNulMessage } from "./wire-text.ts";
 
@@ -677,7 +678,15 @@ function chargeWords(m: Message, words: number): void {
 /** Words that only `copyPointer` charges: amplified lists, list padding, far hops. */
 function chargeCopyWords(m: Message, words: number): void {
   if (m.deferredCopyWords === null) chargeWords(m, words);
-  else m.deferredCopyWords += words;
+  else {
+    m.deferredCopyWords += words;
+    if (copyReadLog.reads !== null && words > 0) copyReadLog.reads.push(words);
+  }
+}
+
+/** An object that `totalSize` charges and gives back, and `copyPointer` reads again. */
+function recordCopyObject(refund: number, words: number): void {
+  if (copyReadLog.reads !== null && words > 0) copyReadLog.reads.push(-refund, words);
 }
 
 /**
@@ -783,6 +792,9 @@ function resolveWord(
           if (end > 0) boundsWord(m, cseg, end - 1, STRUCT_OOB);
         }
         chargeWords(m, dwords + pwords);
+        if (copyReadLog.reads !== null && expected === "copy") {
+          recordCopyObject(dwords + pwords, dwords + pwords);
+        }
         return Ptr.struct(m, cseg, coff, dwords, pwords, depth);
       }
       if (tagKind === WireKind.List) {
@@ -833,6 +845,9 @@ function resolveWord(
       if (end > 0) boundsWord(m, seg, end - 1, STRUCT_OOB);
     }
     chargeWords(m, dwords + pwords);
+    if (copyReadLog.reads !== null && expected === "copy") {
+      recordCopyObject(dwords + pwords, dwords + pwords);
+    }
     return Ptr.struct(m, seg, body, dwords, pwords, depth);
   }
 
@@ -924,7 +939,12 @@ function finishList(
         );
       }
       chargeWords(m, contentWords + 1);
-      chargeCopyWords(m, contentWords - actual + (step === 0 ? nelem : 0));
+      if (copyReadLog.reads === null) {
+        chargeCopyWords(m, contentWords - actual + (step === 0 ? nelem : 0));
+      } else {
+        recordCopyObject(actual + 1, contentWords + 1);
+        if (step === 0) chargeCopyWords(m, nelem);
+      }
       return Ptr.list(m, seg, start + 1, esize, nelem, dwords, pwords, step, depth);
     }
     // Bounds before the traversal charge, as `checkObject` does.
@@ -975,6 +995,7 @@ function finishList(
     if (start < 0) throw new CapnpError("BOUNDS", boundsDetail);
     boundsWord(m, seg, start + words - 1, boundsDetail);
     chargeWords(m, words);
+    if (copy) recordCopyObject(words, words);
   }
   return Ptr.list(m, seg, start, esize, wireCount, 0, 0, 0, depth);
 }

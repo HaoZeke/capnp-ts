@@ -99,6 +99,35 @@ describe("canonicalize refunds the root struct before it charges deferred words"
   });
 });
 
+describe("canonicalize keeps the copy reads before the one that fails", () => {
+  const SHAPES = {
+    // Root struct of 2 pointers: a List(Void) of 3, then a List(Void) of 100.
+    "2 void lists": "000000000000020001000000180000000100000020030000",
+    // Root struct of 3 pointers: a List(Void) of 2, 5 zero-size composite
+    // elements, and a struct of 1 data word.
+    "void, zero-size and struct":
+      "000000000000030001000000100000000500000007000000040000000100000014000000000000001122334455667788",
+    // Root struct of 2 pointers: a far pointer to a List(Void) of 3, then a
+    // List(Void) of 50.
+    "far void list": "00000000000002001a0000000000000001000000900100000100000018000000",
+  };
+  test.each([
+    ["2 void lists", 8, ["canon " + TRAVERSAL, "root " + TRAVERSAL, "root " + TRAVERSAL]],
+    ["2 void lists", 10, ["canon " + TRAVERSAL, "root 0", "root " + TRAVERSAL]],
+    ["2 void lists", 12, ["canon " + TRAVERSAL, "root 0", "root " + TRAVERSAL]],
+    [
+      "void, zero-size and struct",
+      10,
+      ["canon " + TRAVERSAL, "root " + TRAVERSAL, "root " + TRAVERSAL],
+    ],
+    ["void, zero-size and struct", 12, ["canon 6", "root " + TRAVERSAL, "root " + TRAVERSAL]],
+    ["far void list", 8, ["canon " + TRAVERSAL, "root " + TRAVERSAL, "root " + TRAVERSAL]],
+    ["far void list", 12, ["canon " + TRAVERSAL, "root 0", "root " + TRAVERSAL]],
+  ] as const)("%s, budget %d", (shape, budget, expected) => {
+    expect(run(SHAPES[shape], budget, 64, ["canon", "root", "root"])).toEqual([...expected]);
+  });
+});
+
 describe("canonicalize uses the message's nesting limit", () => {
   test("limit 2 rejects", () => {
     expect(run(BIT_LIST, 8_000_000, 2, ["canon"])).toEqual([
