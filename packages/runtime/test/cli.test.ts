@@ -1787,14 +1787,59 @@ describe("schema loading like capnp 1.6.1", () => {
       expect(ts.stderr).toContain("lazy.capnp:3:19-22: error: Integer value out of range.");
     }));
 
-  test.skipIf(!hasCapnp)("convert still requires a file ID", () =>
-    withTree(noId, async (root) => {
-      const ts = await execCliInMemory(
-        ["convert", "text:text", join(root, "plain.capnp"), "Foo"],
-        new TextEncoder().encode("()"),
-      );
+  // Expected output is what capnp 1.6.1 writes for the same files and input.
+  const convertTree = {
+    "noid.capnp": "struct T { a @0 :UInt8; }\n",
+    "both.capnp": "struct T { a @0 :UInt8; }\nconst bad :Int8 = 300;\n",
+    "lazy.capnp": "@0xd1e2f3a4b5c6d7e4;\nstruct T { a @0 :UInt8; }\nconst bad :Int8 = 300;\n",
+  };
+  const textInput = new TextEncoder().encode("(a = 5)");
+  const binaryIn = Uint8Array.from(Buffer.from("000000000200000000000000010000000500000000000000", "hex"));
+  const convertCases: [string, string[], Uint8Array, string][] = [
+    ["convert text:json", ["convert", "text:json"], textInput, '{"a": 5}\n'],
+    ["convert text:packed", ["convert", "text:packed"], textInput, "100210010105"],
+    ["encode", ["encode"], textInput, "000000000200000000000000010000000500000000000000"],
+    ["encode -p", ["encode", "-p"], textInput, "100210010105"],
+    ["decode", ["decode"], binaryIn, "(a = 5)\n"],
+  ];
+  const shown = (argv: string[], out: Uint8Array) =>
+    argv[0] === "encode" || argv[1] === "text:packed"
+      ? Buffer.from(out).toString("hex")
+      : new TextDecoder().decode(out);
+
+  test.skipIf(!hasCapnp).each(convertCases)(
+    "%s reports a file without an ID, converts, and exits 1",
+    (_name, argv, input, expected) =>
+      withTree(convertTree, async (root) => {
+        for (const file of ["noid.capnp", "both.capnp"]) {
+          const path = join(root, file);
+          const ts = await execCliInMemory([...argv, path, "T"], input);
+          expect([ts.code, shown(argv, ts.stdout)]).toEqual([1, expected]);
+          expect(ts.stderr).toMatch(
+            new RegExp(
+              `^${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:1:1: error: File does not declare an ID\\.  I've generated one for you\\.  Add this line to your file: @0x[0-9a-f]{16};$`,
+            ),
+          );
+        }
+      }),
+  );
+
+  test.skipIf(!hasCapnp).each(convertCases)(
+    "%s ignores errors in declarations the root type does not use",
+    (_name, argv, input, expected) =>
+      withTree(convertTree, async (root) => {
+        const ts = await execCliInMemory([...argv, join(root, "lazy.capnp"), "T"], input);
+        expect([ts.code, shown(argv, ts.stdout), ts.stderr]).toEqual([0, expected, ""]);
+      }),
+  );
+
+  test.skipIf(!hasCapnp)("convert still reports a root type that is not defined", () =>
+    withTree(convertTree, async (root) => {
+      const ts = await execCliInMemory(["encode", join(root, "noid.capnp"), "Nope"], textInput);
       expect(ts.code).toBe(1);
+      expect(ts.stdout.byteLength).toBe(0);
       expect(ts.stderr).toContain("File does not declare an ID.");
+      expect(ts.stderr).toContain("'Nope' is not defined");
     }));
 
   test.skipIf(!hasCapnp || capnpInclude === null).each([

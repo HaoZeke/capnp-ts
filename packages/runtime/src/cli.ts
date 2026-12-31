@@ -1095,11 +1095,21 @@ export function loadSchemaFromFile(
   return loadSchema(schemaPath, opts);
 }
 
-/** `evalTarget` is the name `capnp eval` evaluates; eval compiles as capnp eval does. */
+/**
+ * How `capnp` compiles for one command: only what `name` needs, as
+ * `compileForEval` does. `capnp encode`, `decode` and `convert` also report
+ * each file without an ID, then convert and exit with status 1; those lines
+ * go to `onMissingIds`.
+ */
+interface LazyCompile {
+  readonly name: string;
+  readonly onMissingIds?: (lines: string) => void;
+}
+
 function loadSchema(
   schemaPath: string,
   opts: SchemaLoadOptions | undefined,
-  evalTarget?: string,
+  lazy?: LazyCompile,
 ): { loader: SchemaLoader; fileId: bigint | undefined } {
   const useCgr =
     (opts?.cgr ?? false) ||
@@ -1139,8 +1149,13 @@ function loadSchema(
       else includes = plain;
     }
   }
-  if (!result.ok && evalTarget !== undefined) {
-    result = compileForEval(result.stderr, schemaPath, evalTarget, compile) ?? result;
+  if (!result.ok && lazy !== undefined) {
+    const retry = compileForEval(result.stderr, schemaPath, lazy.name, compile);
+    if (retry !== null) {
+      const missing = result.stderr.split("\n").filter((line) => MISSING_FILE_ID_LINE.test(line));
+      if (missing.length > 0) lazy.onMissingIds?.(missing.join("\n"));
+      result = retry;
+    }
   }
   if (!result.ok) {
     throw new CapnpError("ARG", result.stderr);
@@ -1894,14 +1909,23 @@ export async function runCli(
 
     const cmd = flags.command;
     const args = flags.positionals;
+    let missingIds = false;
+    const lazyFor = (name: string): LazyCompile => ({
+      name,
+      onMissingIds: (lines) => {
+        missingIds = true;
+        writeErr(lines);
+      },
+    });
+    const withIdStatus = (code: number) => (missingIds ? 1 : code);
 
     if (cmd === "encode") {
       const to = deprecatedFormat(flags, "binary");
-      const { loader, fileId } = loadSchemaFromFile(args[0]!, flags);
+      const { loader, fileId } = loadSchema(args[0]!, flags, lazyFor(args[1]!));
       const rootSchema = resolveRootStruct(loader, args[1]!, fileId, args[0]!);
       const input = io?.stdin ?? readStdinSync();
       assertStdinPresent(input, false);
-      return writeConvertedStream(
+      return withIdStatus(writeConvertedStream(
         input,
         "text",
         to,
@@ -1909,16 +1933,16 @@ export async function runCli(
         { segmentSize: flags.segmentSize },
         writeOut,
         writeErr,
-      );
+      ));
     }
 
     if (cmd === "decode") {
       const from = deprecatedFormat(flags, "binary");
-      const { loader, fileId } = loadSchemaFromFile(args[0]!, flags);
+      const { loader, fileId } = loadSchema(args[0]!, flags, lazyFor(args[1]!));
       const rootSchema = resolveRootStruct(loader, args[1]!, fileId, args[0]!);
       const input = io?.stdin ?? readStdinSync();
       assertStdinPresent(input, flags.quiet);
-      return writeConvertedStream(
+      return withIdStatus(writeConvertedStream(
         input,
         from,
         "text",
@@ -1926,7 +1950,7 @@ export async function runCli(
         { short: flags.short, quiet: flags.quiet },
         writeOut,
         writeErr,
-      );
+      ));
     }
 
     if (cmd === "convert") {
@@ -1954,16 +1978,16 @@ export async function runCli(
           "ARG",
           `conversion '${spec}' requires <schema-file> and <type>`,
         );
-        const { loader, fileId } = loadSchemaFromFile(args[1]!, flags);
+        const { loader, fileId } = loadSchema(args[1]!, flags, lazyFor(args[2]!));
         rootSchema = resolveRootStruct(loader, args[2]!, fileId, args[1]!);
       } else if (args.length === 3) {
-        const { loader, fileId } = loadSchemaFromFile(args[1]!, flags);
+        const { loader, fileId } = loadSchema(args[1]!, flags, lazyFor(args[2]!));
         rootSchema = resolveRootStruct(loader, args[2]!, fileId, args[1]!);
       }
 
       const input = io?.stdin ?? readStdinSync();
       assertStdinPresent(input, flags.quiet);
-      return writeConvertedStream(
+      return withIdStatus(writeConvertedStream(
         input,
         from,
         to,
@@ -1971,14 +1995,14 @@ export async function runCli(
         { short: flags.short, segmentSize: flags.segmentSize, quiet: flags.quiet },
         writeOut,
         writeErr,
-      );
+      ));
     }
 
     if (cmd === "eval") {
       // `capnp` applies -b, -p and --flat after -o, whatever their order.
       const outFmt = deprecatedFormat(flags, flags.outputFormat ?? "text");
 
-      const { loader, fileId } = loadSchema(args[0]!, flags, args[1]!);
+      const { loader, fileId } = loadSchema(args[0]!, flags, { name: args[1]! });
       const { value, type } = evaluateSchemaPath(loader, args[1]!, fileId);
       const out = formatEvaluatedValue(value, type, outFmt, {
         short: flags.short,
