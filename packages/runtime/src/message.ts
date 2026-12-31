@@ -48,7 +48,7 @@ import {
   assertCapnp,
   listStepBits,
 } from "./kinds.ts";
-import { copyReadLog } from "./copy-reads.ts";
+import { copyReadLog, sizeWalkState } from "./copy-reads.ts";
 import { HOST_LE, hasIntrinsicLength, uint8Bytes } from "./typed-array.ts";
 import { decodeUtf8, textNotNulMessage } from "./wire-text.ts";
 
@@ -622,6 +622,11 @@ function isTypedRead(expected: Expect | undefined): expected is "struct" | "list
   return expected === "struct" || expected === "list" || expected === "text" || expected === "data";
 }
 
+/** A read whose faults `readFault` reports: a typed read, or a copy read of a recovering size walk. */
+function recovers(expected: Expect | undefined): boolean {
+  return isTypedRead(expected) || (expected === "copy" && sizeWalkState.recovering);
+}
+
 /**
  * A pointer of `wireKind` where a typed read expected another kind. With
  * `onRecoverable` set the read goes on with the default, as a null pointer.
@@ -694,7 +699,7 @@ function readFault(
   description: string,
   line: number,
 ): false {
-  if (!isTypedRead(expected)) throw new CapnpError(code, description);
+  if (!recovers(expected)) throw new CapnpError(code, description);
   m.recoverMismatch(code, description, line);
   return false;
 }
@@ -725,7 +730,7 @@ function chargeRead(
   if (
     words <= m.traversalLeft ||
     handler === undefined ||
-    !isTypedRead(expected)
+    !recovers(expected)
   ) {
     chargeWords(m, words);
     return true;
@@ -750,14 +755,15 @@ function structInBounds(
   words: number,
   expected: Expect | undefined,
 ): boolean {
+  const line = expected === "copy" ? 800 : 2204;
   if (
     words > 0 &&
-    (!wordInBounds(m, seg, start, expected, STRUCT_OOB, 2204) ||
-      !wordInBounds(m, seg, start + words - 1, expected, STRUCT_OOB, 2204))
+    (!wordInBounds(m, seg, start, expected, STRUCT_OOB, line) ||
+      !wordInBounds(m, seg, start + words - 1, expected, STRUCT_OOB, line))
   ) {
     return false;
   }
-  return chargeRead(m, words, expected, STRUCT_OOB, 2204);
+  return chargeRead(m, words, expected, STRUCT_OOB, line);
 }
 
 /** `boundsWord` for a read that `readFault` may recover. */
@@ -908,6 +914,10 @@ function resolveWord(
       readFault(m, expected, "DEPTH", nestingLimitMessage(m.depthLimit - depth), nestingLine(expected));
       return Ptr.nullPtr(m, seg, word, depth);
     }
+    if (expected === "copy") {
+      readFault(m, expected, "DEPTH", nestingLimitMessage(m.depthLimit - depth, true), 786);
+      return Ptr.nullPtr(m, seg, word, depth);
+    }
     enforceNesting(m, depth, expected);
   }
   if (kind === WireKind.Far) {
@@ -915,7 +925,10 @@ function resolveWord(
     // totalSize reports a far landing that is itself far as an unexpected far.
     if (fromFar) {
       if (isTypedRead(expected)) return kindMismatch(m, seg, word, depth, expected, kind);
-      if (expected === "copy") throw new CapnpError("KIND", "Unexpected FAR pointer.");
+      if (expected === "copy") {
+        readFault(m, expected, "KIND", "Unexpected FAR pointer.", 901);
+        return Ptr.nullPtr(m, seg, word, depth);
+      }
       throw new CapnpError("KIND", nonStructPointerMessage(kind));
     }
     const tseg = idOf(hi);
@@ -982,7 +995,8 @@ function resolveWord(
       }
       // totalSize / copyPointer: a far tag after the double-far hop.
       if (expected === "copy") {
-        throw new CapnpError("KIND", "Unexpected FAR pointer.");
+        readFault(m, expected, "KIND", "Unexpected FAR pointer.", 901);
+        return Ptr.nullPtr(m, seg, word, depth);
       }
       if (isTypedRead(expected)) return kindMismatch(m, cseg, coff, depth, expected, tagKind);
       throw new CapnpError("KIND", nonStructPointerMessage(tagKind));
@@ -1043,7 +1057,10 @@ function readCapPointer(
   expected: Expect | undefined,
 ): Ptr {
   if (isTypedRead(expected)) return kindMismatch(m, seg, word, depth, expected, WireKind.Cap);
-  assertCapnp(lo === WireKind.Cap, "KIND", "Unknown pointer type.");
+  if (lo !== WireKind.Cap) {
+    readFault(m, expected, "KIND", "Unknown pointer type.", 909);
+    return Ptr.nullPtr(m, seg, word, depth);
+  }
   return Ptr.cap(m, seg, word, idOf(hi), depth);
 }
 
@@ -1074,16 +1091,24 @@ function finishList(
       // non-struct tag, then an overrun. It refunds the words a copy would
       // keep. copyPointer charges the whole list again, and each zero-sized
       // element.
-      boundsWord(m, seg, start, boundsDetail);
-      if (contentWords > 0) boundsWord(m, seg, start + contentWords, boundsDetail);
-      chargeWords(m, contentWords + 1);
+      if (
+        !wordInBounds(m, seg, start, expected, boundsDetail, 854) ||
+        (contentWords > 0 && !wordInBounds(m, seg, start + contentWords, expected, boundsDetail, 854)) ||
+        !chargeRead(m, contentWords + 1, expected, boundsDetail, 854)
+      ) {
+        return Ptr.nullPtr(m, seg, start, depth);
+      }
       const data = m.segs[seg]!.data;
       const tagLo = loOf(data, start);
       if (kindOf(tagLo) !== WireKind.Struct) {
-        throw new CapnpError(
+        readFault(
+          m,
+          expected,
           "KIND",
           `expected elementTag->kind() == WirePointer::STRUCT [${kindOf(tagLo)} == 0]; Don't know how to handle non-STRUCT inline composite.`,
+          863,
         );
+        return Ptr.nullPtr(m, seg, start, depth);
       }
       const tagHi = hiOf(data, start);
       const nelem = tagCountOf(tagLo);
@@ -1093,10 +1118,14 @@ function finishList(
       // Below 2^46, so the product is exact.
       const actual = nelem * step;
       if (actual > contentWords) {
-        throw new CapnpError(
+        readFault(
+          m,
+          expected,
           "BOUNDS",
           `expected actualSize <= wordCount [${actual} <= ${contentWords}]; Struct list pointer's elements overran size. ${OUT_OF_BOUNDS_DETAIL}`,
+          870,
         );
+        return Ptr.nullPtr(m, seg, start, depth);
       }
       if (copyReadLog.reads === null) {
         chargeCopyWords(m, contentWords - actual + (step === 0 ? nelem : 0));
@@ -1161,7 +1190,15 @@ function finishList(
 
   const words = primitiveListWords(wireCount, listStepBits(esize));
   if (words > 0) {
-    const line = expected === "text" ? 2474 : expected === "data" ? 2534 : 2390;
+    const line = copy
+      ? esize === ElemSize.Pointer
+        ? 838
+        : 827
+      : expected === "text"
+        ? 2474
+        : expected === "data"
+          ? 2534
+          : 2390;
     if (
       (start < 0 && !readFault(m, expected, "BOUNDS", boundsDetail, line)) ||
       !wordInBounds(m, seg, start + words - 1, expected, boundsDetail, line)

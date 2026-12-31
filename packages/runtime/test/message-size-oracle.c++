@@ -12,15 +12,18 @@
 //   etotal:i:j getRoot<AnyStruct>().getPointerSection()[i].getAs<AnyList>().as<List<AnyStruct>>()[j].totalSize()
 //   ltarget:i:j getRoot<AnyStruct>().getPointerSection()[i].getAs<AnyList>().as<List<AnyPointer>>()[j].targetSize()
 // stdout: one line per case, one tab separated field per step: "<step> <result> [left N]".
+// With REC=1 each field ends with " {<description> @ <file>:<line> | ...}", the errors recorded.
 // The remaining budget is read from the reader arena's ReadLimiter, so the build uses the
 // 1.6.1 source tree headers (for arena.h) only and links the installed 1.6.1 libraries:
 //   g++ -std=c++20 -O1 -I<src>/c++/src message-size-oracle.c++ \
 //     -L/opt/capnp/1.6.1/lib -Wl,-rpath,/opt/capnp/1.6.1/lib -lcapnp -lkj -o message-size-oracle
 #include <cstdint>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <iostream>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 #include <kj/common.h>
@@ -82,11 +85,25 @@ static std::vector<std::string> split(const std::string& s, char sep) {
   return out;
 }
 
+// With REC=1 in the environment, recoverable errors are recorded and the read continues.
+struct Recorder : public kj::ExceptionCallback {
+  std::vector<std::string> seen;
+  void onRecoverableException(kj::Exception&& e) override {
+    kj::StringPtr file = e.getFile();
+    const char* slash = strstr(file.cStr(), "capnp/");
+    std::string at = slash ? slash : file.cStr();
+    seen.push_back(clean(e.getDescription()) + " @ " + at + ":" + std::to_string(e.getLine()));
+  }
+};
+static Recorder* recorder = nullptr;
+
 static std::string run(capnp::MessageReader& reader, const std::string& step) {
   auto parts = split(step, ':');
   const std::string& op = parts[0];
   auto field = [&]() {
-    return reader.getRoot<capnp::AnyStruct>().getPointerSection()[std::stoul(parts[1])];
+    auto section = reader.getRoot<capnp::AnyStruct>().getPointerSection();
+    if (std::stoul(parts[1]) >= section.size()) throw std::out_of_range("noindex");
+    return section[std::stoul(parts[1])];
   };
   if (op == "root") {
     return std::to_string(reader.getRoot<capnp::AnyStruct>().getDataSection().size() / 8);
@@ -112,6 +129,8 @@ static std::string run(capnp::MessageReader& reader, const std::string& step) {
 
 int main() {
   std::ios::sync_with_stdio(false);
+  kj::Maybe<Recorder> rec;
+  if (getenv("REC") != nullptr && std::string(getenv("REC")) == "1") recorder = &rec.emplace();
   std::string line;
   while (std::getline(std::cin, line)) {
     auto f = split(line, '\t');
@@ -133,6 +152,12 @@ int main() {
         }
         if (i > 0) out += "\t";
         out += steps[i] + " " + res + " [left " + std::to_string(left(reader)) + "]";
+        if (recorder != nullptr) {
+          out += " {";
+          for (size_t k = 0; k < recorder->seen.size(); k++) out += (k ? " | " : "") + recorder->seen[k];
+          out += "}";
+          recorder->seen.clear();
+        }
       }
     };
     KJ_IF_MAYBE(e, kj::runCatchingExceptions([&]() {

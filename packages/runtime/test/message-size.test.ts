@@ -49,9 +49,18 @@ function step(msg: Message, name: string): string {
   throw new Error(`unknown step ${name}`);
 }
 
-function run(mode: "seg" | "flat", hex: string, traversalWords: number, depthLimit: number, steps: string[]): string[] {
+function run(
+  mode: "seg" | "flat",
+  hex: string,
+  traversalWords: number,
+  depthLimit: number,
+  steps: string[],
+  recovering = false,
+): string[] {
   const opts = { traversalWords, depthLimit };
   const msg = mode === "flat" ? Message.fromFlat(bytes(hex), opts) : Message.fromSegments([bytes(hex)], opts);
+  const recorded: string[] = [];
+  if (recovering) msg.onRecoverable = (e) => void recorded.push(`${e.description} @ ${e.location}`);
   return steps.map((name) => {
     let out: string;
     try {
@@ -59,7 +68,8 @@ function run(mode: "seg" | "flat", hex: string, traversalWords: number, depthLim
     } catch (e) {
       out = `${name} error ${(e as Error).message}`;
     }
-    return `${out} [left ${msg.remainingTraversal()}]`;
+    out += ` [left ${msg.remainingTraversal()}]`;
+    return recovering ? `${out} {${recorded.splice(0).join(" | ")}}` : out;
   });
 }
 
@@ -132,6 +142,55 @@ describe("totalSize and targetSize against C++ 1.6.1", () => {
     const steps = expected.map((line) => line.split(" ")[0]!);
     test(`${steps.join(",")} with ${traversalWords} words and nesting limit ${depthLimit} on ${hex.slice(0, 32)}`, () => {
       expect(run(mode, hex, traversalWords, depthLimit, steps)).toEqual(expected);
+    });
+  }
+});
+
+// With onRecoverable set, as with a recording kj::ExceptionCallback in C++, a
+// malformed pointer is recorded and counts nothing, and the walk goes on. Each
+// step lists the errors it recorded.
+const RECOVERING_CASES: [string, "seg" | "flat", number, number, string[]][] = [
+  // Root struct whose pointer has the reserved kind.
+  ["00000000000001000700000000000000", "seg", 64, 64, ["total 1 0 [left 62] {Unknown pointer type. @ capnp/layout.c++:909}","target 1 0 [left 59] {Unknown pointer type. @ capnp/layout.c++:909}","ptarget:0 0 0 [left 56] {Unknown pointer type. @ capnp/layout.c++:909}"]],
+  // Root struct whose pointer points past the segment.
+  ["0000000000000100d007000001000000", "seg", 64, 64, ["total 1 0 [left 62] {expected boundsCheck(segment, ptr, ref->structRef.wordSize()); Message contained out-of-bounds struct pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema. @ capnp/layout.c++:800}","ptarget:0 0 0 [left 59] {expected boundsCheck(segment, ptr, ref->structRef.wordSize()); Message contained out-of-bounds struct pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema. @ capnp/layout.c++:800}"]],
+  // A chain of 3 structs below the root, read with a nesting limit of 3.
+  ["00000000000001000000000000000100000000000000010000000000010000004200000000000000", "seg", 64, 3, ["total 3 0 [left 62] {expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested. @ capnp/layout.c++:786}","target 3 0 [left 57] {expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested. @ capnp/layout.c++:786}"]],
+  // Root struct of a capability and a struct pointer past the segment.
+  ["00000000000002000300000000000000d007000001000000", "seg", 64, 64, ["total 2 1 [left 62] {expected boundsCheck(segment, ptr, ref->structRef.wordSize()); Message contained out-of-bounds struct pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema. @ capnp/layout.c++:800}","target 2 1 [left 58] {expected boundsCheck(segment, ptr, ref->structRef.wordSize()); Message contained out-of-bounds struct pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema. @ capnp/layout.c++:800}"]],
+  // Root struct whose byte list points past the segment.
+  ["0000000000000100d10700001a000000", "seg", 64, 64, ["total 1 0 [left 62] {expected boundsCheck(segment, ptr, totalWords); Message contained out-of-bounds list pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema. @ capnp/layout.c++:827}"]],
+  // Root struct whose 50 element pointer list runs past the segment.
+  ["00000000000001000100000096010000", "seg", 64, 64, ["total 1 0 [left 62] {expected boundsCheck(segment, ptr, count * WORDS_PER_POINTER); Message contained out-of-bounds list pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema. @ capnp/layout.c++:838}"]],
+  // Root struct whose 50 word struct list runs past the segment.
+  ["000000000000010001000000970100000400000001000000", "seg", 64, 64, ["total 1 0 [left 62] {expected boundsCheck(segment, ptr, wordCount + POINTER_SIZE_IN_WORDS); Message contained out-of-bounds list pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema. @ capnp/layout.c++:854}"]],
+  // Root struct whose struct list tag claims more words than the list.
+  ["0000000000000100010000000f00000008000000010000000500000000000000", "seg", 64, 64, ["total 1 0 [left 60] {expected actualSize <= wordCount [2 <= 1]; Struct list pointer's elements overran size. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema. @ capnp/layout.c++:870}"]],
+  // Root struct whose struct list tag is a list pointer.
+  ["0000000000000100010000000f00000005000000020000000500000000000000", "seg", 64, 64, ["total 1 0 [left 60] {expected elementTag->kind() == WirePointer::STRUCT [1 == 0]; Don't know how to handle non-STRUCT inline composite. @ capnp/layout.c++:863}"]],
+  // Root struct whose pointer list of a struct, a null, a capability and a 3 byte list is read with 8 words.
+  ["000000000000010001000000260000000c0000000100000000000000000000000300000002000000050000001a00000012000000000000006869000000000000", "seg", 8, 64, ["total 6 1 [left 6] {Exceeded message traversal limit.  See capnp::ReaderOptions. @ capnp/arena.c++:153 | expected boundsCheck(segment, ptr, totalWords); Message contained out-of-bounds list pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema. @ capnp/layout.c++:827}"]],
+  // A null root.
+  ["0000000000000000", "seg", 1, 0, ["target error expected WireHelpers::boundsCheck(segment, location, POINTER_SIZE_IN_WORDS); Root location out-of-bounds. [left 0] {Exceeded message traversal limit.  See capnp::ReaderOptions. @ capnp/arena.c++:153}"]],
+  // A null root.
+  ["0000000000000000", "seg", 0, 64, ["target 0 0 [left 0] {Exceeded message traversal limit.  See capnp::ReaderOptions. @ capnp/arena.c++:153 | expected segment != nullptr && segment->checkObject(segment->getStartPtr(), ONE * WORDS); Message did not contain a root pointer. @ capnp/message.c++:99}"]],
+  // Root struct whose far pointer names segment 7 of 2.
+  ["01000000020000000100000000000000000000000000010002000000070000000000000000000000", "flat", 64, 64, ["total 1 0 [left 62] {expected segment != nullptr [0 != nullptr]; Message contains far pointer to unknown segment. @ capnp/layout.c++:580}","target 1 0 [left 59] {expected segment != nullptr [0 != nullptr]; Message contains far pointer to unknown segment. @ capnp/layout.c++:580}"]],
+  // Root struct whose far pointer lands past segment 1.
+  ["0100000002000000010000000000000000000000000001002a000000010000000000000000000000", "flat", 64, 64, ["total 1 0 [left 62] {expected boundsCheck(segment, ptr, padWords); Message contains out-of-bounds far pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema. @ capnp/layout.c++:587}"]],
+  // Root struct whose double far pad starts with a struct pointer.
+  ["0200000002000000020000000100000000000000000001000600000001000000000000000000000000000000010000000100000000000000", "flat", 64, 64, ["total 1 0 [left 60] {expected pad->kind() == WirePointer::FAR [0 == 2]; Second word of double-far pad must be far pointer. @ capnp/layout.c++:610}"]],
+  // Root struct whose double far pad names segment 9 of 2.
+  ["010000000200000002000000000000000000000000000100060000000100000002000000090000000000000001000000", "flat", 64, 64, ["total 1 0 [left 60] {expected newSegment != nullptr [0 != nullptr]; Message contains double-far pointer to unknown segment. @ capnp/layout.c++:606}"]],
+  // Root struct whose far pointer lands on another far pointer.
+  ["0200000002000000010000000200000000000000000001000200000001000000020000000200000000000000010000000100000000000000", "flat", 64, 64, ["total 1 0 [left 61] {Unexpected FAR pointer. @ capnp/layout.c++:901}"]],
+];
+
+describe("totalSize and targetSize with onRecoverable against C++ 1.6.1", () => {
+  for (const [hex, mode, traversalWords, depthLimit, expected] of RECOVERING_CASES) {
+    const steps = expected.map((line) => line.split(" ")[0]!);
+    test(`${steps.join(",")} with ${traversalWords} words and nesting limit ${depthLimit} on ${hex.slice(0, 32)}`, () => {
+      expect(run(mode, hex, traversalWords, depthLimit, steps, true)).toEqual(expected);
     });
   }
 });

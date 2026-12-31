@@ -9,6 +9,7 @@
  * back to the budget afterwards, as C++ `unread` does; `targetSize` does not.
  */
 
+import { sizeWalkState } from "./copy-reads.ts";
 import { CapnpError, ElemSize, PtrKind, listStepBits } from "./kinds.ts";
 import { Message, Ptr } from "./message.ts";
 
@@ -82,12 +83,45 @@ function countTarget(p: Ptr, counter: SizeCounter, canonical = false): void {
 /** Run `walk` with the copy path's extra charges collected aside, as `totalSize` does not make them. */
 function sizeWalk(m: Message, walk: () => void): void {
   const saved = m.deferredCopyWords;
+  const recovering = sizeWalkState.recovering;
   m.deferredCopyWords = 0;
+  sizeWalkState.recovering = m.onRecoverable !== undefined;
   try {
     walk();
   } finally {
     m.deferredCopyWords = saved;
+    sizeWalkState.recovering = recovering;
   }
+}
+
+const TRAVERSAL_MSG = "Exceeded message traversal limit.  See capnp::ReaderOptions.";
+const NO_ROOT =
+  "expected segment != nullptr && segment->checkObject(segment->getStartPtr(), ONE * WORDS); Message did not contain a root pointer.";
+const ROOT_OOB =
+  "expected WireHelpers::boundsCheck(segment, location, POINTER_SIZE_IN_WORDS); Root location out-of-bounds.";
+
+/**
+ * `getRoot<AnyPointer>().targetSize()` with `onRecoverable` set. A missing
+ * root word or no budget for it is recorded and counts nothing, as
+ * `getRootInternal` does. `PointerReader::getRoot` throws when the budget
+ * ends at its second charge: its recovery block does not leave the check.
+ */
+function recoveringRootTarget(m: Message, counter: SizeCounter): void {
+  if (m.segmentCount === 0 || m.segWords(0) === 0) {
+    m.recover(NO_ROOT, "capnp/message.c++:99");
+    return;
+  }
+  if (m.traversalLeft < 1) {
+    m.recover(TRAVERSAL_MSG, "capnp/arena.c++:153");
+    m.recover(NO_ROOT, "capnp/message.c++:99");
+    return;
+  }
+  if (m.traversalLeft < 2) {
+    m.traversalLeft -= 1;
+    m.recover(TRAVERSAL_MSG, "capnp/arena.c++:153");
+    throw new CapnpError("TRAVERSAL", ROOT_OOB);
+  }
+  countTarget(m.root("copy"), counter);
 }
 
 /**
@@ -95,7 +129,8 @@ function sizeWalk(m: Message, walk: () => void): void {
  * `AnyList::Reader::totalSize()` for a list: the words of the object and of
  * everything it points to, and the capabilities it reaches. The walk charges
  * the message's traversal budget and then gives the counted words back. A
- * null pointer counts nothing.
+ * null pointer counts nothing. With `onRecoverable` set, a malformed pointer
+ * below `value` is recorded and counts nothing, as in C++.
  */
 export function totalSize(value: Ptr): MessageSize {
   if (value.kind === PtrKind.Null) return { wordCount: 0, capCount: 0 };
@@ -123,7 +158,9 @@ export function targetSize(parent: Ptr, index: number): MessageSize;
 export function targetSize(source: Message | Ptr, index?: number): MessageSize {
   const counter: SizeCounter = { words: 0, caps: 0 };
   if (source instanceof Message) {
-    sizeWalk(source, () => countTarget(source.root("copy"), counter));
+    sizeWalk(source, () =>
+      source.onRecoverable ? recoveringRootTarget(source, counter) : countTarget(source.root("copy"), counter),
+    );
     return { wordCount: counter.words, capCount: counter.caps };
   }
   if (typeof index !== "number" || !Number.isInteger(index)) {
