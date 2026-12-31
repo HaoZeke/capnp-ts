@@ -406,6 +406,9 @@ message. Pass `{ compactFramed: true }` to copy reachable objects into one segme
 and then pack that frame. A one-segment frame with a 16000-byte Data field
 stays 16024 bytes and 1 segment. Cap'n Proto 1.6.1 `capnp convert binary:packed`
 uses a 1024-word first segment, so that blob spills. The tool writes 16040 bytes and 2 segments.
+`readPackedFrame(bytes)` and `readPackedMessage(bytes)` read one packed
+message as C++ `PackedMessageReader` reads it, and reject the inputs it
+rejects. `unpack` stays a raw word decoder.
 
 Dynamic reflection, text format, JSON codec, and `capnp-ts` CLI:
 

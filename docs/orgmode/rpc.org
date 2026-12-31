@@ -709,9 +709,10 @@ The owner you write is pointer 0 of the parameters.
 The SturdyRef you read is pointer 0 of the results.
 =servePersistent(inner, save)= answers =save= and forwards every other call to =inner=.
 
-There is no SturdyRef registry and no restore.
+There is no SturdyRef registry.
+Restore covers only the named exports above.
 =ObsoleteSave= and =ObsoleteDelete= are answered =Unimplemented=.
-capnp-C++ 1.6.1 has neither, and answers both messages =Unimplemented= too, so level 2 is supported as far as C++ goes.
+capnp-C++ 1.6.1 has the same scope: no registry, named exports through a =SturdyRefRestorer=, and =Unimplemented= for both messages.
 =interop/run_rpc_interop.sh= checks =save= against a live 1.6.1 peer in both directions.
 =Bootstrap= is how a peer asks for a capability again.
 
