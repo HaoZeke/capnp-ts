@@ -1639,3 +1639,29 @@ describe("capnp-ts.mjs launcher without dist", () => {
     }
   });
 });
+
+describe("capnp-ts CLI with an empty CodeGeneratorRequest", () => {
+  test("a null-root request loads and the name lookup reports the missing name", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "capnp-ts-empty-cgr-"));
+    try {
+      const cgr = join(dir, "empty.cgr.bin");
+      const nullRoot = new Uint8Array(16);
+      nullRoot[4] = 1;
+      writeFileSync(cgr, nullRoot);
+      const evaluated = await execCliInMemory(["eval", cgr, "foo"]);
+      expect(evaluated.code).toBe(1);
+      expect(evaluated.stderr).toContain("'foo' is not defined.");
+      for (const argv of [
+        ["decode", cgr, "Foo"],
+        ["encode", cgr, "Foo"],
+        ["convert", "binary:text", cgr, "Foo"],
+      ]) {
+        const run = await execCliInMemory(argv);
+        expect(run.code).toBe(1);
+        expect(run.stderr).toContain("'Foo' is not defined");
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

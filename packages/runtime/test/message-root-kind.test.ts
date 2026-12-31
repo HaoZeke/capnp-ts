@@ -2,6 +2,7 @@
  * A root pointer that is not a struct pointer, read the ways C++ reads a root.
  * Expected texts are Cap'n Proto 1.6.1 getRoot<CodeGeneratorRequest> (SchemaLoader
  * input), getRoot<AnyStruct>().canonicalize() and getRoot<AnyStruct>().as<DynamicStruct>().
+ * C++ loads 0 nodes from a null root, a far pointer to a zero landing pad and a 0-word struct root.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -95,5 +96,32 @@ describe("root pointer of the wrong kind", () => {
     const bytes = flat([[0, 0]]);
     expect(Message.fromFlat(bytes).root().kind).toBe(PtrKind.Null);
     expect(readDynamicRoot(Message.fromFlat(bytes), addressBook()).ptr.kind).toBe(PtrKind.Null);
+  });
+});
+
+describe("an empty CodeGeneratorRequest loads 0 nodes", () => {
+  const empties: [string, [number, number][]][] = [
+    ["null root", [[0, 0]]],
+    ["far pointer to a zero landing pad", [[0x0a, 0], [0, 0]]],
+    ["struct root of 0 words", [[0xfffffffc, 0]]],
+  ];
+  for (const [name, words] of empties) {
+    test(name, () => {
+      const loader = new SchemaLoader();
+      loader.loadCgr(flat(words));
+      expect(loader.allNodes()).toEqual([]);
+      expect(loader.requestedFiles()).toEqual([]);
+      expect(SchemaLoader.fromCgr(flat(words)).allNodes()).toEqual([]);
+    });
+  }
+
+  test("a loader keeps its nodes across an empty request", () => {
+    const loader = SchemaLoader.fromCgr(
+      new Uint8Array(readFileSync(join(here, "golden", "addressbook.cgr.bin"))),
+    );
+    const before = loader.allNodes().length;
+    loader.loadCgr(flat([[0, 0]]));
+    expect(loader.allNodes().length).toBe(before);
+    expect(loader.resolveStruct("AddressBook").getShortDisplayName()).toBe("AddressBook");
   });
 });

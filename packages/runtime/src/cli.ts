@@ -820,7 +820,9 @@ export function evaluateSchemaPath(
     fileId ??
     loader.requestedFiles()[0]?.id ??
     loader.allNodes().find((n) => n.which === "file")?.id;
-  assertCapnp(scopeId !== undefined, "ARG", "no file scope loaded for eval");
+  if (scopeId === undefined) {
+    throw new CapnpError("ARG", `'${parts[0]!.ident}' is not defined.`);
+  }
 
   let pos = 0;
   let stoppedAtSubscript = false;

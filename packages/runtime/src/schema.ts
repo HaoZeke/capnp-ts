@@ -3296,11 +3296,8 @@ export class SchemaLoader {
             depthLimit: 256,
           });
     const root = msg.root("struct");
-    assertCapnp(
-      root.kind === PtrKind.Struct,
-      "KIND",
-      "CodeGeneratorRequest root is not a struct",
-    );
+    // A null root is an empty request, as getRoot<CodeGeneratorRequest> reads it.
+    if (root.kind === PtrKind.Null) return;
 
     const nodesList = root.getP(0);
     if (nodesList.kind === PtrKind.List) {
