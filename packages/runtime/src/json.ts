@@ -356,12 +356,18 @@ function utf8CodeUnit(u: number): number[] {
 class RawJsonParser {
   private readonly src: string;
   private readonly maxDepth: number;
+  private readonly recover?: (error: RecoverableReadError) => boolean;
   private pos = 0;
   private depth = 0;
 
-  constructor(src: string, maxDepth: number) {
+  constructor(
+    src: string,
+    maxDepth: number,
+    recover?: (error: RecoverableReadError) => boolean,
+  ) {
     this.src = src;
     this.maxDepth = maxDepth;
+    this.recover = recover;
   }
 
   private fail(msg: string): never {
@@ -634,7 +640,12 @@ class RawJsonParser {
       ) {
         this.pos++;
       }
-      if (this.pos === expStart) this.fail("expected exponent digits");
+      if (this.pos === expStart) {
+        // C++ takes the token without exponent digits and `parseAs<double>` then fails.
+        const raw = this.src.slice(start, this.pos);
+        if (this.recover?.(kjParseDoubleError(raw)) !== true) this.fail("expected exponent digits");
+        return 0;
+      }
     }
 
     const raw = this.src.slice(start, this.pos);
@@ -826,23 +837,48 @@ function parseNanPayloadBits(tag: string): bigint {
   return (val > u64Max ? u64Max : val) & 0x0007ffffffffffffn;
 }
 
+/** The longest prefix of a string that C `strtod()` converts. */
+const STRTOD_PREFIX =
+  /^[ \t\n\v\f\r]*[+-]?(?:inf(?:inity)?|nan(?:\([A-Za-z0-9_]*\))?|0x(?:[0-9a-f]+(?:\.[0-9a-f]*)?|\.[0-9a-f]+)(?:p[+-]?[0-9]+)?|(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:e[+-]?[0-9]+)?)/i;
+
+/**
+ * The error `kj::StringPtr::parseAs<double>()` reports for a string that
+ * `strtod()` does not read to the end. Under a catcher C++ then uses 0.
+ */
+function kjParseDoubleError(raw: string): RecoverableReadError {
+  if (raw.length === 0) {
+    return {
+      description: "expected s != nullptr [ != nullptr]; String does not contain valid number; s = ",
+      location: "kj/string.c++:591",
+    };
+  }
+  const used = STRTOD_PREFIX.exec(raw)?.[0].length ?? 0;
+  // KJ prints `endPtr` as a C string.
+  const rest = raw.slice(used).split("\0", 1)[0]!;
+  return {
+    description:
+      `expected endPtr == s.end() [${rest} == ]; ` +
+      `String does not contain valid floating number; s = ${raw}`,
+    location: "kj/string.c++:595",
+  };
+}
+
 /**
  * Parse a JSON string holding a float the way kj's `parseAs<double>()`
  * does: C `strtod()` must consume the whole string. That accepts leading
  * whitespace, a sign, decimal and hex floats, case-insensitive `inf`,
- * `infinity`, and `nan` with an optional `(n-char-sequence)`.
+ * `infinity`, and `nan` with an optional `(n-char-sequence)`. Returns null
+ * for any other string.
  */
-function parseStrictFloatString(raw: string): DynamicValueReader {
+function parseStrictFloatString(raw: string): DynamicValueReader | null {
   const m =
     /^[ \t\n\v\f\r]*([+-]?)(?:(inf(?:inity)?)|(nan(?:\(([A-Za-z0-9_]*)\))?)|0[xX]([0-9a-fA-F]*)(?:\.([0-9a-fA-F]*))?(?:[pP]([+-]?[0-9]+))?|((?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?))$/i.exec(
       raw,
     );
   const hex = m !== null && m[5] !== undefined && (m[5] !== "" || (m[6] ?? "") !== "");
-  assertCapnp(
-    m !== null && (m[8] !== undefined || m[2] !== undefined || m[3] !== undefined || hex),
-    "JSON",
-    `invalid float string '${raw}'`,
-  );
+  if (!(m !== null && (m[8] !== undefined || m[2] !== undefined || m[3] !== undefined || hex))) {
+    return null;
+  }
   const negative = m![1] === "-";
   if (m![3] !== undefined) {
     const signBit = negative ? 0x8000000000000000n : 0n;
@@ -1663,7 +1699,9 @@ export class JsonCodec {
   /** Parse JSON text, or its UTF-8 bytes; a string is UTF-8 encoded first. */
   decodeRaw(input: string | Uint8Array): JsonAst {
     const bytes = typeof input === "string" ? UTF8_ENC.encode(input) : input;
-    return new RawJsonParser(bytesToByteString(bytes), this.maxNestingDepth).parseRoot();
+    const recover =
+      this.recoverable === undefined ? undefined : (e: RecoverableReadError) => this.recoverDecode(e);
+    return new RawJsonParser(bytesToByteString(bytes), this.maxNestingDepth, recover).parseRoot();
   }
 
   /**
@@ -2150,7 +2188,12 @@ export class JsonCodec {
           return DynamicValueReader.fromFloat(input.value);
         }
         if (input.which === "string") {
-          return parseStrictFloatString(input.value);
+          const parsed = parseStrictFloatString(input.value);
+          if (parsed !== null) return parsed;
+          if (this.recoverDecode(kjParseDoubleError(input.value))) {
+            return DynamicValueReader.fromFloat(0);
+          }
+          throw new CapnpError("JSON", `invalid float string '${input.value}'`);
         }
         throw new CapnpError("JSON", "expected float value");
       }
