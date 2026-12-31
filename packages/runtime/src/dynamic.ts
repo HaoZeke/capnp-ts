@@ -720,6 +720,72 @@ export class DynamicValueReader {
     }
     throw new CapnpError("KIND", `expected pointer value, got ${this.type}`);
   }
+
+  /**
+   * The target of an AnyPointer value read as `target`, like C++
+   * `AnyPointer::Reader::getAs<T>()`. A struct, list, Text, Data or
+   * capability read runs the checks of that read: a pointer of another
+   * kind, a list of another element size, or a target that fails a bounds,
+   * far pointer, traversal or nesting check throws, or with
+   * `Message.onRecoverable` set is reported there and reads as the empty
+   * default. An AnyPointer target returns this value.
+   */
+  getAs(target: Type | StructSchema | ListSchema | InterfaceSchema): DynamicValueReader {
+    assertCapnp(
+      this.type === DynamicValueType.ANY_POINTER,
+      "KIND",
+      `expected anyPointer, got ${this.type}`,
+    );
+    const type =
+      target instanceof Type
+        ? target
+        : target instanceof StructSchema
+          ? Type.fromStruct(target)
+          : target instanceof ListSchema
+            ? Type.fromList(target)
+            : Type.fromInterface(target);
+    const v = this.payload as Ptr | AnyPointerField;
+    switch (type.whichCode) {
+      case TypeKind.Struct:
+        return DynamicValueReader.fromStruct(
+          new DynamicStructReader(type.asStruct(), readAnyAs(v, "struct")),
+        );
+      case TypeKind.List: {
+        const size = expectedListSize(type.asList().getElementType().whichCode);
+        return DynamicValueReader.fromList(new DynamicListReader(type.asList(), readAnyAs(v, "list", size)));
+      }
+      case TypeKind.Text:
+        return DynamicValueReader.fromTextBytes(readPtrAsTextBytes(readAnyAs(v, "text")));
+      case TypeKind.Data:
+        return DynamicValueReader.fromData(readPtrAsData(readAnyAs(v, "data"), EMPTY_BYTES));
+      case TypeKind.Interface:
+        return DynamicValueReader.fromCapability(readAnyAsCapability(v, type.asInterface()));
+      case TypeKind.AnyPointer:
+        return this;
+      default:
+        throw new CapnpError("ARG", `getAs needs a pointer type, got ${type.which}`);
+    }
+  }
+}
+
+/** `getAs` of a struct, list, Text or Data target. */
+function readAnyAs(
+  v: Ptr | AnyPointerField,
+  expected: "struct" | "list" | "text" | "data",
+  elementSize?: number,
+): Ptr {
+  if (v instanceof AnyPointerField) return v.readAs(expected, elementSize);
+  const p = v.asKind(expected, elementSize);
+  return expected === "list" && !listWithinNesting(p, 2277) ? Ptr.nullPtr(p.msg, p.seg, 0, p.depth) : p;
+}
+
+/** `getAs` of a capability target, which reads the pointer word without following it. */
+function readAnyAsCapability(v: Ptr | AnyPointerField, schema: InterfaceSchema): DynamicCapabilityClient {
+  if (v instanceof AnyPointerField) return v.readCapability(schema);
+  if (v.kind === PtrKind.Null) return new DynamicCapabilityClient(schema, null);
+  if (v.kind === PtrKind.Cap) return readCapabilityWord(v.msg, v.seg, v.word, schema);
+  v.msg.recover(NOT_A_CAPABILITY, "capnp/layout.c++:2234");
+  return new DynamicCapabilityClient(schema, null, NOT_A_CAPABILITY_HOOK);
 }
 
 /** An AnyPointer struct field or list element, followed on the first `resolve`. */
@@ -736,6 +802,24 @@ class AnyPointerField {
   resolve(): Ptr {
     this.resolved ??= this.read("any");
     return this.resolved;
+  }
+
+  /** The slot read as a struct, list, Text or Data field of that type. */
+  readAs(expected: "struct" | "list" | "text" | "data", elementSize?: number): Ptr {
+    const parent = this.parent;
+    if (parent.kind === PtrKind.List) return parent.listGetPointerElement(this.index, expected, elementSize);
+    if (expected === "struct") return parent.readStructPointer(this.index);
+    if (expected === "list") return parent.readListPointer(this.index, null, elementSize);
+    return parent.getP(this.index, expected);
+  }
+
+  /** The slot read as an Interface field. */
+  readCapability(schema: InterfaceSchema): DynamicCapabilityClient {
+    const parent = this.parent;
+    if (parent.kind !== PtrKind.List) return readCapabilityField(parent, this.index, schema);
+    const composite = parent.esize === ElemSize.Composite;
+    const word = composite ? parent.word + this.index * parent.stepWords + parent.dwords : parent.word + this.index;
+    return readCapabilityWord(parent.msg, parent.seg, word, schema);
   }
 
   private read(expected?: "copy" | "any"): Ptr {

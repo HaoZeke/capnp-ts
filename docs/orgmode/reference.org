@@ -4595,6 +4595,11 @@ getPointerType(): number
 asAnyPointer(): Ptr
 #+end_src
 
+***** capnp.DynamicValueReader.getAs
+#+begin_src text
+getAs(target: Type | StructSchema | ListSchema | InterfaceSchema): DynamicValueReader
+#+end_src
+
 **** capnp.DynamicValueBuilder
 #+begin_src text
 class DynamicValueBuilder
