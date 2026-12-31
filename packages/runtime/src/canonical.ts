@@ -395,7 +395,7 @@ function writeListToSlot(
  * Canonical bytes of a message's root object: one raw segment starting with
  * the root pointer (no segment table). Matches `capnp convert binary:canonical`.
  *
- * Without `limits`, the message's own nesting limit applies and the words read
+ * Without `limits` (undefined or null), the message's own nesting limit applies and the words read
  * are charged to its traversal budget, as with a C++ `MessageReader`. With
  * `limits`, a fresh budget of those limits is used and the message is not
  * charged.
@@ -411,7 +411,7 @@ function writeListToSlot(
  */
 export function canonicalize(
   message: Message,
-  limits?: { traversalWords?: number; depthLimit?: number },
+  limits?: { traversalWords?: number; depthLimit?: number } | null,
 ): Uint8Array {
   // Without a root pointer `root` throws the C++ text before a reader is made,
   // or reports it and reads the empty struct that C++ copies.
@@ -419,7 +419,7 @@ export function canonicalize(
     message.root("struct");
     return emptyStructRoot();
   }
-  if (limits !== undefined) {
+  if (limits != null) {
     // Explicit limits read a fresh Message over the same segment bodies and
     // leave the caller's traversal budget alone.
     const fresh = Message.fromSegments(message.segments, {

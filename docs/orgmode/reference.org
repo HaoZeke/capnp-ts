@@ -1583,11 +1583,11 @@ unpack(input: Uint8Array, opts?: { maxWords?: number; }): Uint8Array
 
 ** capnp canonical.ts
 
-Canonical form is one raw segment that starts at the root pointer, with no segment table. =canonicalize= requires a struct root and throws =KIND= for a list or capability root. =isCanonical= reports whether a message already has that shape. It returns false for an empty message. Without =limits=, =canonicalize= reads with the message's nesting limit and charges the words it reads to the message's traversal budget. With =limits=, it reads with a fresh budget of those limits and leaves the message's budget alone.
+Canonical form is one raw segment that starts at the root pointer, with no segment table. =canonicalize= requires a struct root and throws =KIND= for a list or capability root. =isCanonical= reports whether a message already has that shape. It returns false for an empty message. Without =limits=, or with =null=, =canonicalize= reads with the message's nesting limit and charges the words it reads to the message's traversal budget. With =limits=, it reads with a fresh budget of those limits and leaves the message's budget alone.
 
 **** capnp.canonicalize
 #+begin_src text
-canonicalize(message: Message, limits?: { traversalWords?: number; depthLimit?: number; }): Uint8Array
+canonicalize(message: Message, limits?: { traversalWords?: number; depthLimit?: number; } | null): Uint8Array
 #+end_src
 
 **** capnp.canonicalizeFlat

@@ -150,6 +150,15 @@ describe("explicit limits", () => {
     expect(() => canonicalize(msg, { depthLimit: 2 })).toThrow("too deeply-nested");
     expect(msg.remainingTraversal()).toBe(4);
   });
+
+  test("null means no explicit limits, like undefined", () => {
+    const msg = Message.fromSegments([bytes(BIT_LIST)], { depthLimit: 2 });
+    expect(() => canonicalize(msg, null)).toThrow("too deeply-nested");
+    const ok = Message.fromSegments([bytes(BIT_LIST)], { depthLimit: 3, traversalWords: 100 });
+    const start = ok.remainingTraversal();
+    expect(canonicalize(ok, null)).toEqual(canonicalize(Message.fromSegments([bytes(BIT_LIST)])));
+    expect(ok.remainingTraversal()).toBeLessThan(start);
+  });
 });
 
 // Root struct of 1 data word and 1 pointer to a struct of 1 data word.
