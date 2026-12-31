@@ -2376,11 +2376,18 @@ function rootSchemaOf(
     if (compiled === null) return unresolved();
     const lazyResult = { ...compiled, parseErrors: [...parseErrors, ...compiled.parseErrors] };
     const eager = result.ok ? new Set<string>() : eagerErrorLines(result.stderr, schemaPath);
+    // `capnp` reports a missing ID when it parses the file, and only when
+    // no error came before, so not after a parse error of the top file.
+    const fileOfLine = (line: string): string => resolve(/^(.+?):\d+:/.exec(line)?.[1] ?? "");
+    const missingIds = !lazy.reportMissingIds || lazyResult.parseErrors.some((line) => fileOfLine(line) === top)
+      ? []
+      : lazyResult.missingIds;
     const reported = [
       ...lazyResult.parseErrors,
+      ...missingIds.filter((line) => fileOfLine(line) === top),
       ...(result.ok ? [] : result.stderr.split("\n").filter((line) => eager.has(line))),
       ...fieldErrors.filter((line) => !eager.has(line)),
-      ...(lazy.reportMissingIds ? lazyResult.missingIds : []),
+      ...missingIds.filter((line) => fileOfLine(line) !== top),
     ];
     if (lazyResult.result.ok) {
       if (reported.length > 0) lazy.onErrors(reported.join("\n"));

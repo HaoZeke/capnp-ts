@@ -2415,6 +2415,25 @@ describe("root types and imports like capnp 1.6.1", () => {
       expect(ts.stderr).toContain("top.capnp:5:9-10: error: Not defined: L");
     }));
 
+  test.skipIf(!hasCapnp)("a missing ID of the top file comes first and not after a parse error", () =>
+    inTree(
+      {
+        "noid.capnp": 'using L = import "/lib.capnp";\nstruct T {\n  a @0 :UInt8;\n  l @1 :L.Lib;\n}\n',
+        "parse.capnp": "struct T { a @0 :UInt8; b @1 UInt8; c @2 :UInt8; }\n",
+      },
+      async (root) => {
+        const noid = await execCliInMemory(["encode", join(root, "noid.capnp"), "T"], enc("(a = 1)"));
+        const lines = noid.stderr.trim().split("\n");
+        expect(lines).toHaveLength(3);
+        expect(lines[0]).toMatch(/noid\.capnp:1:1: error: File does not declare an ID\./);
+        expect(lines[1]).toContain("noid.capnp:1:18-30: error: Import failed: /lib.capnp");
+        const parse = await execCliInMemory(["encode", join(root, "parse.capnp"), "T"], enc("(a = 1)"));
+        expect(parse.code).toBe(1);
+        expect(parse.stderr).toContain("parse.capnp:1:35: error: Parse error.");
+        expect(parse.stderr).not.toContain("does not declare an ID");
+      },
+    ));
+
   test.skipIf(!hasCapnp)("eval reports only the error of the evaluated constant", () =>
     inTree({ "top.capnp": 'const bad :UInt32 = "x";\nconst k :UInt32 = "y";\n' }, async (root) => {
       const ts = await execCliInMemory(["eval", join(root, "top.capnp"), "k"]);
