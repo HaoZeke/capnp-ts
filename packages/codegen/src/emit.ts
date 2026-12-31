@@ -1346,7 +1346,7 @@ function emitFieldGetter(
           ``,
         );
       }
-      if (t.which === "interface") {
+      if (isCapabilityType(t)) {
         lines.push(
           `export function ${ctx.names.name(`${fn}Reader`)}${ownerGenericClause(owner)}(${recv}): __capnp_CapabilityReader {`,
           `  return __capnp_readCapability(ptr, ${off});`,
@@ -1456,6 +1456,9 @@ function typedElement(
     case "interface":
       return { type: "__capnp_CapabilityReader", fn: "__capnp_readCapability" };
     case "anyPointer":
+      if (isCapabilityType(elem)) {
+        return { type: "__capnp_CapabilityReader", fn: "__capnp_readCapability" };
+      }
       return {
         type: "__capnp_AnyPointerReader",
         fn: "(list, index) => new __capnp_AnyPointerReader(list, index)",
@@ -1479,6 +1482,16 @@ function typedElement(
       return { type: at.type, fn: `(${params}) => ${body}` };
     }
   }
+}
+
+/** An interface, or an AnyPointer constrained to a capability (`Capability`). */
+function isCapabilityType(t: TypeAst): boolean {
+  return (
+    t.which === "interface" ||
+    (t.which === "anyPointer" &&
+      t.constraint.which === "unconstrained" &&
+      t.constraint.anyKind === "capability")
+  );
 }
 
 function listLeaf(t: TypeAst): TypeAst {
@@ -2561,8 +2574,10 @@ export function emitModuleSource(
   const slotTypes = nodes.flatMap((n) =>
     n.which === "struct" ? (n.struct?.fields ?? []).flatMap((f) => (f.slot ? [f.slot.type] : [])) : [],
   );
-  const readsCapabilities = slotTypes.some((t) => listLeaf(t).which === "interface");
-  const readsAnyPointers = slotTypes.some((t) => listLeaf(t).which === "anyPointer");
+  const readsCapabilities = slotTypes.some((t) => isCapabilityType(listLeaf(t)));
+  const readsAnyPointers = slotTypes.some(
+    (t) => listLeaf(t).which === "anyPointer" && !isCapabilityType(listLeaf(t)),
+  );
 
   const pointerKinds = new Set(["text", "data", "struct", "interface", "anyPointer", "list"]);
   const hasPointerFields = nodes.some(

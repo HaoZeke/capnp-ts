@@ -136,11 +136,11 @@ With =onRecoverable= set, a list of another element size is reported once for th
 The elements of a =ListReader= are typed.
 A nested list element is a =ListReader= of its own, opened with the element size of the schema, and =T_getXsAtReader(ptr, i)= returns element =i=.
 =List(Text)= and a nested list of Text also get =T_getXsBytesReader= and =T_getXsAtBytesReader=, whose Text elements are bytes.
-A =List(Interface)= element is a =CapabilityReader=, read as C++ =readCapabilityPointer= reads it.
+A =List(Interface)= or =List(Capability)= element is a =CapabilityReader=, read as C++ =readCapabilityPointer= reads it.
 A null pointer gives =isNull=, a capability gives its cap table =index=, and a pointer that is not a capability, or a capability missing from the cap table, throws.
 With =onRecoverable= set, that pointer is reported and gives a =CapabilityReader= with a null =index= and the error in =broken=, like the broken capability of C++.
-An interface field gets =T_getXReader(ptr)= with the same result.
-A =List(AnyPointer)= element is an =AnyPointerReader=, as is the result of =T_getXReader(ptr)= for an AnyPointer or generic field.
+An interface or =Capability= field gets =T_getXReader(ptr)= with the same result.
+A =List(AnyPointer)= element is an =AnyPointerReader=, as is the result of =T_getXReader(ptr)= for any other AnyPointer field or a generic field.
 Like C++ =AnyPointer::Reader=, it reads nothing when it is made.
 =getPointerType()= and =isNull()= follow far pointers without reading the target.
 =getAsStruct()=, =getAsList(elementSize)=, =getAsText()=, =getAsData()= and =targetSize()= read the target with the checks of C++ =getAs<T>()= and =targetSize()=.
