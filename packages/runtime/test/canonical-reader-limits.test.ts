@@ -241,3 +241,28 @@ describe("nesting limit of 0 or less", () => {
     }
   });
 });
+
+describe("root with onRecoverable", () => {
+  function recovering(msg: Message): string[] {
+    const recorded: string[] = [];
+    msg.onRecoverable = (e) => void recorded.push(e.description);
+    return recorded;
+  }
+
+  test("a root the budget cannot pay for still throws", () => {
+    for (const traversalWords of [0, 1]) {
+      const msg = Message.fromSegments([bytes(SMALL)], { traversalWords });
+      const recorded = recovering(msg);
+      expect(() => canonicalize(msg)).toThrow("Exceeded message traversal limit.  See capnp::ReaderOptions.");
+      expect(recorded).toEqual([]);
+      expect(msg.remainingTraversal()).toBe(0);
+    }
+  });
+
+  test("a message without a root pointer still throws", () => {
+    const msg = Message.fromFlat(bytes("0000000000000000"));
+    const recorded = recovering(msg);
+    expect(() => canonicalize(msg)).toThrow("Message did not contain a root pointer.");
+    expect(recorded).toEqual([]);
+  });
+});

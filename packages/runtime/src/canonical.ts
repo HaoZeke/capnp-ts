@@ -344,7 +344,7 @@ export function canonicalize(
   limits?: { traversalWords?: number; depthLimit?: number },
 ): Uint8Array {
   // Without a root pointer `root` throws the C++ text before a reader is made.
-  if (message.segmentCount === 0 || message.segWords(0) === 0) message.root();
+  if (message.segmentCount === 0 || message.segWords(0) === 0) strictRoot(message);
   if (limits !== undefined) {
     // Explicit limits read a fresh Message over the same segment bodies and
     // leave the caller's traversal budget alone.
@@ -370,9 +370,24 @@ export function canonicalize(
   }
 }
 
+/**
+ * `root("struct")`, except that a missing root pointer or a traversal budget
+ * the root word cannot pay for throws even with `onRecoverable` set:
+ * canonicalize does not make a message out of a root it could not read.
+ */
+function strictRoot(m: Message): Ptr {
+  const handler = m.onRecoverable;
+  if (m.segmentCount === 0 || m.segWords(0) === 0 || m.traversalLeft < 2) m.onRecoverable = undefined;
+  try {
+    return m.root("struct");
+  } finally {
+    m.onRecoverable = handler;
+  }
+}
+
 function canonicalizeFresh(fresh: Message): Uint8Array {
   // `getRoot<AnyStruct>` rejects another kind before it reads the object.
-  const root = fresh.root("struct");
+  const root = strictRoot(fresh);
   const b = new CanonBuilder(Math.max(64, estimateWords(fresh)));
   const rootWord = b.alloc(1);
   // StructReader::canonicalize of a null struct is the empty-struct pointer.

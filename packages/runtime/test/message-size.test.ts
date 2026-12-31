@@ -184,6 +184,14 @@ const RECOVERING_CASES: [string, "seg" | "flat", number, number, string[]][] = [
   ["010000000200000002000000000000000000000000000100060000000100000002000000090000000000000001000000", "flat", 64, 64, ["total 1 0 [left 60] {expected newSegment != nullptr [0 != nullptr]; Message contains double-far pointer to unknown segment. @ capnp/layout.c++:606}"]],
   // Root struct whose far pointer lands on another far pointer.
   ["0200000002000000010000000200000000000000000001000200000001000000020000000200000000000000010000000100000000000000", "flat", 64, 64, ["total 1 0 [left 61] {Unexpected FAR pointer. @ capnp/layout.c++:901}"]],
+  // Root struct of 1 data word and a 3 byte list, with no budget for the root word.
+  ["00000000010001008877665544332211010000001a0000000102030000000000", "seg", 0, 64, ["total 0 0 [left 0] {Exceeded message traversal limit.  See capnp::ReaderOptions. @ capnp/arena.c++:153 | expected segment != nullptr && segment->checkObject(segment->getStartPtr(), ONE * WORDS); Message did not contain a root pointer. @ capnp/message.c++:99}","target 0 0 [left 0] {Exceeded message traversal limit.  See capnp::ReaderOptions. @ capnp/arena.c++:153 | expected segment != nullptr && segment->checkObject(segment->getStartPtr(), ONE * WORDS); Message did not contain a root pointer. @ capnp/message.c++:99}"]],
+  // Root struct of 1 data word and a 3 byte list, with budget for one root word charge.
+  ["00000000010001008877665544332211010000001a0000000102030000000000", "seg", 1, 64, ["total error expected WireHelpers::boundsCheck(segment, location, POINTER_SIZE_IN_WORDS); Root location out-of-bounds. [left 0] {Exceeded message traversal limit.  See capnp::ReaderOptions. @ capnp/arena.c++:153}"]],
+  // A null root read until the budget runs out.
+  ["0000000000000000", "seg", 5, 64, ["target 0 0 [left 3] {}","target 0 0 [left 1] {}","total error expected WireHelpers::boundsCheck(segment, location, POINTER_SIZE_IN_WORDS); Root location out-of-bounds. [left 0] {Exceeded message traversal limit.  See capnp::ReaderOptions. @ capnp/arena.c++:153}","total 0 0 [left 0] {Exceeded message traversal limit.  See capnp::ReaderOptions. @ capnp/arena.c++:153 | expected segment != nullptr && segment->checkObject(segment->getStartPtr(), ONE * WORDS); Message did not contain a root pointer. @ capnp/message.c++:99}"]],
+  // A flat message whose only segment is empty.
+  ["0000000000000000", "flat", 64, 64, ["total 0 0 [left 64] {expected segment != nullptr && segment->checkObject(segment->getStartPtr(), ONE * WORDS); Message did not contain a root pointer. @ capnp/message.c++:99}","target 0 0 [left 64] {expected segment != nullptr && segment->checkObject(segment->getStartPtr(), ONE * WORDS); Message did not contain a root pointer. @ capnp/message.c++:99}"]],
 ];
 
 describe("totalSize and targetSize with onRecoverable against C++ 1.6.1", () => {

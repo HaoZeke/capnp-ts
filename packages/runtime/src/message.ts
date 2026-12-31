@@ -269,13 +269,28 @@ export class Message {
   /**
    * The root pointer. `elementSize` (an `ElemSize`) is the element size a
    * list read expects, checked as C++ `getRoot<List<T>>()` checks it.
+   * With `onRecoverable` set, a missing root pointer or a traversal budget of
+   * 0 is reported there and the root reads as null, as in C++.
    */
   root(expected?: "struct" | "text" | "data" | "copy" | "list", elementSize?: number): Ptr {
     if (this.segs.length === 0 || this.segs[0]!.words < 1) {
-      throw new CapnpError(
-        "FRAMING",
-        "expected segment != nullptr && segment->checkObject(segment->getStartPtr(), ONE * WORDS); Message did not contain a root pointer.",
-      );
+      if (!this.onRecoverable) throw new CapnpError("FRAMING", NO_ROOT_MSG);
+      this.recover(NO_ROOT_MSG, "capnp/message.c++:99");
+      return Ptr.nullPtr(this, 0, 0, 0);
+    }
+    // With `onRecoverable` set, C++ records a root word `getRootInternal`
+    // cannot pay for and reads the default. `PointerReader::getRoot` records
+    // its own failed charge and then throws: its recovery block does not leave
+    // the check.
+    if (this.onRecoverable && this.traversalLeft < 2) {
+      if (this.traversalLeft < 1) {
+        this.recover(TRAVERSAL_MSG, "capnp/arena.c++:153");
+        this.recover(NO_ROOT_MSG, "capnp/message.c++:99");
+        return Ptr.nullPtr(this, 0, 0, 0);
+      }
+      this.traversalLeft -= 1;
+      this.recover(TRAVERSAL_MSG, "capnp/arena.c++:153");
+      throw new CapnpError("TRAVERSAL", ROOT_OOB_MSG);
     }
     // C++ charges the root word in MessageReader::getRootInternal and again
     // in PointerReader::getRoot. Nesting limit 0 rejects this read.
@@ -705,6 +720,10 @@ function readFault(
 }
 
 const TRAVERSAL_MSG = "Exceeded message traversal limit.  See capnp::ReaderOptions.";
+const NO_ROOT_MSG =
+  "expected segment != nullptr && segment->checkObject(segment->getStartPtr(), ONE * WORDS); Message did not contain a root pointer.";
+const ROOT_OOB_MSG =
+  "expected WireHelpers::boundsCheck(segment, location, POINTER_SIZE_IN_WORDS); Root location out-of-bounds.";
 const AMPLIFIED_VOID = kjExpected(
   "amplifiedRead(segment, elementCount * (ONE * WORDS / ELEMENTS))",
   "Message contains amplified list pointer.",
