@@ -130,7 +130,8 @@ Both return a =ListBuilder= with =size()=, typed getters and setters such as =ge
 =T_setXs(b, [1, 2, 3])= writes a primitive, enum, Void, Text, Data or nested list from an array, and =T_setXs(b, ptr)= still copies a list from a reader.
 =T_hasXs=, =T_disownXs= and =T_adoptXs= follow =hasXs=, =disownXs= and =adoptXs= of C++.
 =hasXs= of a union arm is false while another arm is set.
-For =List(Struct)=, =T_initXs= still returns the first element, and =T_getXsBuilder(b).getStruct(i)= returns element =i=.
+For =List(Struct)=, =T_initXs= still returns the first element, and =T_getXsBuilderAt(b, i)= returns element =i= as the builder type of the element struct, such as =Inner_Builder=, like =getXs()[i]= in C++.
+=T_getXsBuilderAt= opens the list as =T_getXsBuilder= does, so it copies a schema default first.
 With the module generated from =packages/codegen/test/fixtures/list-builders.capnp=:
 
 #+begin_src typescript

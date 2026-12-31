@@ -33,6 +33,7 @@ export const PERSON_PWORDS = 4;
 export const Person_dataWordCount = 1;
 export const Person_pointerCount = 4;
 export type Person_Ptr = Ptr;
+export type Person_Builder = StructBuilder;
 
 export function Person_getId(ptr: Ptr, dflt = 0): number {
   return ptr.getU32(0, dflt);
@@ -120,6 +121,11 @@ export function Person_getPhonesBuilder(ptr: StructBuilder): ListBuilder {
   return ListBuilder.open(ptr, 2, PERSON_PHONES_SHAPE);
 }
 
+/** Element `index` of the list as a struct builder, like C++ `getPhones()[index]`. */
+export function Person_getPhonesBuilderAt(ptr: StructBuilder, index: number): Person_PhoneNumber_Builder {
+  return Person_getPhonesBuilder(ptr).getStruct(index) as Person_PhoneNumber_Builder;
+}
+
 export function Person_hasPhones(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(2);
 }
@@ -150,6 +156,7 @@ export const PERSON_EMPLOYMENT_PWORDS = 4;
 export const Person_employment_dataWordCount = 1;
 export const Person_employment_pointerCount = 4;
 export type Person_employment_Ptr = Ptr;
+export type Person_employment_Builder = StructBuilder;
 /** Union discriminant byte offset (u16). */
 export const Person_employment_discriminantOffset = 4;
 export function Person_employment_which(ptr: Ptr): number {
@@ -235,6 +242,7 @@ export const PERSON_PHONE_NUMBER_PWORDS = 1;
 export const Person_PhoneNumber_dataWordCount = 1;
 export const Person_PhoneNumber_pointerCount = 1;
 export type Person_PhoneNumber_Ptr = Ptr;
+export type Person_PhoneNumber_Builder = StructBuilder;
 
 export function Person_PhoneNumber_getNumber(ptr: Ptr): string {
   return ptr.getText(0);
@@ -276,6 +284,7 @@ export const ADDRESS_BOOK_PWORDS = 1;
 export const AddressBook_dataWordCount = 0;
 export const AddressBook_pointerCount = 1;
 export type AddressBook_Ptr = Ptr;
+export type AddressBook_Builder = StructBuilder;
 
 export function AddressBook_getPeople(ptr: Ptr): Ptr {
   return ptr.readListPointer(0, null, 7) as Ptr;
@@ -301,6 +310,11 @@ export function AddressBook_initPeople(ptr: StructBuilder, count: number): Struc
 
 export function AddressBook_getPeopleBuilder(ptr: StructBuilder): ListBuilder {
   return ListBuilder.open(ptr, 0, ADDRESS_BOOK_PEOPLE_SHAPE);
+}
+
+/** Element `index` of the list as a struct builder, like C++ `getPeople()[index]`. */
+export function AddressBook_getPeopleBuilderAt(ptr: StructBuilder, index: number): Person_Builder {
+  return AddressBook_getPeopleBuilder(ptr).getStruct(index) as Person_Builder;
 }
 
 export function AddressBook_hasPeople(ptr: Ptr | StructBuilder): boolean {

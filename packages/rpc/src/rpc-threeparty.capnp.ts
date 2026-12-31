@@ -29,6 +29,7 @@ export const VAT_ID_PWORDS = 1;
 export const VatId_dataWordCount = 1;
 export const VatId_pointerCount = 1;
 export type VatId_Ptr = Ptr;
+export type VatId_Builder = StructBuilder;
 
 export function VatId_getHost(ptr: Ptr): string {
   return ptr.getText(0);
@@ -70,6 +71,7 @@ export const PROVISION_ID_PWORDS = 0;
 export const ProvisionId_dataWordCount = 1;
 export const ProvisionId_pointerCount = 0;
 export type ProvisionId_Ptr = Ptr;
+export type ProvisionId_Builder = StructBuilder;
 
 export function ProvisionId_getNonce(ptr: Ptr, dflt: bigint = 0n): bigint {
   return ptr.getU64(0, dflt);
@@ -85,6 +87,7 @@ export const RECIPIENT_ID_PWORDS = 1;
 export const RecipientId_dataWordCount = 1;
 export const RecipientId_pointerCount = 1;
 export type RecipientId_Ptr = Ptr;
+export type RecipientId_Builder = StructBuilder;
 
 export function RecipientId_getVat(ptr: Ptr): VatId_Ptr {
   return ptr.readStructPointer(0) as VatId_Ptr;
@@ -124,6 +127,7 @@ export const THIRD_PARTY_CAP_ID_PWORDS = 1;
 export const ThirdPartyCapId_dataWordCount = 1;
 export const ThirdPartyCapId_pointerCount = 1;
 export type ThirdPartyCapId_Ptr = Ptr;
+export type ThirdPartyCapId_Builder = StructBuilder;
 
 export function ThirdPartyCapId_getVat(ptr: Ptr): VatId_Ptr {
   return ptr.readStructPointer(0) as VatId_Ptr;
@@ -163,6 +167,7 @@ export const JOIN_KEY_PART_PWORDS = 0;
 export const JoinKeyPart_dataWordCount = 1;
 export const JoinKeyPart_pointerCount = 0;
 export type JoinKeyPart_Ptr = Ptr;
+export type JoinKeyPart_Builder = StructBuilder;
 
 export function JoinKeyPart_getJoinId(ptr: Ptr, dflt = 0): number {
   return ptr.getU32(0, dflt);
@@ -194,6 +199,7 @@ export const JOIN_RESULT_PWORDS = 1;
 export const JoinResult_dataWordCount = 1;
 export const JoinResult_pointerCount = 1;
 export type JoinResult_Ptr = Ptr;
+export type JoinResult_Builder = StructBuilder;
 
 export function JoinResult_getJoinId(ptr: Ptr, dflt = 0): number {
   return ptr.getU32(0, dflt);

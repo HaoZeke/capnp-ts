@@ -492,6 +492,23 @@ function ptrTypeForStruct(
   return (alias ? `${alias}.${base}` : base) + args;
 }
 
+/** Builder type of a struct, or `StructBuilder` for a type with no generated alias here. */
+function builderTypeForStruct(
+  typeId: bigint,
+  ctx: ModuleEmitContext,
+  brand?: BrandAst,
+  owner?: NodeAst,
+): string {
+  const n = ctx.byId.get(typeId);
+  if (!n || ctx.externalAliasNames.has(typeId)) return "StructBuilder";
+  const args = owner ? brandArgList(typeId, brand, ctx, owner) : "";
+  const base = `${shortTypeName(n.displayName)}_Builder`;
+  const fileId = ctx.ownerFileByNodeId.get(typeId) ?? ctx.currentFileId;
+  if (fileId === ctx.currentFileId) return base + args;
+  const alias = ctx.importAliases.get(fileId);
+  return (alias ? `${alias}.${base}` : base) + args;
+}
+
 function ptrTypeForInterface(
   typeId: bigint,
   ctx: ModuleEmitContext,
@@ -1454,6 +1471,16 @@ function emitFieldSetter(
         `}`,
         ``,
       );
+      if (target && elem.which === "struct") {
+        const builderType = builderTypeForStruct(elem.typeId, ctx, elem.brand, owner);
+        lines.push(
+          `/** Element \`index\` of the list as a struct builder, like C++ \`get${stem}()[index]\`. */`,
+          `export function ${typeName}_get${stem}BuilderAt${ownerGenericClause(owner)}(ptr: StructBuilder, index: number): ${builderType} {`,
+          `  return ${typeName}_get${stem}Builder(ptr).getStruct(index) as ${builderType};`,
+          `}`,
+          ``,
+        );
+      }
       ownership();
       return;
     }
@@ -1866,9 +1893,10 @@ function emitStruct(
       .join(", ");
     lines.push(
       `export type ${typeName}_Ptr<${clause}> = Ptr & CapnpBranded<[${names.join(", ")}]>;`,
+      `export type ${typeName}_Builder<${clause}> = StructBuilder & CapnpBranded<[${names.join(", ")}]>;`,
     );
   } else {
-    lines.push(`export type ${typeName}_Ptr = Ptr;`);
+    lines.push(`export type ${typeName}_Ptr = Ptr;`, `export type ${typeName}_Builder = StructBuilder;`);
   }
   if (names.length > 0) {
     const params = names.map((p) => JSON.stringify(p)).join(", ");

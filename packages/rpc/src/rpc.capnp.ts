@@ -41,6 +41,7 @@ export const MESSAGE_PWORDS = 1;
 export const Message_dataWordCount = 1;
 export const Message_pointerCount = 1;
 export type Message_Ptr = Ptr;
+export type Message_Builder = StructBuilder;
 /** Union discriminant byte offset (u16). */
 export const Message_discriminantOffset = 0;
 export function Message_which(ptr: Ptr): number {
@@ -452,6 +453,7 @@ export const EXCEPTION_PWORDS = 2;
 export const Exception_dataWordCount = 1;
 export const Exception_pointerCount = 2;
 export type Exception_Ptr = Ptr;
+export type Exception_Builder = StructBuilder;
 
 export function Exception_getReason(ptr: Ptr): string {
   return ptr.getText(0);
@@ -535,6 +537,7 @@ export const CALL_PWORDS = 3;
 export const Call_dataWordCount = 3;
 export const Call_pointerCount = 3;
 export type Call_Ptr = Ptr;
+export type Call_Builder = StructBuilder;
 
 export function Call_getQuestionId(ptr: Ptr, dflt = 0): number {
   return ptr.getU32(0, dflt);
@@ -649,6 +652,7 @@ export const RETURN_PWORDS = 1;
 export const Return_dataWordCount = 2;
 export const Return_pointerCount = 1;
 export type Return_Ptr = Ptr;
+export type Return_Builder = StructBuilder;
 /** Union discriminant byte offset (u16). */
 export const Return_discriminantOffset = 6;
 export function Return_which(ptr: Ptr): number {
@@ -790,6 +794,7 @@ export const FINISH_PWORDS = 0;
 export const Finish_dataWordCount = 1;
 export const Finish_pointerCount = 0;
 export type Finish_Ptr = Ptr;
+export type Finish_Builder = StructBuilder;
 
 export function Finish_getQuestionId(ptr: Ptr, dflt = 0): number {
   return ptr.getU32(0, dflt);
@@ -821,6 +826,7 @@ export const RESOLVE_PWORDS = 1;
 export const Resolve_dataWordCount = 1;
 export const Resolve_pointerCount = 1;
 export type Resolve_Ptr = Ptr;
+export type Resolve_Builder = StructBuilder;
 /** Union discriminant byte offset (u16). */
 export const Resolve_discriminantOffset = 4;
 export function Resolve_which(ptr: Ptr): number {
@@ -902,6 +908,7 @@ export const RELEASE_PWORDS = 0;
 export const Release_dataWordCount = 1;
 export const Release_pointerCount = 0;
 export type Release_Ptr = Ptr;
+export type Release_Builder = StructBuilder;
 
 export function Release_getId(ptr: Ptr, dflt = 0): number {
   return ptr.getU32(0, dflt);
@@ -925,6 +932,7 @@ export const BOOTSTRAP_PWORDS = 1;
 export const Bootstrap_dataWordCount = 1;
 export const Bootstrap_pointerCount = 1;
 export type Bootstrap_Ptr = Ptr;
+export type Bootstrap_Builder = StructBuilder;
 
 export function Bootstrap_getQuestionId(ptr: Ptr, dflt = 0): number {
   return ptr.getU32(0, dflt);
@@ -960,6 +968,7 @@ export const PROVIDE_PWORDS = 2;
 export const Provide_dataWordCount = 1;
 export const Provide_pointerCount = 2;
 export type Provide_Ptr = Ptr;
+export type Provide_Builder = StructBuilder;
 
 export function Provide_getQuestionId(ptr: Ptr, dflt = 0): number {
   return ptr.getU32(0, dflt);
@@ -1019,6 +1028,7 @@ export const ACCEPT_PWORDS = 1;
 export const Accept_dataWordCount = 1;
 export const Accept_pointerCount = 1;
 export type Accept_Ptr = Ptr;
+export type Accept_Builder = StructBuilder;
 
 export function Accept_getQuestionId(ptr: Ptr, dflt = 0): number {
   return ptr.getU32(0, dflt);
@@ -1062,6 +1072,7 @@ export const JOIN_PWORDS = 2;
 export const Join_dataWordCount = 1;
 export const Join_pointerCount = 2;
 export type Join_Ptr = Ptr;
+export type Join_Builder = StructBuilder;
 
 export function Join_getQuestionId(ptr: Ptr, dflt = 0): number {
   return ptr.getU32(0, dflt);
@@ -1121,6 +1132,7 @@ export const DISEMBARGO_PWORDS = 1;
 export const Disembargo_dataWordCount = 1;
 export const Disembargo_pointerCount = 1;
 export type Disembargo_Ptr = Ptr;
+export type Disembargo_Builder = StructBuilder;
 
 export function Disembargo_getTarget(ptr: Ptr): MessageTarget_Ptr {
   return ptr.readStructPointer(0) as MessageTarget_Ptr;
@@ -1165,6 +1177,7 @@ export const CALL_SEND_RESULTS_TO_PWORDS = 3;
 export const Call_sendResultsTo_dataWordCount = 3;
 export const Call_sendResultsTo_pointerCount = 3;
 export type Call_sendResultsTo_Ptr = Ptr;
+export type Call_sendResultsTo_Builder = StructBuilder;
 /** Union discriminant byte offset (u16). */
 export const Call_sendResultsTo_discriminantOffset = 6;
 export function Call_sendResultsTo_which(ptr: Ptr): number {
@@ -1214,6 +1227,7 @@ export const MESSAGE_TARGET_PWORDS = 1;
 export const MessageTarget_dataWordCount = 1;
 export const MessageTarget_pointerCount = 1;
 export type MessageTarget_Ptr = Ptr;
+export type MessageTarget_Builder = StructBuilder;
 /** Union discriminant byte offset (u16). */
 export const MessageTarget_discriminantOffset = 4;
 export function MessageTarget_which(ptr: Ptr): number {
@@ -1268,6 +1282,7 @@ export const PAYLOAD_PWORDS = 2;
 export const Payload_dataWordCount = 0;
 export const Payload_pointerCount = 2;
 export type Payload_Ptr = Ptr;
+export type Payload_Builder = StructBuilder;
 
 export function Payload_getContent(ptr: Ptr): CapnpAnyPointer {
   return ptr.getAnyPointer(0) as CapnpAnyPointer;
@@ -1315,6 +1330,11 @@ export function Payload_getCapTableBuilder(ptr: StructBuilder): ListBuilder {
   return ListBuilder.open(ptr, 1, PAYLOAD_CAP_TABLE_SHAPE);
 }
 
+/** Element `index` of the list as a struct builder, like C++ `getCapTable()[index]`. */
+export function Payload_getCapTableBuilderAt(ptr: StructBuilder, index: number): CapDescriptor_Builder {
+  return Payload_getCapTableBuilder(ptr).getStruct(index) as CapDescriptor_Builder;
+}
+
 export function Payload_hasCapTable(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(1);
 }
@@ -1333,6 +1353,7 @@ export const PROMISED_ANSWER_PWORDS = 1;
 export const PromisedAnswer_dataWordCount = 1;
 export const PromisedAnswer_pointerCount = 1;
 export type PromisedAnswer_Ptr = Ptr;
+export type PromisedAnswer_Builder = StructBuilder;
 
 export function PromisedAnswer_getQuestionId(ptr: Ptr, dflt = 0): number {
   return ptr.getU32(0, dflt);
@@ -1368,6 +1389,11 @@ export function PromisedAnswer_getTransformBuilder(ptr: StructBuilder): ListBuil
   return ListBuilder.open(ptr, 0, PROMISED_ANSWER_TRANSFORM_SHAPE);
 }
 
+/** Element `index` of the list as a struct builder, like C++ `getTransform()[index]`. */
+export function PromisedAnswer_getTransformBuilderAt(ptr: StructBuilder, index: number): PromisedAnswer_Op_Builder {
+  return PromisedAnswer_getTransformBuilder(ptr).getStruct(index) as PromisedAnswer_Op_Builder;
+}
+
 export function PromisedAnswer_hasTransform(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
@@ -1386,6 +1412,7 @@ export const PROMISED_ANSWER_OP_PWORDS = 0;
 export const PromisedAnswer_Op_dataWordCount = 1;
 export const PromisedAnswer_Op_pointerCount = 0;
 export type PromisedAnswer_Op_Ptr = Ptr;
+export type PromisedAnswer_Op_Builder = StructBuilder;
 /** Union discriminant byte offset (u16). */
 export const PromisedAnswer_Op_discriminantOffset = 0;
 export function PromisedAnswer_Op_which(ptr: Ptr): number {
@@ -1416,6 +1443,7 @@ export const CAP_DESCRIPTOR_PWORDS = 1;
 export const CapDescriptor_dataWordCount = 1;
 export const CapDescriptor_pointerCount = 1;
 export type CapDescriptor_Ptr = Ptr;
+export type CapDescriptor_Builder = StructBuilder;
 /** Union discriminant byte offset (u16). */
 export const CapDescriptor_discriminantOffset = 0;
 export function CapDescriptor_which(ptr: Ptr): number {
@@ -1532,6 +1560,7 @@ export const THIRD_PARTY_CAP_DESCRIPTOR_PWORDS = 1;
 export const ThirdPartyCapDescriptor_dataWordCount = 1;
 export const ThirdPartyCapDescriptor_pointerCount = 1;
 export type ThirdPartyCapDescriptor_Ptr = Ptr;
+export type ThirdPartyCapDescriptor_Builder = StructBuilder;
 
 export function ThirdPartyCapDescriptor_getId(ptr: Ptr): CapnpAnyPointer {
   return ptr.getAnyPointer(0) as CapnpAnyPointer;
@@ -1567,6 +1596,7 @@ export const DISEMBARGO_CONTEXT_PWORDS = 1;
 export const Disembargo_context_dataWordCount = 1;
 export const Disembargo_context_pointerCount = 1;
 export type Disembargo_context_Ptr = Ptr;
+export type Disembargo_context_Builder = StructBuilder;
 /** Union discriminant byte offset (u16). */
 export const Disembargo_context_discriminantOffset = 4;
 export function Disembargo_context_which(ptr: Ptr): number {

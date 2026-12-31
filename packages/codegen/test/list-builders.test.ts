@@ -39,16 +39,21 @@ const CPP_EMPTY = "fcffffff00000000";
 const CPP_BLOBS_HI =
   "0000000000000b000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000e00000001000000120000006869000000000000";
 
+/** (inners = [(a = 1), (a = 2, b = "z")]) */
+const CPP_INNERS =
+  "0000000000000d000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000027000000080000000100010001000000000000000000000000000000020000000000000001000000120000007a00000000000000";
+
 // biome-ignore lint/suspicious/noExplicitAny: generated module loaded at run time
 type Gen = Record<string, any>;
 
+const ast = await walkCgr(
+  new Uint8Array(readFileSync(join(here, "fixtures", "list-builders.cgr.bin"))),
+);
+const source = emitModuleSource(ast, ast.requestedFiles[0]!.filename, ast.requestedFiles[0]!.id);
+
 async function loadGen(): Promise<Gen> {
-  const ast = await walkCgr(
-    new Uint8Array(readFileSync(join(here, "fixtures", "list-builders.cgr.bin"))),
-  );
-  const file = ast.requestedFiles[0]!;
   const outFile = join(outDir, "list-builders.ts");
-  writeFileSync(outFile, emitModuleSource(ast, file.filename, file.id), "utf8");
+  writeFileSync(outFile, source, "utf8");
   return (await import(outFile)) as Gen;
 }
 
@@ -144,6 +149,21 @@ describe("generated list builders match C++ 1.6.1", () => {
     expect(gen.Root_hasBlobs(root)).toBe(false);
     gen.Root_adoptBlobs(root, orphan);
     expect(canonicalHex(builder)).toBe(CPP_BLOBS_HI);
+  });
+
+  test("getXBuilderAt returns the struct builder of an element, like C++ getX()[i]", () => {
+    expect(source).toContain("export type Inner_Builder = StructBuilder;");
+    expect(source).toContain(
+      "export function Root_getInnersBuilderAt(ptr: StructBuilder, index: number): Inner_Builder {",
+    );
+    const { builder, root } = newRoot();
+    gen.Root_initInners(root, 2);
+    gen.Inner_setA(gen.Root_getInnersBuilderAt(root, 0), 1);
+    const second = gen.Root_getInnersBuilderAt(root, 1);
+    gen.Inner_setA(second, 2);
+    gen.Inner_setB(second, "z");
+    expect(() => gen.Root_getInnersBuilderAt(root, 2)).toThrow();
+    expect(canonicalHex(builder)).toBe(CPP_INNERS);
   });
 
   test("setX still copies from a reader Ptr", () => {

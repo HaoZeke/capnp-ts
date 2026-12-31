@@ -817,6 +817,7 @@ describe("list field builders", () => {
       "Root_getItems",
       "Root_getItemsAt",
       "Root_getItemsBuilder",
+      "Root_getItemsBuilderAt",
       "Root_getItemsLen",
       "Root_getPrim",
       "Root_getPrimBuilder",

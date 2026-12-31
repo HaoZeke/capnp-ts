@@ -40,6 +40,7 @@ export const PERSISTENT_SAVE_PARAMS_PWORDS = 1;
 export const Persistent_SaveParams_dataWordCount = 0;
 export const Persistent_SaveParams_pointerCount = 1;
 export type Persistent_SaveParams_Ptr<SturdyRef extends CapnpAnyPointer = CapnpAnyPointer, Owner extends CapnpAnyPointer = CapnpAnyPointer> = Ptr & CapnpBranded<[SturdyRef, Owner]>;
+export type Persistent_SaveParams_Builder<SturdyRef extends CapnpAnyPointer = CapnpAnyPointer, Owner extends CapnpAnyPointer = CapnpAnyPointer> = StructBuilder & CapnpBranded<[SturdyRef, Owner]>;
 export const Persistent_SaveParams_typeParameters = ["SturdyRef", "Owner"] as const;
 
 export const PERSISTENT_SAVE_PARAMS_SEAL_FOR_TYPE = "AnyPointer(parameter scope=0xc8cb212fcd9f5691 index=1)" as const;
@@ -70,6 +71,7 @@ export const PERSISTENT_SAVE_RESULTS_PWORDS = 1;
 export const Persistent_SaveResults_dataWordCount = 0;
 export const Persistent_SaveResults_pointerCount = 1;
 export type Persistent_SaveResults_Ptr<SturdyRef extends CapnpAnyPointer = CapnpAnyPointer, Owner extends CapnpAnyPointer = CapnpAnyPointer> = Ptr & CapnpBranded<[SturdyRef, Owner]>;
+export type Persistent_SaveResults_Builder<SturdyRef extends CapnpAnyPointer = CapnpAnyPointer, Owner extends CapnpAnyPointer = CapnpAnyPointer> = StructBuilder & CapnpBranded<[SturdyRef, Owner]>;
 export const Persistent_SaveResults_typeParameters = ["SturdyRef", "Owner"] as const;
 
 export const PERSISTENT_SAVE_RESULTS_STURDY_REF_TYPE = "AnyPointer(parameter scope=0xc8cb212fcd9f5691 index=0)" as const;
