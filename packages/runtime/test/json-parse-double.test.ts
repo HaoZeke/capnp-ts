@@ -113,6 +113,30 @@ describe("JsonCodec recovering parseAs<double> errors against C++ 1.6.1", () => 
     expect(root.get("f32").asNumber()).toBe(0);
   });
 
+  // The JSON tokenizer checks of C++ 1.6.1 are KJ_REQUIRE and KJ_FAIL_REQUIRE
+  // without a recovery block, which throw even with a callback installed.
+  // One input per check, with its json.c++ line.
+  const fatal: [number, string][] = [
+    [590, "-a"],
+    [542, "-"],
+    [572, "nul"],
+    [575, "nulx"],
+    [650, "x"],
+    [566, '{"value": 01}'],
+    [774, '{"after": "\\q"}'],
+    [830, '{"after": "\\u12"}'],
+    [857, '{"after": "a"}}'],
+    [638, ""],
+    [547, '{"after": "\\u'],
+  ];
+  for (const [line, json] of fatal) {
+    test(`tokenizer check at json.c++:${line} throws with a handler: ${JSON.stringify(json)}`, () => {
+      const records: RecoverableReadError[] = [];
+      expect(() => codecFor(holder, (e) => records.push(e)).decode(json, holder)).toThrow(CapnpError);
+      expect(records).toEqual([]);
+    });
+  }
+
   test("decoding continues after the error", () => {
     const { root, records } = recover(sink, '{"f32": "1e", "i8": 7}');
     expect(records).toHaveLength(1);
