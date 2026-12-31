@@ -76,3 +76,29 @@ describe("reader edges against capnp 1.4.0", () => {
     expect(() => huge.root("list")).toThrow(/non-list pointer where list pointer was expected/);
   });
 });
+
+describe("frame errors with onRecoverable", () => {
+  // Segment table of 2 segments of 1 and 9 words, then 1 word of each.
+  const SHORT_SECOND = new Uint8Array([
+    ...words(0x0000_0001_0000_0001n, 0x9n),
+    ...words(wpMakeStruct(0, 0, 0), 0n),
+  ]);
+
+  test("a later segment that ends early keeps the first segment", () => {
+    for (const read of [Message.fromFlat, Message.viewFlat]) {
+      const recorded: string[] = [];
+      const msg = read(SHORT_SECOND, { onRecoverable: (e) => void recorded.push(`${e.description} @ ${e.location}`) });
+      expect(recorded).toEqual([
+        "expected array.size() - offset >= segmentSize [1 >= 9]; Message ends prematurely. @ capnp/serialize.c++:73",
+      ]);
+      expect(msg.segmentCount).toBe(1);
+      expect(msg.root("struct").dwords).toBe(0);
+    }
+  });
+
+  test("without the option the frame still throws", () => {
+    expect(() => Message.fromFlat(SHORT_SECOND)).toThrow(
+      "expected array.size() - offset >= segmentSize [1 >= 9]; Message ends prematurely.",
+    );
+  });
+});

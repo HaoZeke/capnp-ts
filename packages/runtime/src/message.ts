@@ -144,6 +144,14 @@ export interface FlatOptions {
   depthLimit?: number;
   /** Most segments a frame may have. A whole number from 0 to `Number.MAX_SAFE_INTEGER`. */
   maxSegments?: number;
+  /**
+   * Set as {@link Message.onRecoverable} before the frame is read. A frame
+   * that ends early or whose segment count overflows is then reported there
+   * with the C++ 1.6.1 text and `capnp/serialize.c++` line, and the message
+   * keeps the segments read before it, as `FlatArrayMessageReader` does.
+   * Without it these frames throw.
+   */
+  onRecoverable?: (error: RecoverableReadError) => void;
 }
 
 export class Message {
@@ -207,12 +215,14 @@ export class Message {
       traversalWords?: number;
       depthLimit?: number;
       owned?: Uint8Array;
+      onRecoverable?: (error: RecoverableReadError) => void;
     },
   ) {
     this.segs = segs;
     this.traversalLeft = opts?.traversalWords ?? DEFAULT_TRAVERSAL_WORDS;
     this.depthLimit = opts?.depthLimit ?? DEFAULT_DEPTH_LIMIT;
     this.owned = opts?.owned;
+    this.onRecoverable = opts?.onRecoverable;
   }
 
   get segmentCount(): number {
@@ -377,21 +387,25 @@ export class Message {
   private static parseFlat(data: Uint8Array, copy: boolean, opts?: FlatOptions): Message {
     checkReadLimits(opts);
     checkCountLimit("maxSegments", opts?.maxSegments);
+    const limits = {
+      traversalWords: opts?.traversalWords,
+      depthLimit: opts?.depthLimit,
+      onRecoverable: opts?.onRecoverable,
+    };
+    // A frame error is reported to the handler, and the message keeps the
+    // segments read before it, as `FlatArrayMessageReader` returns early.
+    const frameError = (description: string, line: number): void => {
+      if (!opts?.onRecoverable) throw new CapnpError("FRAMING", description);
+      opts.onRecoverable({ description, location: `capnp/serialize.c++:${line}` });
+    };
     // Fewer than one word is an empty message. `FlatArrayMessageReader` returns
     // without segments, and `isCanonical` is false.
-    if (data.length < 8) {
-      return new Message([], {
-        traversalWords: opts?.traversalWords,
-        depthLimit: opts?.depthLimit,
-      });
-    }
+    if (data.length < 8) return new Message([], limits);
     const first = loadU32(data, 0);
     // FlatArrayMessageReader rejects only the uint32 wrap, not a 511 cap.
     if (first === 0xffffffff) {
-      throw new CapnpError(
-        "FRAMING",
-        "expected segmentCount != 0 [0 != 0]; Message segment count too large, caused overflow.",
-      );
+      frameError("expected segmentCount != 0 [0 != 0]; Message segment count too large, caused overflow.", 47);
+      return new Message([], limits);
     }
     const nsegs = first + 1;
     if (opts?.maxSegments !== undefined) {
@@ -403,30 +417,31 @@ export class Message {
     // FlatArrayMessageReader::init sizes the table as segmentCount/2 + 1 words.
     let offset = Math.floor(nsegs / 2) + 1;
     if (arrayWords < offset) {
-      throw new CapnpError(
-        "FRAMING",
+      frameError(
         `expected array.size() >= offset [${arrayWords} >= ${offset}]; Message ends prematurely in segment table.`,
+        51,
       );
+      return new Message([], limits);
     }
 
     const sizes: number[] = [];
-    let totalWords = 0;
     for (let i = 0; i < nsegs; i++) {
-      const sz = loadU32(data, 4 + 4 * i);
-      sizes.push(sz);
-      totalWords += sz;
-    }
-    for (let i = 0; i < nsegs; i++) {
-      const segmentSize = sizes[i]!;
+      const segmentSize = loadU32(data, 4 + 4 * i);
       if (arrayWords - offset < segmentSize) {
-        const where = i === 0 ? "Message ends prematurely in first segment." : "Message ends prematurely.";
-        throw new CapnpError(
-          "FRAMING",
-          `expected array.size() - offset >= segmentSize [${arrayWords - offset} >= ${segmentSize}]; ${where}`,
-        );
+        const text = `expected array.size() - offset >= segmentSize [${arrayWords - offset} >= ${segmentSize}]; `;
+        if (i === 0) {
+          frameError(`${text}Message ends prematurely in first segment.`, 58);
+          return new Message([], limits);
+        }
+        // C++ keeps the first segment and drops the others.
+        frameError(`${text}Message ends prematurely.`, 73);
+        sizes.length = 1;
+        break;
       }
+      sizes.push(segmentSize);
       offset += segmentSize;
     }
+    const totalWords = sizes.reduce((sum, words) => sum + words, 0);
     // FlatArrayMessageReader accepts the segments that are present. The
     // stream reader is what refuses a total past the traversal limit.
     const body = tableBytes + totalWords * WORD_BYTES;
@@ -435,17 +450,12 @@ export class Message {
     const base = owned ?? data.subarray(0, body);
     const segs: SegmentView[] = [];
     let off = tableBytes;
-    for (let i = 0; i < nsegs; i++) {
-      const words = sizes[i]!;
+    for (const words of sizes) {
       const nbytes = words * WORD_BYTES;
       segs.push({ data: base.subarray(off, off + nbytes), words });
       off += nbytes;
     }
-    return new Message(segs, {
-      traversalWords: opts?.traversalWords,
-      depthLimit: opts?.depthLimit,
-      owned,
-    });
+    return new Message(segs, { ...limits, owned });
   }
 }
 

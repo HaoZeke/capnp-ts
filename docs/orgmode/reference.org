@@ -510,6 +510,11 @@ depthLimit: number | undefined
 maxSegments: number | undefined
 #+end_src
 
+***** capnp.FlatOptions.onRecoverable
+#+begin_src text
+onRecoverable: ((error: RecoverableReadError) => void) | undefined
+#+end_src
+
 **** capnp.Message
 #+begin_src text
 class Message

@@ -15,6 +15,7 @@ import {
   MessageBuilder,
   SchemaLoader,
   type MessageSize,
+  type RecoverableReadError,
   initDynamicRoot,
   readDynamicRoot,
   targetSize,
@@ -58,9 +59,15 @@ function run(
   recovering = false,
 ): string[] {
   const opts = { traversalWords, depthLimit };
-  const msg = mode === "flat" ? Message.fromFlat(bytes(hex), opts) : Message.fromSegments([bytes(hex)], opts);
   const recorded: string[] = [];
-  if (recovering) msg.onRecoverable = (e) => void recorded.push(`${e.description} @ ${e.location}`);
+  const onRecoverable = recovering
+    ? (e: RecoverableReadError) => void recorded.push(`${e.description} @ ${e.location}`)
+    : undefined;
+  const msg =
+    mode === "flat"
+      ? Message.fromFlat(bytes(hex), { ...opts, onRecoverable })
+      : Message.fromSegments([bytes(hex)], opts);
+  msg.onRecoverable = onRecoverable;
   return steps.map((name) => {
     let out: string;
     try {
@@ -192,6 +199,14 @@ const RECOVERING_CASES: [string, "seg" | "flat", number, number, string[]][] = [
   ["0000000000000000", "seg", 5, 64, ["target 0 0 [left 3] {}","target 0 0 [left 1] {}","total error expected WireHelpers::boundsCheck(segment, location, POINTER_SIZE_IN_WORDS); Root location out-of-bounds. [left 0] {Exceeded message traversal limit.  See capnp::ReaderOptions. @ capnp/arena.c++:153}","total 0 0 [left 0] {Exceeded message traversal limit.  See capnp::ReaderOptions. @ capnp/arena.c++:153 | expected segment != nullptr && segment->checkObject(segment->getStartPtr(), ONE * WORDS); Message did not contain a root pointer. @ capnp/message.c++:99}"]],
   // A flat message whose only segment is empty.
   ["0000000000000000", "flat", 64, 64, ["total 0 0 [left 64] {expected segment != nullptr && segment->checkObject(segment->getStartPtr(), ONE * WORDS); Message did not contain a root pointer. @ capnp/message.c++:99}","target 0 0 [left 64] {expected segment != nullptr && segment->checkObject(segment->getStartPtr(), ONE * WORDS); Message did not contain a root pointer. @ capnp/message.c++:99}"]],
+  // A frame whose segment count wraps to 0.
+  ["ffffffff00000000", "flat", 64, 64, ["total 0 0 [left 64] {expected segmentCount != 0 [0 != 0]; Message segment count too large, caused overflow. @ capnp/serialize.c++:47 | expected segment != nullptr && segment->checkObject(segment->getStartPtr(), ONE * WORDS); Message did not contain a root pointer. @ capnp/message.c++:99}","target 0 0 [left 64] {expected segment != nullptr && segment->checkObject(segment->getStartPtr(), ONE * WORDS); Message did not contain a root pointer. @ capnp/message.c++:99}"]],
+  // A frame of 5 segments that ends inside its segment table.
+  ["0400000001000000", "flat", 64, 64, ["total 0 0 [left 64] {expected array.size() >= offset [1 >= 3]; Message ends prematurely in segment table. @ capnp/serialize.c++:51 | expected segment != nullptr && segment->checkObject(segment->getStartPtr(), ONE * WORDS); Message did not contain a root pointer. @ capnp/message.c++:99}"]],
+  // A frame whose first segment claims 100 words and has none.
+  ["0000000064000000", "flat", 64, 64, ["total 0 0 [left 64] {expected array.size() - offset >= segmentSize [0 >= 100]; Message ends prematurely in first segment. @ capnp/serialize.c++:58 | expected segment != nullptr && segment->checkObject(segment->getStartPtr(), ONE * WORDS); Message did not contain a root pointer. @ capnp/message.c++:99}","target 0 0 [left 64] {expected segment != nullptr && segment->checkObject(segment->getStartPtr(), ONE * WORDS); Message did not contain a root pointer. @ capnp/message.c++:99}"]],
+  // A frame whose second segment claims 9 words and has 2; the first segment holds a struct and a 3 byte list.
+  ["0100000004000000090000000000000000000000010001008877665544332211010000001a000000010203000000000000000000000000000000000000000000", "flat", 64, 64, ["total 3 0 [left 62] {expected array.size() - offset >= segmentSize [2 >= 9]; Message ends prematurely. @ capnp/serialize.c++:73}","target 3 0 [left 57] {}"]],
 ];
 
 describe("totalSize and targetSize with onRecoverable against C++ 1.6.1", () => {
