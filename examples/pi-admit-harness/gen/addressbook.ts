@@ -8,8 +8,8 @@
  * Enums are const maps (Bun strip-safe). UInt64/Int64 use getU64/bigint.
  */
 
-import type { Orphan, Ptr, StructBuilder } from "@haozeke/capnp";
-import { ElemSize, ListBuilder } from "@haozeke/capnp";
+import type { Orphan as __capnp_Orphan, Ptr, StructBuilder } from "@haozeke/capnp";
+import { ElemSize as __capnp_ElemSize, ListBuilder as __capnp_ListBuilder } from "@haozeke/capnp";
 
 export const __capnpcTsMeta = {
   schemaPath: "schema/addressbook.capnp",
@@ -61,11 +61,11 @@ export function Person_hasName(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function Person_disownName(ptr: StructBuilder): Orphan {
+export function Person_disownName(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Person_adoptName(ptr: StructBuilder, value: Orphan): void {
+export function Person_adoptName(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(0, value);
 }
 
@@ -87,11 +87,11 @@ export function Person_hasEmail(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(1);
 }
 
-export function Person_disownEmail(ptr: StructBuilder): Orphan {
+export function Person_disownEmail(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(1);
 }
 
-export function Person_adoptEmail(ptr: StructBuilder, value: Orphan): void {
+export function Person_adoptEmail(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(1, value);
 }
 
@@ -107,7 +107,7 @@ export function Person_getPhonesAt(ptr: Ptr, index: number): Person_PhoneNumber_
   return Person_getPhones(ptr).listGetStruct(index) as Person_PhoneNumber_Ptr;
 }
 
-const PERSON_PHONES_SHAPE = { esize: ElemSize.Composite, dwords: 1, pwords: 1 } as const;
+const PERSON_PHONES_SHAPE = { esize: __capnp_ElemSize.Composite, dwords: 1, pwords: 1 } as const;
 
 export function Person_setPhones(ptr: StructBuilder, value: Ptr): void {
   ptr.setP(2, value);
@@ -117,8 +117,8 @@ export function Person_initPhones(ptr: StructBuilder, count: number): StructBuil
   return ptr.initList(2, count, 1, 1);
 }
 
-export function Person_getPhonesBuilder(ptr: StructBuilder): ListBuilder {
-  return ListBuilder.open(ptr, 2, PERSON_PHONES_SHAPE);
+export function Person_getPhonesBuilder(ptr: StructBuilder): __capnp_ListBuilder {
+  return __capnp_ListBuilder.open(ptr, 2, PERSON_PHONES_SHAPE);
 }
 
 /** Element `index` of the list as a struct builder, like C++ `getPhones()[index]`. */
@@ -130,11 +130,11 @@ export function Person_hasPhones(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(2);
 }
 
-export function Person_disownPhones(ptr: StructBuilder): Orphan {
+export function Person_disownPhones(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(2);
 }
 
-export function Person_adoptPhones(ptr: StructBuilder, value: Orphan): void {
+export function Person_adoptPhones(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(2, value);
 }
 
@@ -194,11 +194,11 @@ export function Person_employment_hasEmployer(ptr: Ptr | StructBuilder): boolean
   return !ptr.isNullP(3);
 }
 
-export function Person_employment_disownEmployer(ptr: StructBuilder): Orphan {
+export function Person_employment_disownEmployer(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(3);
 }
 
-export function Person_employment_adoptEmployer(ptr: StructBuilder, value: Orphan): void {
+export function Person_employment_adoptEmployer(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.setU16(4, 1);
   ptr.adopt(3, value);
 }
@@ -223,11 +223,11 @@ export function Person_employment_hasSchool(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(3);
 }
 
-export function Person_employment_disownSchool(ptr: StructBuilder): Orphan {
+export function Person_employment_disownSchool(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(3);
 }
 
-export function Person_employment_adoptSchool(ptr: StructBuilder, value: Orphan): void {
+export function Person_employment_adoptSchool(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.setU16(4, 2);
   ptr.adopt(3, value);
 }
@@ -262,11 +262,11 @@ export function Person_PhoneNumber_hasNumber(ptr: Ptr | StructBuilder): boolean 
   return !ptr.isNullP(0);
 }
 
-export function Person_PhoneNumber_disownNumber(ptr: StructBuilder): Orphan {
+export function Person_PhoneNumber_disownNumber(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Person_PhoneNumber_adoptNumber(ptr: StructBuilder, value: Orphan): void {
+export function Person_PhoneNumber_adoptNumber(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(0, value);
 }
 
@@ -298,7 +298,7 @@ export function AddressBook_getPeopleAt(ptr: Ptr, index: number): Person_Ptr {
   return AddressBook_getPeople(ptr).listGetStruct(index) as Person_Ptr;
 }
 
-const ADDRESS_BOOK_PEOPLE_SHAPE = { esize: ElemSize.Composite, dwords: 1, pwords: 4 } as const;
+const ADDRESS_BOOK_PEOPLE_SHAPE = { esize: __capnp_ElemSize.Composite, dwords: 1, pwords: 4 } as const;
 
 export function AddressBook_setPeople(ptr: StructBuilder, value: Ptr): void {
   ptr.setP(0, value);
@@ -308,8 +308,8 @@ export function AddressBook_initPeople(ptr: StructBuilder, count: number): Struc
   return ptr.initList(0, count, 1, 4);
 }
 
-export function AddressBook_getPeopleBuilder(ptr: StructBuilder): ListBuilder {
-  return ListBuilder.open(ptr, 0, ADDRESS_BOOK_PEOPLE_SHAPE);
+export function AddressBook_getPeopleBuilder(ptr: StructBuilder): __capnp_ListBuilder {
+  return __capnp_ListBuilder.open(ptr, 0, ADDRESS_BOOK_PEOPLE_SHAPE);
 }
 
 /** Element `index` of the list as a struct builder, like C++ `getPeople()[index]`. */
@@ -321,10 +321,10 @@ export function AddressBook_hasPeople(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function AddressBook_disownPeople(ptr: StructBuilder): Orphan {
+export function AddressBook_disownPeople(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function AddressBook_adoptPeople(ptr: StructBuilder, value: Orphan): void {
+export function AddressBook_adoptPeople(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(0, value);
 }

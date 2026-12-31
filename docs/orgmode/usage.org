@@ -154,6 +154,8 @@ Those older names stay as they are.
 The added accessor, which is =hasX=, =disownX=, =adoptX=, =initX= of a list that is not a struct list, =getXBuilder=, =getXBuilderAt=, =getXBytes=, =getXAtBytes=, =getXLen= or =getXAt= of a list other than a struct, Text, nested or interface list, or the =_BYTES= of a Text const, then takes its name with =_= appended until no other declaration in the module has it, as =T_getXsBuilder_=.
 capnpc-c++ appends =_= in the same way to a name that is a C++ keyword.
 C++ has no rule for the other cases: its accessors are class members, so =getXsBuilder()= and =getXs()= on =T::Builder= never meet.
+Generated modules import the runtime types =Orphan=, =ElemSize= and =ListBuilder= as =__capnp_Orphan=, =__capnp_ElemSize= and =__capnp_ListBuilder=, so a top-level enum or struct with one of those names keeps its name.
+A Cap'n Proto name cannot contain =_=, so no schema declares those names.
 A nested enum or a nested struct with a union named =Builder= or =Ptr= declares the type =T_Builder= or =T_Ptr= itself, so the struct aliases are then =T_Builder_= and =T_Ptr_=.
 capnpc-c++ 1.6.1 output for a nested node named =Builder= does not compile.
 

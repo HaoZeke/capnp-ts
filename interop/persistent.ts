@@ -8,7 +8,7 @@
  * Enums are const maps (Bun strip-safe). UInt64/Int64 use getU64/bigint.
  */
 
-import type { Orphan, Ptr, StructBuilder } from "@haozeke/capnp";
+import type { Orphan as __capnp_Orphan, Ptr, StructBuilder } from "@haozeke/capnp";
 
 export const __capnpcTsMeta = {
   schemaPath: "capnp/persistent.capnp",
@@ -57,11 +57,11 @@ export function Persistent_SaveParams_hasSealFor(ptr: Ptr | StructBuilder): bool
   return !ptr.isNullP(0);
 }
 
-export function Persistent_SaveParams_disownSealFor(ptr: StructBuilder): Orphan {
+export function Persistent_SaveParams_disownSealFor(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Persistent_SaveParams_adoptSealFor(ptr: StructBuilder, value: Orphan): void {
+export function Persistent_SaveParams_adoptSealFor(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(0, value);
 }
 
@@ -88,11 +88,11 @@ export function Persistent_SaveResults_hasSturdyRef(ptr: Ptr | StructBuilder): b
   return !ptr.isNullP(0);
 }
 
-export function Persistent_SaveResults_disownSturdyRef(ptr: StructBuilder): Orphan {
+export function Persistent_SaveResults_disownSturdyRef(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Persistent_SaveResults_adoptSturdyRef(ptr: StructBuilder, value: Orphan): void {
+export function Persistent_SaveResults_adoptSturdyRef(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(0, value);
 }
 

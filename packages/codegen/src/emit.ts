@@ -1271,32 +1271,32 @@ function bytesLiteral(bytes: Uint8Array): string {
 function listShapeLiteral(elem: TypeAst, ctx: ModuleEmitContext): string {
   switch (elem.which) {
     case "void":
-      return "{ esize: ElemSize.Void }";
+      return "{ esize: __capnp_ElemSize.Void }";
     case "bool":
-      return "{ esize: ElemSize.Bit }";
+      return "{ esize: __capnp_ElemSize.Bit }";
     case "int8":
     case "uint8":
-      return "{ esize: ElemSize.Byte }";
+      return "{ esize: __capnp_ElemSize.Byte }";
     case "int16":
     case "uint16":
     case "enum":
-      return "{ esize: ElemSize.TwoBytes }";
+      return "{ esize: __capnp_ElemSize.TwoBytes }";
     case "int32":
     case "uint32":
     case "float32":
-      return "{ esize: ElemSize.FourBytes }";
+      return "{ esize: __capnp_ElemSize.FourBytes }";
     case "int64":
     case "uint64":
     case "float64":
-      return "{ esize: ElemSize.EightBytes }";
+      return "{ esize: __capnp_ElemSize.EightBytes }";
     case "struct": {
       const s = ctx.byId.get(elem.typeId)?.struct;
-      return `{ esize: ElemSize.Composite, dwords: ${s?.dataWordCount ?? 0}, pwords: ${s?.pointerCount ?? 0} }`;
+      return `{ esize: __capnp_ElemSize.Composite, dwords: ${s?.dataWordCount ?? 0}, pwords: ${s?.pointerCount ?? 0} }`;
     }
     case "list":
-      return `{ esize: ElemSize.Pointer, element: ${listShapeLiteral(elem.elementType, ctx)} }`;
+      return `{ esize: __capnp_ElemSize.Pointer, element: ${listShapeLiteral(elem.elementType, ctx)} }`;
     default:
-      return "{ esize: ElemSize.Pointer }";
+      return "{ esize: __capnp_ElemSize.Pointer }";
   }
 }
 
@@ -1444,11 +1444,11 @@ function emitFieldSetter(
       `  return !ptr.isNullP(${off});`,
       `}`,
       ``,
-      `export function ${ctx.names.name(`${typeName}_disown${stem}`)}(ptr: StructBuilder): Orphan {`,
+      `export function ${ctx.names.name(`${typeName}_disown${stem}`)}(ptr: StructBuilder): __capnp_Orphan {`,
       `  return ptr.disown(${off});`,
       `}`,
       ``,
-      `export function ${ctx.names.name(`${typeName}_adopt${stem}`)}(ptr: StructBuilder, value: Orphan): void {`,
+      `export function ${ctx.names.name(`${typeName}_adopt${stem}`)}(ptr: StructBuilder, value: __capnp_Orphan): void {`,
       ...select,
       `  ptr.adopt(${off}, value);`,
       `}`,
@@ -1562,8 +1562,8 @@ function emitFieldSetter(
           `  }`,
           `  const items = value as readonly ${items.type}[];`,
           items.write
-            ? `  const list = ListBuilder.init(ptr, ${off}, ${shape}, items.length);`
-            : `  ListBuilder.init(ptr, ${off}, ${shape}, items.length);`,
+            ? `  const list = __capnp_ListBuilder.init(ptr, ${off}, ${shape}, items.length);`
+            : `  __capnp_ListBuilder.init(ptr, ${off}, ${shape}, items.length);`,
           ...fill,
           `}`,
           ``,
@@ -1583,9 +1583,9 @@ function emitFieldSetter(
         );
       } else if (elem.which !== "struct") {
         lines.push(
-          `export function ${ctx.names.name(initFn)}(ptr: StructBuilder, count: number): ListBuilder {`,
+          `export function ${ctx.names.name(initFn)}(ptr: StructBuilder, count: number): __capnp_ListBuilder {`,
           ...select,
-          `  return ListBuilder.init(ptr, ${off}, ${shape}, count);`,
+          `  return __capnp_ListBuilder.init(ptr, ${off}, ${shape}, count);`,
           `}`,
           ``,
         );
@@ -1596,8 +1596,8 @@ function emitFieldSetter(
         : "";
       const builderFn = ctx.names.name(`${typeName}_get${stem}Builder`);
       lines.push(
-        `export function ${builderFn}(ptr: StructBuilder): ListBuilder {`,
-        `  return ListBuilder.open(ptr, ${off}, ${shape}${dflt});`,
+        `export function ${builderFn}(ptr: StructBuilder): __capnp_ListBuilder {`,
+        `  return __capnp_ListBuilder.open(ptr, ${off}, ${shape}${dflt});`,
         `}`,
         ``,
       );
@@ -2322,13 +2322,13 @@ export function emitModuleSource(
   const hasStruct = nodes.some((n) => n.which === "struct");
   lines.push(
     hasPointerFields
-      ? `import type { Orphan, Ptr, StructBuilder } from "@haozeke/capnp";`
+      ? `import type { Orphan as __capnp_Orphan, Ptr, StructBuilder } from "@haozeke/capnp";`
       : hasInterface || hasStruct
         ? `import type { Ptr, StructBuilder } from "@haozeke/capnp";`
         : `import type { Ptr } from "@haozeke/capnp";`,
   );
   const runtimeValueImports: string[] = [];
-  if (hasListFields) runtimeValueImports.push("ElemSize", "ListBuilder");
+  if (hasListFields) runtimeValueImports.push("ElemSize as __capnp_ElemSize", "ListBuilder as __capnp_ListBuilder");
   if (needsMessageImport) runtimeValueImports.push("Message as CapnpMessage");
   if (needsPtrKindImport) runtimeValueImports.push("PtrKind");
   if (runtimeValueImports.length > 0) {

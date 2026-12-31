@@ -8,7 +8,7 @@
  * Enums are const maps (Bun strip-safe). UInt64/Int64 use getU64/bigint.
  */
 
-import type { Orphan, Ptr, StructBuilder } from "@haozeke/capnp";
+import type { Orphan as __capnp_Orphan, Ptr, StructBuilder } from "@haozeke/capnp";
 import * as __capnp_b8630836983feed7 from "./persistent.ts";
 
 export const __capnpcTsMeta = {
@@ -113,11 +113,11 @@ export function Echo_makeCounter_Results_hasCounter(ptr: Ptr | StructBuilder): b
   return !ptr.isNullP(0);
 }
 
-export function Echo_makeCounter_Results_disownCounter(ptr: StructBuilder): Orphan {
+export function Echo_makeCounter_Results_disownCounter(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Echo_makeCounter_Results_adoptCounter(ptr: StructBuilder, value: Orphan): void {
+export function Echo_makeCounter_Results_adoptCounter(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(0, value);
 }
 
@@ -149,11 +149,11 @@ export function Echo_makePromise_Results_hasCounter(ptr: Ptr | StructBuilder): b
   return !ptr.isNullP(0);
 }
 
-export function Echo_makePromise_Results_disownCounter(ptr: StructBuilder): Orphan {
+export function Echo_makePromise_Results_disownCounter(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Echo_makePromise_Results_adoptCounter(ptr: StructBuilder, value: Orphan): void {
+export function Echo_makePromise_Results_adoptCounter(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(0, value);
 }
 
@@ -273,11 +273,11 @@ export function Echo_callBack_Params_hasCap(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function Echo_callBack_Params_disownCap(ptr: StructBuilder): Orphan {
+export function Echo_callBack_Params_disownCap(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Echo_callBack_Params_adoptCap(ptr: StructBuilder, value: Orphan): void {
+export function Echo_callBack_Params_adoptCap(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(0, value);
 }
 
@@ -325,11 +325,11 @@ export function Echo_echoCap_Params_hasCap(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function Echo_echoCap_Params_disownCap(ptr: StructBuilder): Orphan {
+export function Echo_echoCap_Params_disownCap(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Echo_echoCap_Params_adoptCap(ptr: StructBuilder, value: Orphan): void {
+export function Echo_echoCap_Params_adoptCap(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(0, value);
 }
 
@@ -353,11 +353,11 @@ export function Echo_echoCap_Results_hasCap(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function Echo_echoCap_Results_disownCap(ptr: StructBuilder): Orphan {
+export function Echo_echoCap_Results_disownCap(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Echo_echoCap_Results_adoptCap(ptr: StructBuilder, value: Orphan): void {
+export function Echo_echoCap_Results_adoptCap(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(0, value);
 }
 
@@ -405,11 +405,11 @@ export function Echo_brokenCap_Results_hasCap(ptr: Ptr | StructBuilder): boolean
   return !ptr.isNullP(0);
 }
 
-export function Echo_brokenCap_Results_disownCap(ptr: StructBuilder): Orphan {
+export function Echo_brokenCap_Results_disownCap(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Echo_brokenCap_Results_adoptCap(ptr: StructBuilder, value: Orphan): void {
+export function Echo_brokenCap_Results_adoptCap(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(0, value);
 }
 
@@ -433,11 +433,11 @@ export function Echo_hold_Params_hasCap(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function Echo_hold_Params_disownCap(ptr: StructBuilder): Orphan {
+export function Echo_hold_Params_disownCap(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Echo_hold_Params_adoptCap(ptr: StructBuilder, value: Orphan): void {
+export function Echo_hold_Params_adoptCap(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(0, value);
 }
 
@@ -509,11 +509,11 @@ export function Echo_promiseOfHeld_Results_hasCap(ptr: Ptr | StructBuilder): boo
   return !ptr.isNullP(0);
 }
 
-export function Echo_promiseOfHeld_Results_disownCap(ptr: StructBuilder): Orphan {
+export function Echo_promiseOfHeld_Results_disownCap(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Echo_promiseOfHeld_Results_adoptCap(ptr: StructBuilder, value: Orphan): void {
+export function Echo_promiseOfHeld_Results_adoptCap(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(0, value);
 }
 
@@ -609,11 +609,11 @@ export function Echo_openSink_Results_hasSink(ptr: Ptr | StructBuilder): boolean
   return !ptr.isNullP(0);
 }
 
-export function Echo_openSink_Results_disownSink(ptr: StructBuilder): Orphan {
+export function Echo_openSink_Results_disownSink(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Echo_openSink_Results_adoptSink(ptr: StructBuilder, value: Orphan): void {
+export function Echo_openSink_Results_adoptSink(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(0, value);
 }
 
@@ -645,11 +645,11 @@ export function Echo_openKeep_Results_hasKeep(ptr: Ptr | StructBuilder): boolean
   return !ptr.isNullP(0);
 }
 
-export function Echo_openKeep_Results_disownKeep(ptr: StructBuilder): Orphan {
+export function Echo_openKeep_Results_disownKeep(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Echo_openKeep_Results_adoptKeep(ptr: StructBuilder, value: Orphan): void {
+export function Echo_openKeep_Results_adoptKeep(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(0, value);
 }
 
@@ -673,11 +673,11 @@ export function Sink_write_Params_hasData(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function Sink_write_Params_disownData(ptr: StructBuilder): Orphan {
+export function Sink_write_Params_disownData(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Sink_write_Params_adoptData(ptr: StructBuilder, value: Orphan): void {
+export function Sink_write_Params_adoptData(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(0, value);
 }
 

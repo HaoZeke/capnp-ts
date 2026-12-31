@@ -8,8 +8,8 @@
  * Enums are const maps (Bun strip-safe). UInt64/Int64 use getU64/bigint.
  */
 
-import type { Orphan, Ptr, StructBuilder } from "@haozeke/capnp";
-import { ElemSize, ListBuilder } from "@haozeke/capnp";
+import type { Orphan as __capnp_Orphan, Ptr, StructBuilder } from "@haozeke/capnp";
+import { ElemSize as __capnp_ElemSize, ListBuilder as __capnp_ListBuilder } from "@haozeke/capnp";
 
 export const __capnpcTsMeta = {
   schemaPath: "rpc.capnp",
@@ -84,11 +84,11 @@ export function Message_hasUnimplemented(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function Message_disownUnimplemented(ptr: StructBuilder): Orphan {
+export function Message_disownUnimplemented(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Message_adoptUnimplemented(ptr: StructBuilder, value: Orphan): void {
+export function Message_adoptUnimplemented(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.setU16(0, 0);
   ptr.adopt(0, value);
 }
@@ -112,11 +112,11 @@ export function Message_hasAbort(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function Message_disownAbort(ptr: StructBuilder): Orphan {
+export function Message_disownAbort(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Message_adoptAbort(ptr: StructBuilder, value: Orphan): void {
+export function Message_adoptAbort(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.setU16(0, 1);
   ptr.adopt(0, value);
 }
@@ -140,11 +140,11 @@ export function Message_hasCall(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function Message_disownCall(ptr: StructBuilder): Orphan {
+export function Message_disownCall(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Message_adoptCall(ptr: StructBuilder, value: Orphan): void {
+export function Message_adoptCall(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.setU16(0, 2);
   ptr.adopt(0, value);
 }
@@ -168,11 +168,11 @@ export function Message_hasReturn(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function Message_disownReturn(ptr: StructBuilder): Orphan {
+export function Message_disownReturn(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Message_adoptReturn(ptr: StructBuilder, value: Orphan): void {
+export function Message_adoptReturn(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.setU16(0, 3);
   ptr.adopt(0, value);
 }
@@ -196,11 +196,11 @@ export function Message_hasFinish(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function Message_disownFinish(ptr: StructBuilder): Orphan {
+export function Message_disownFinish(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Message_adoptFinish(ptr: StructBuilder, value: Orphan): void {
+export function Message_adoptFinish(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.setU16(0, 4);
   ptr.adopt(0, value);
 }
@@ -224,11 +224,11 @@ export function Message_hasResolve(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function Message_disownResolve(ptr: StructBuilder): Orphan {
+export function Message_disownResolve(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Message_adoptResolve(ptr: StructBuilder, value: Orphan): void {
+export function Message_adoptResolve(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.setU16(0, 5);
   ptr.adopt(0, value);
 }
@@ -252,11 +252,11 @@ export function Message_hasRelease(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function Message_disownRelease(ptr: StructBuilder): Orphan {
+export function Message_disownRelease(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Message_adoptRelease(ptr: StructBuilder, value: Orphan): void {
+export function Message_adoptRelease(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.setU16(0, 6);
   ptr.adopt(0, value);
 }
@@ -275,11 +275,11 @@ export function Message_hasObsoleteSave(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function Message_disownObsoleteSave(ptr: StructBuilder): Orphan {
+export function Message_disownObsoleteSave(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Message_adoptObsoleteSave(ptr: StructBuilder, value: Orphan): void {
+export function Message_adoptObsoleteSave(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.setU16(0, 7);
   ptr.adopt(0, value);
 }
@@ -303,11 +303,11 @@ export function Message_hasBootstrap(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function Message_disownBootstrap(ptr: StructBuilder): Orphan {
+export function Message_disownBootstrap(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Message_adoptBootstrap(ptr: StructBuilder, value: Orphan): void {
+export function Message_adoptBootstrap(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.setU16(0, 8);
   ptr.adopt(0, value);
 }
@@ -326,11 +326,11 @@ export function Message_hasObsoleteDelete(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function Message_disownObsoleteDelete(ptr: StructBuilder): Orphan {
+export function Message_disownObsoleteDelete(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Message_adoptObsoleteDelete(ptr: StructBuilder, value: Orphan): void {
+export function Message_adoptObsoleteDelete(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.setU16(0, 9);
   ptr.adopt(0, value);
 }
@@ -354,11 +354,11 @@ export function Message_hasProvide(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function Message_disownProvide(ptr: StructBuilder): Orphan {
+export function Message_disownProvide(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Message_adoptProvide(ptr: StructBuilder, value: Orphan): void {
+export function Message_adoptProvide(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.setU16(0, 10);
   ptr.adopt(0, value);
 }
@@ -382,11 +382,11 @@ export function Message_hasAccept(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function Message_disownAccept(ptr: StructBuilder): Orphan {
+export function Message_disownAccept(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Message_adoptAccept(ptr: StructBuilder, value: Orphan): void {
+export function Message_adoptAccept(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.setU16(0, 11);
   ptr.adopt(0, value);
 }
@@ -410,11 +410,11 @@ export function Message_hasJoin(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function Message_disownJoin(ptr: StructBuilder): Orphan {
+export function Message_disownJoin(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Message_adoptJoin(ptr: StructBuilder, value: Orphan): void {
+export function Message_adoptJoin(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.setU16(0, 12);
   ptr.adopt(0, value);
 }
@@ -438,11 +438,11 @@ export function Message_hasDisembargo(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function Message_disownDisembargo(ptr: StructBuilder): Orphan {
+export function Message_disownDisembargo(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Message_adoptDisembargo(ptr: StructBuilder, value: Orphan): void {
+export function Message_adoptDisembargo(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.setU16(0, 13);
   ptr.adopt(0, value);
 }
@@ -473,11 +473,11 @@ export function Exception_hasReason(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function Exception_disownReason(ptr: StructBuilder): Orphan {
+export function Exception_disownReason(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Exception_adoptReason(ptr: StructBuilder, value: Orphan): void {
+export function Exception_adoptReason(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(0, value);
 }
 
@@ -523,11 +523,11 @@ export function Exception_hasTrace(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(1);
 }
 
-export function Exception_disownTrace(ptr: StructBuilder): Orphan {
+export function Exception_disownTrace(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(1);
 }
 
-export function Exception_adoptTrace(ptr: StructBuilder, value: Orphan): void {
+export function Exception_adoptTrace(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(1, value);
 }
 
@@ -563,11 +563,11 @@ export function Call_hasTarget(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function Call_disownTarget(ptr: StructBuilder): Orphan {
+export function Call_disownTarget(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Call_adoptTarget(ptr: StructBuilder, value: Orphan): void {
+export function Call_adoptTarget(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(0, value);
 }
 
@@ -603,11 +603,11 @@ export function Call_hasParams(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(1);
 }
 
-export function Call_disownParams(ptr: StructBuilder): Orphan {
+export function Call_disownParams(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(1);
 }
 
-export function Call_adoptParams(ptr: StructBuilder, value: Orphan): void {
+export function Call_adoptParams(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(1, value);
 }
 
@@ -703,11 +703,11 @@ export function Return_hasResults(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function Return_disownResults(ptr: StructBuilder): Orphan {
+export function Return_disownResults(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Return_adoptResults(ptr: StructBuilder, value: Orphan): void {
+export function Return_adoptResults(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.setU16(6, 0);
   ptr.adopt(0, value);
 }
@@ -731,11 +731,11 @@ export function Return_hasException(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function Return_disownException(ptr: StructBuilder): Orphan {
+export function Return_disownException(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Return_adoptException(ptr: StructBuilder, value: Orphan): void {
+export function Return_adoptException(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.setU16(6, 1);
   ptr.adopt(0, value);
 }
@@ -771,11 +771,11 @@ export function Return_hasAcceptFromThirdParty(ptr: Ptr | StructBuilder): boolea
   return !ptr.isNullP(0);
 }
 
-export function Return_disownAcceptFromThirdParty(ptr: StructBuilder): Orphan {
+export function Return_disownAcceptFromThirdParty(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Return_adoptAcceptFromThirdParty(ptr: StructBuilder, value: Orphan): void {
+export function Return_adoptAcceptFromThirdParty(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.setU16(6, 5);
   ptr.adopt(0, value);
 }
@@ -865,11 +865,11 @@ export function Resolve_hasCap(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function Resolve_disownCap(ptr: StructBuilder): Orphan {
+export function Resolve_disownCap(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Resolve_adoptCap(ptr: StructBuilder, value: Orphan): void {
+export function Resolve_adoptCap(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.setU16(4, 0);
   ptr.adopt(0, value);
 }
@@ -893,11 +893,11 @@ export function Resolve_hasException(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function Resolve_disownException(ptr: StructBuilder): Orphan {
+export function Resolve_disownException(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Resolve_adoptException(ptr: StructBuilder, value: Orphan): void {
+export function Resolve_adoptException(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.setU16(4, 1);
   ptr.adopt(0, value);
 }
@@ -954,11 +954,11 @@ export function Bootstrap_hasDeprecatedObjectId(ptr: Ptr | StructBuilder): boole
   return !ptr.isNullP(0);
 }
 
-export function Bootstrap_disownDeprecatedObjectId(ptr: StructBuilder): Orphan {
+export function Bootstrap_disownDeprecatedObjectId(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Bootstrap_adoptDeprecatedObjectId(ptr: StructBuilder, value: Orphan): void {
+export function Bootstrap_adoptDeprecatedObjectId(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(0, value);
 }
 
@@ -994,11 +994,11 @@ export function Provide_hasTarget(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function Provide_disownTarget(ptr: StructBuilder): Orphan {
+export function Provide_disownTarget(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Provide_adoptTarget(ptr: StructBuilder, value: Orphan): void {
+export function Provide_adoptTarget(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(0, value);
 }
 
@@ -1014,11 +1014,11 @@ export function Provide_hasRecipient(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(1);
 }
 
-export function Provide_disownRecipient(ptr: StructBuilder): Orphan {
+export function Provide_disownRecipient(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(1);
 }
 
-export function Provide_adoptRecipient(ptr: StructBuilder, value: Orphan): void {
+export function Provide_adoptRecipient(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(1, value);
 }
 
@@ -1050,11 +1050,11 @@ export function Accept_hasProvision(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function Accept_disownProvision(ptr: StructBuilder): Orphan {
+export function Accept_disownProvision(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Accept_adoptProvision(ptr: StructBuilder, value: Orphan): void {
+export function Accept_adoptProvision(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(0, value);
 }
 
@@ -1098,11 +1098,11 @@ export function Join_hasTarget(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function Join_disownTarget(ptr: StructBuilder): Orphan {
+export function Join_disownTarget(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Join_adoptTarget(ptr: StructBuilder, value: Orphan): void {
+export function Join_adoptTarget(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(0, value);
 }
 
@@ -1118,11 +1118,11 @@ export function Join_hasKeyPart(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(1);
 }
 
-export function Join_disownKeyPart(ptr: StructBuilder): Orphan {
+export function Join_disownKeyPart(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(1);
 }
 
-export function Join_adoptKeyPart(ptr: StructBuilder, value: Orphan): void {
+export function Join_adoptKeyPart(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(1, value);
 }
 
@@ -1150,11 +1150,11 @@ export function Disembargo_hasTarget(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function Disembargo_disownTarget(ptr: StructBuilder): Orphan {
+export function Disembargo_disownTarget(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Disembargo_adoptTarget(ptr: StructBuilder, value: Orphan): void {
+export function Disembargo_adoptTarget(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(0, value);
 }
 
@@ -1212,11 +1212,11 @@ export function Call_sendResultsTo_hasThirdParty(ptr: Ptr | StructBuilder): bool
   return !ptr.isNullP(2);
 }
 
-export function Call_sendResultsTo_disownThirdParty(ptr: StructBuilder): Orphan {
+export function Call_sendResultsTo_disownThirdParty(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(2);
 }
 
-export function Call_sendResultsTo_adoptThirdParty(ptr: StructBuilder, value: Orphan): void {
+export function Call_sendResultsTo_adoptThirdParty(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.setU16(6, 2);
   ptr.adopt(2, value);
 }
@@ -1267,11 +1267,11 @@ export function MessageTarget_hasPromisedAnswer(ptr: Ptr | StructBuilder): boole
   return !ptr.isNullP(0);
 }
 
-export function MessageTarget_disownPromisedAnswer(ptr: StructBuilder): Orphan {
+export function MessageTarget_disownPromisedAnswer(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function MessageTarget_adoptPromisedAnswer(ptr: StructBuilder, value: Orphan): void {
+export function MessageTarget_adoptPromisedAnswer(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.setU16(4, 1);
   ptr.adopt(0, value);
 }
@@ -1296,11 +1296,11 @@ export function Payload_hasContent(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function Payload_disownContent(ptr: StructBuilder): Orphan {
+export function Payload_disownContent(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function Payload_adoptContent(ptr: StructBuilder, value: Orphan): void {
+export function Payload_adoptContent(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(0, value);
 }
 
@@ -1316,7 +1316,7 @@ export function Payload_getCapTableAt(ptr: Ptr, index: number): CapDescriptor_Pt
   return Payload_getCapTable(ptr).listGetStruct(index) as CapDescriptor_Ptr;
 }
 
-const PAYLOAD_CAP_TABLE_SHAPE = { esize: ElemSize.Composite, dwords: 1, pwords: 1 } as const;
+const PAYLOAD_CAP_TABLE_SHAPE = { esize: __capnp_ElemSize.Composite, dwords: 1, pwords: 1 } as const;
 
 export function Payload_setCapTable(ptr: StructBuilder, value: Ptr): void {
   ptr.setP(1, value);
@@ -1326,8 +1326,8 @@ export function Payload_initCapTable(ptr: StructBuilder, count: number): StructB
   return ptr.initList(1, count, 1, 1);
 }
 
-export function Payload_getCapTableBuilder(ptr: StructBuilder): ListBuilder {
-  return ListBuilder.open(ptr, 1, PAYLOAD_CAP_TABLE_SHAPE);
+export function Payload_getCapTableBuilder(ptr: StructBuilder): __capnp_ListBuilder {
+  return __capnp_ListBuilder.open(ptr, 1, PAYLOAD_CAP_TABLE_SHAPE);
 }
 
 /** Element `index` of the list as a struct builder, like C++ `getCapTable()[index]`. */
@@ -1339,11 +1339,11 @@ export function Payload_hasCapTable(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(1);
 }
 
-export function Payload_disownCapTable(ptr: StructBuilder): Orphan {
+export function Payload_disownCapTable(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(1);
 }
 
-export function Payload_adoptCapTable(ptr: StructBuilder, value: Orphan): void {
+export function Payload_adoptCapTable(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(1, value);
 }
 
@@ -1375,7 +1375,7 @@ export function PromisedAnswer_getTransformAt(ptr: Ptr, index: number): Promised
   return PromisedAnswer_getTransform(ptr).listGetStruct(index) as PromisedAnswer_Op_Ptr;
 }
 
-const PROMISED_ANSWER_TRANSFORM_SHAPE = { esize: ElemSize.Composite, dwords: 1, pwords: 0 } as const;
+const PROMISED_ANSWER_TRANSFORM_SHAPE = { esize: __capnp_ElemSize.Composite, dwords: 1, pwords: 0 } as const;
 
 export function PromisedAnswer_setTransform(ptr: StructBuilder, value: Ptr): void {
   ptr.setP(0, value);
@@ -1385,8 +1385,8 @@ export function PromisedAnswer_initTransform(ptr: StructBuilder, count: number):
   return ptr.initList(0, count, 1, 0);
 }
 
-export function PromisedAnswer_getTransformBuilder(ptr: StructBuilder): ListBuilder {
-  return ListBuilder.open(ptr, 0, PROMISED_ANSWER_TRANSFORM_SHAPE);
+export function PromisedAnswer_getTransformBuilder(ptr: StructBuilder): __capnp_ListBuilder {
+  return __capnp_ListBuilder.open(ptr, 0, PROMISED_ANSWER_TRANSFORM_SHAPE);
 }
 
 /** Element `index` of the list as a struct builder, like C++ `getTransform()[index]`. */
@@ -1398,11 +1398,11 @@ export function PromisedAnswer_hasTransform(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function PromisedAnswer_disownTransform(ptr: StructBuilder): Orphan {
+export function PromisedAnswer_disownTransform(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function PromisedAnswer_adoptTransform(ptr: StructBuilder, value: Orphan): void {
+export function PromisedAnswer_adoptTransform(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(0, value);
 }
 
@@ -1509,11 +1509,11 @@ export function CapDescriptor_hasReceiverAnswer(ptr: Ptr | StructBuilder): boole
   return !ptr.isNullP(0);
 }
 
-export function CapDescriptor_disownReceiverAnswer(ptr: StructBuilder): Orphan {
+export function CapDescriptor_disownReceiverAnswer(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function CapDescriptor_adoptReceiverAnswer(ptr: StructBuilder, value: Orphan): void {
+export function CapDescriptor_adoptReceiverAnswer(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.setU16(0, 4);
   ptr.adopt(0, value);
 }
@@ -1537,11 +1537,11 @@ export function CapDescriptor_hasThirdPartyHosted(ptr: Ptr | StructBuilder): boo
   return !ptr.isNullP(0);
 }
 
-export function CapDescriptor_disownThirdPartyHosted(ptr: StructBuilder): Orphan {
+export function CapDescriptor_disownThirdPartyHosted(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function CapDescriptor_adoptThirdPartyHosted(ptr: StructBuilder, value: Orphan): void {
+export function CapDescriptor_adoptThirdPartyHosted(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.setU16(0, 5);
   ptr.adopt(0, value);
 }
@@ -1574,11 +1574,11 @@ export function ThirdPartyCapDescriptor_hasId(ptr: Ptr | StructBuilder): boolean
   return !ptr.isNullP(0);
 }
 
-export function ThirdPartyCapDescriptor_disownId(ptr: StructBuilder): Orphan {
+export function ThirdPartyCapDescriptor_disownId(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function ThirdPartyCapDescriptor_adoptId(ptr: StructBuilder, value: Orphan): void {
+export function ThirdPartyCapDescriptor_adoptId(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(0, value);
 }
 

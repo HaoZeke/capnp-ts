@@ -5,7 +5,9 @@
  * lists the exports of the module the earlier capnpc-ts generated for it,
  * which type-checked. fixtures/name-collisions-ptr.capnp nests a union struct
  * named Ptr. fixtures/name-collisions-lists.capnp gives the names of list
- * readers to a field and a const. Each `.cgr.bin` is `capnp compile -o- <schema>`.
+ * readers to a field and a const. Each fixtures/name-collisions-<name>-enum.capnp
+ * and -union.capnp declares a top-level enum or union struct with the name of a
+ * runtime type the generated module imports. Each `.cgr.bin` is `capnp compile -o- <schema>`.
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -37,6 +39,10 @@ async function emit(stem: string): Promise<{ src: string; file: string }> {
 const main = await emit("name-collisions");
 const ptrCase = await emit("name-collisions-ptr");
 const listCase = await emit("name-collisions-lists");
+const importStems = ["elemsize", "listbuilder", "orphan"].flatMap((name) =>
+  ["enum", "union"].map((kind) => `name-collisions-${name}-${kind}`),
+);
+const importCases = await Promise.all(importStems.map((stem) => emit(stem)));
 const gen = (await import(main.file)) as Gen;
 const utf8 = new TextEncoder();
 const bytes = (s: string) => utf8.encode(s);
@@ -191,6 +197,19 @@ describe("added accessor names", () => {
     expect(lists.Root_getBlobsAt(r, 0)).toEqual(new Uint8Array([7]));
   });
 
+  test("runtime types are imported under names a schema cannot declare", () => {
+    for (const { src } of importCases) {
+      for (const m of src.matchAll(/^import (?:type )?\{([^}]*)\} from "@haozeke\/capnp";$/gm)) {
+        for (const spec of m[1]!.split(",").map((x) => x.trim())) {
+          if (["Ptr", "StructBuilder", "Message as CapnpMessage", "PtrKind"].includes(spec)) continue;
+          expect(spec).toMatch(/^\w+ as __capnp_\w+$/);
+        }
+      }
+    }
+    expect(importCases[0]!.src).toContain("export const ElemSize = {");
+    expect(importCases[4]!.src).toContain("export function Holder_disownT(ptr: StructBuilder): __capnp_Orphan {");
+  });
+
   test("every module type-checks under strict tsc", () => {
     writeFileSync(
       join(outDir, "tsconfig.json"),
@@ -205,7 +224,12 @@ describe("added accessor names", () => {
           allowImportingTsExtensions: true,
           paths: { "@haozeke/capnp": [join(repoRoot, "packages", "runtime", "src", "index.ts")] },
         },
-        files: ["name-collisions.ts", "name-collisions-ptr.ts", "name-collisions-lists.ts"],
+        files: [
+          "name-collisions.ts",
+          "name-collisions-ptr.ts",
+          "name-collisions-lists.ts",
+          ...importStems.map((stem) => `${stem}.ts`),
+        ],
       }),
     );
     const checked = spawnSync(

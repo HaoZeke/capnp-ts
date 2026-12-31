@@ -8,7 +8,7 @@
  * Enums are const maps (Bun strip-safe). UInt64/Int64 use getU64/bigint.
  */
 
-import type { Orphan, Ptr, StructBuilder } from "@haozeke/capnp";
+import type { Orphan as __capnp_Orphan, Ptr, StructBuilder } from "@haozeke/capnp";
 
 export const __capnpcTsMeta = {
   schemaPath: "schema/rpc-threeparty.capnp",
@@ -49,11 +49,11 @@ export function VatId_hasHost(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function VatId_disownHost(ptr: StructBuilder): Orphan {
+export function VatId_disownHost(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function VatId_adoptHost(ptr: StructBuilder, value: Orphan): void {
+export function VatId_adoptHost(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(0, value);
 }
 
@@ -105,11 +105,11 @@ export function RecipientId_hasVat(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function RecipientId_disownVat(ptr: StructBuilder): Orphan {
+export function RecipientId_disownVat(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function RecipientId_adoptVat(ptr: StructBuilder, value: Orphan): void {
+export function RecipientId_adoptVat(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(0, value);
 }
 
@@ -145,11 +145,11 @@ export function ThirdPartyCapId_hasVat(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function ThirdPartyCapId_disownVat(ptr: StructBuilder): Orphan {
+export function ThirdPartyCapId_disownVat(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function ThirdPartyCapId_adoptVat(ptr: StructBuilder, value: Orphan): void {
+export function ThirdPartyCapId_adoptVat(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(0, value);
 }
 
@@ -229,10 +229,10 @@ export function JoinResult_hasCap(ptr: Ptr | StructBuilder): boolean {
   return !ptr.isNullP(0);
 }
 
-export function JoinResult_disownCap(ptr: StructBuilder): Orphan {
+export function JoinResult_disownCap(ptr: StructBuilder): __capnp_Orphan {
   return ptr.disown(0);
 }
 
-export function JoinResult_adoptCap(ptr: StructBuilder, value: Orphan): void {
+export function JoinResult_adoptCap(ptr: StructBuilder, value: __capnp_Orphan): void {
   ptr.adopt(0, value);
 }
