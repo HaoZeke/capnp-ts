@@ -10,7 +10,7 @@
  * Levels 0 through 2 of rpc.capnp are the first half of this file:
  * bootstrap, calls, returns, finish, release, resolve and disembargo.
  * Level 3 (`Provide`/`Accept`, introductions) needs a `Vat` that spans
- * connections. `Join` is echoed as unimplemented, as capnp-C++ 1.6.1 does.
+ * connections. `Join` is echoed as unimplemented, as capnp-C++ 1.4 does.
  */
 import {
   DEFAULT_TRAVERSAL_WORDS,
@@ -263,9 +263,8 @@ function readException(exc: Ptr): RpcError {
   const tracePtr = e.getP(1, "text");
   const trace = tracePtr.kind === PtrKind.Null ? undefined : Exception_getTrace(e);
   const message = reason.startsWith(REMOTE_PREFIX) ? reason : REMOTE_PREFIX + reason;
-  // capnp-C++ 1.6.1 reads a type outside the 4 names as failed, so it is
-  // also sent on as failed.
-  return new RpcError(message, exceptionTypeFromWire(Exception_getType(e)), trace);
+  const wireType = Exception_getType(e);
+  return new RpcError(message, exceptionTypeFromWire(wireType), trace, wireType);
 }
 
 /**
@@ -356,7 +355,7 @@ interface Provision {
  * the arrangement holds is the capability itself, and the claiming
  * connection exports it under an id of its own.
  *
- * Connections given no vat are two-party, as capnp-C++ 1.6.1 always is:
+ * Connections given no vat are two-party, as capnp-C++ 1.4 always is:
  * they echo `Provide` and `Accept` back as unimplemented. `Join` is
  * echoed as unimplemented whether or not a vat was given.
  */
@@ -803,7 +802,7 @@ export class RpcConnection implements RemoteHost {
         this.handleResolve(body());
         break;
       case Message.join:
-        // capnp-C++ 1.6.1 handleMessage has no Join arm.
+        // capnp-C++ 1.4 handleMessage has no Join arm.
         this.sendUnimplemented(frame);
         break;
       case Message.disembargo:
@@ -1534,7 +1533,7 @@ export class RpcConnection implements RemoteHost {
 
   /**
    * `Join` sends one part naming `importedCapId` and returns that question
-   * id. A Cap'n Proto 1.6.1 peer, and a Vat receiver, echo Unimplemented
+   * id. A Cap'n Proto 1.4.0 peer, and a Vat receiver, echo Unimplemented
    * wrapping the Join and stay connected; this vat, on getting that echo,
    * fails the question and aborts the connection.
    */

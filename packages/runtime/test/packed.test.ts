@@ -26,11 +26,11 @@ interface CapnpInstall {
   libDir: string;
 }
 
-/** Locate an installed capnp 1.6.1 from PATH. CAPNP_INCLUDE is optional. */
-function locateCapnp161(): CapnpInstall | null {
+/** Locate an installed capnp 1.4.0 from PATH. CAPNP_INCLUDE is optional. */
+function locateCapnp140(): CapnpInstall | null {
   const which = spawnSync("which", ["capnp"], { encoding: "utf8" });
   const bin = which.status === 0 ? which.stdout.trim() : "";
-  if (!bin || capnpVersion(bin) !== "1.6.1") return null;
+  if (!bin || capnpVersion(bin) !== "1.4.0") return null;
 
   const prefix = dirname(dirname(bin));
   const include = [
@@ -60,7 +60,7 @@ function locateCapnp161(): CapnpInstall | null {
   return { bin, include, libDir };
 }
 
-const capnp161 = locateCapnp161();
+const capnp140 = locateCapnp140();
 const inCi = Boolean(
   process.env.CI ||
     process.env.GITHUB_ACTIONS ||
@@ -68,17 +68,17 @@ const inCi = Boolean(
     process.env.CIRRUS_CI,
 );
 
-function requireCapnp161(): CapnpInstall {
-  if (capnp161) return capnp161;
+function requireCapnp140(): CapnpInstall {
+  if (capnp140) return capnp140;
   throw new Error(
-    "capnp 1.6.1 was not found on PATH with its headers and libcapnp. Install it, or set CAPNP_INCLUDE to that install's include directory. This test fails in CI instead of skipping.",
+    "capnp 1.4.0 was not found on PATH with its headers and libcapnp. Install it, or set CAPNP_INCLUDE to that install's include directory. This test fails in CI instead of skipping.",
   );
 }
 
 function hasCapnp(): boolean {
   const which = spawnSync("which", ["capnp"], { encoding: "utf8" });
   const bin = which.status === 0 ? which.stdout.trim() : "";
-  return bin !== "" && capnpVersion(bin) === "1.6.1";
+  return bin !== "" && capnpVersion(bin) === "1.4.0";
 }
 
 const PACKED_WRITER_SRC = `
@@ -124,13 +124,13 @@ int main() {
 
 let packedWriterBin: string | undefined;
 
-/** Compile writePackedMessage against the installed capnp 1.6.1. */
+/** Compile writePackedMessage against the installed capnp 1.4.0. */
 function writePackedMessage(frame: Uint8Array): Uint8Array {
   if (packedWriterBin === undefined) {
-    const install = requireCapnp161();
+    const install = requireCapnp140();
     if (spawnSync("g++", ["--version"]).status !== 0) {
       throw new Error(
-        "g++ is required to compile the capnp 1.6.1 writePackedMessage helper",
+        "g++ is required to compile the capnp 1.4.0 writePackedMessage helper",
       );
     }
     const dir = mkdtempSync(join(tmpdir(), "capnp-pack-"));
@@ -237,7 +237,7 @@ describe("packed codec", () => {
     expect([...unpack(packed)]).toEqual([...frame]);
   });
 
-  test.skipIf(!capnp161 && !inCi)(
+  test.skipIf(!capnp140 && !inCi)(
     "default pack matches writePackedMessage on a 3-segment frame",
     () => {
       const frame = buildMultiSegmentTextFrame();
@@ -270,7 +270,7 @@ describe("packed codec", () => {
     expect([...unpack(pack(leading))]).toEqual([...leading]);
   });
 
-  test.skipIf(!capnp161 && !inCi)(
+  test.skipIf(!capnp140 && !inCi)(
     "a 0xff tag keeps words with fewer than two zero bytes in the verbatim run",
     () => {
       // One segment of four words. The first word has no zero bytes, so the

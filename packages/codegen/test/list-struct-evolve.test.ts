@@ -3,30 +3,14 @@
  * List(Struct) must upgrade primitive, text, and void elements.
  * List(List) must downgrade a composite list through pointer 0.
  */
-import { afterAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { Message, PtrKind } from "../../runtime/src/index.ts";
 import { walkCgr } from "../src/cgr-walk.ts";
 import { emitModuleSource } from "../src/emit.ts";
-
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
-
-/** A directory where a generated module can import "@haozeke/capnp" by package name. */
-const moduleDirs: string[] = [];
-function moduleDir(prefix: string): string {
-  const scratch = join(repoRoot, ".tmp-codegen-tests");
-  mkdirSync(scratch, { recursive: true });
-  const dir = mkdtempSync(join(scratch, prefix));
-  moduleDirs.push(dir);
-  return dir;
-}
-afterAll(() => {
-  for (const dir of moduleDirs) rmSync(dir, { recursive: true, force: true });
-});
 
 function hasCapnp(): boolean {
   return spawnSync("capnp", ["--version"], { encoding: "utf8" }).status === 0;
@@ -50,7 +34,7 @@ async function emit(schema: string) {
   const ast = await walkCgr(new Uint8Array(r.stdout as Uint8Array));
   const file = ast.requestedFiles[0];
   const src = emitModuleSource(ast, file?.filename ?? schema, file?.id);
-  const out = join(moduleDir("capnpc-list-"), "gen.ts");
+  const out = join(mkdtempSync(join(tmpdir(), "capnpc-list-")), "gen.ts");
   writeFileSync(out, src);
   return { src, mod: await import(out) };
 }

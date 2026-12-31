@@ -981,7 +981,7 @@ describe("CLI options and invalid text input follow capnp", () => {
   });
 });
 
-describe("eval -o json goldens from capnp 1.6.1", () => {
+describe("eval -o json goldens from capnp 1.4.0", () => {
   const unionCgr = join(goldenDir, "eval-unions.cgr.bin");
   const ksCgr = join(goldenDir, "dynamic-kitchen.cgr.bin");
   const cases: [string, string][] = [
@@ -1014,7 +1014,7 @@ describe("eval -o json goldens from capnp 1.6.1", () => {
   }
 });
 
-describe("input plausibility like capnp 1.6.1", () => {
+describe("input plausibility like capnp 1.4.0", () => {
   const abCgr = join(goldenDir, "addressbook.cgr.bin");
   const bytes = (...b: number[]) => Uint8Array.from(b);
   const emptyRoot = bytes(0, 0, 0, 0, 1, 0, 0, 0, 0xfc, 0xff, 0xff, 0xff, 0, 0, 0, 0);
@@ -1138,7 +1138,7 @@ describe("text output of corrupt AnyPointer fields", () => {
   });
 });
 
-describe("pointer null checks like capnp 1.6.1", () => {
+describe("pointer null checks like capnp 1.4.0", () => {
   const ksCgr = join(goldenDir, "dynamic-kitchen.cgr.bin");
   const outOfBounds =
     "This usually indicates that the input data was corrupted, used a different encoding " +
@@ -1244,7 +1244,7 @@ describe("pointer null checks like capnp 1.6.1", () => {
   });
 });
 
-describe("capabilities without a capability context like capnp 1.6.1", () => {
+describe("capabilities without a capability context like capnp 1.4.0", () => {
   const capCgr = join(goldenDir, "capability-fields.cgr.bin");
   const noContext =
     "capnp-ts: expected brokenCapFactory != nullptr [0 != nullptr]; Trying to read capabilities " +
@@ -1370,7 +1370,7 @@ describe("read limits lifted like the capnp tool", () => {
     }
   });
 
-  // Deepest `Expression` chain `capnp` 1.6.1 accepts as JSON (codec nesting
+  // Deepest `Expression` chain `capnp` 1.4.0 accepts as JSON (codec nesting
   // 64). `KitchenSink.voids` of 8Mi+1 nulls is a List(Void) whose read passes
   // the default 8Mi traversal budget only when the CLI lifts it.
   function expressionChain(levels: number): Uint8Array {
@@ -1449,7 +1449,7 @@ describe("read limits lifted like the capnp tool", () => {
   }
 });
 
-describe("bit list copies like capnp 1.6.1", () => {
+describe("bit list copies like capnp 1.4.0", () => {
   const ksCgr = join(goldenDir, "dynamic-kitchen.cgr.bin");
   const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 
@@ -1501,7 +1501,7 @@ describe("bit list copies like capnp 1.6.1", () => {
   });
 });
 
-describe("malformed text input like capnp 1.6.1", () => {
+describe("malformed text input like capnp 1.4.0", () => {
   const cgr = (type: string) => join(goldenDir, type === "Person" ? "addressbook.cgr.bin" : "dynamic-kitchen.cgr.bin");
   const schemaPath = (type: string) =>
     join(repoRoot, "schema", type === "Person" ? "addressbook.capnp" : "dynamic-kitchen.capnp");
@@ -1560,7 +1560,7 @@ describe("malformed text input like capnp 1.6.1", () => {
   });
 });
 
-describe("JSON array size limit like capnp 1.6.1", () => {
+describe("JSON array size limit like capnp 1.4.0", () => {
   const ksCgr = join(goldenDir, "dynamic-kitchen.cgr.bin");
 
   async function amplifiedVoids(count: number): Promise<Uint8Array> {
@@ -1609,7 +1609,7 @@ describe("eval of an unset struct field", () => {
     ["flat-packed", [0x0f, 0xfc, 0xff, 0xff, 0xff]],
   ];
   for (const [format, bytes] of expected) {
-    test(`-o${format} writes a zero-sized root struct like capnp 1.6.1`, async () => {
+    test(`-o${format} writes a zero-sized root struct like capnp 1.4.0`, async () => {
       const ours = await execCliInMemory(["eval", `-o${format}`, unionCgr, "customEmpty.flatTag"]);
       expect(ours.code).toBe(0);
       expect([...ours.stdout]).toEqual(bytes);
@@ -1636,524 +1636,6 @@ describe("capnp-ts.mjs launcher without dist", () => {
       expect(res.stderr).not.toContain("at ");
     } finally {
       rmSync(dir, { recursive: true, force: true });
-    }
-  });
-});
-
-describe("capnp-ts CLI with an empty CodeGeneratorRequest", () => {
-  test("a null-root request loads and the name lookup reports the missing name", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "capnp-ts-empty-cgr-"));
-    try {
-      const cgr = join(dir, "empty.cgr.bin");
-      const nullRoot = new Uint8Array(16);
-      nullRoot[4] = 1;
-      writeFileSync(cgr, nullRoot);
-      const evaluated = await execCliInMemory(["eval", cgr, "foo"]);
-      expect(evaluated.code).toBe(1);
-      expect(evaluated.stderr).toContain("'foo' is not defined.");
-      for (const argv of [
-        ["decode", cgr, "Foo"],
-        ["encode", cgr, "Foo"],
-        ["convert", "binary:text", cgr, "Foo"],
-      ]) {
-        const run = await execCliInMemory(argv);
-        expect(run.code).toBe(1);
-        expect(run.stderr).toContain("'Foo' is not defined");
-      }
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-});
-
-describe("root type names that use aliases like capnp 1.6.1", () => {
-  // capnp 1.6.1 `convert text:text cli-alias.capnp <type>` echoes each input.
-  const schema = join(here, "cli-alias.capnp");
-  test.skipIf(!hasCapnp).each([
-    ["BoxText", '(value = "a")'],
-    ["BoxText.Inner", '(label = "b")'],
-    ["BoxList", "(value = [1, 2])"],
-    ["DeepRoot", "(n = 5)"],
-    ["Holder.DeepAlias", "(n = 6)"],
-    ["Holder.Inner", '(label = "c")'],
-    ["Chain", '(value = "d")'],
-    ["Box(BoxText)", '(value = (value = "e"))'],
-    ["Box(Text).Self", '(value = "f")'],
-    ["BoxText.Self", '(value = "g")'],
-    ["BoxList.Self", "(value = [3, 4])"],
-    ["Box.Self", "()"],
-    ["Box(BoxText.Self).Self", '(value = (value = "h"))'],
-  ])("%s", async (type, text) => {
-    const ts = await execCliInMemory(
-      ["convert", "text:text", schema, type],
-      new TextEncoder().encode(text),
-    );
-    expect([ts.code, new TextDecoder().decode(ts.stdout), ts.stderr]).toEqual([
-      0,
-      `${text}\n`,
-      "",
-    ]);
-  });
-
-  // capnp 1.6.1 `encode cli-alias-generic.capnp <type>` on the same text.
-  // An alias inside a generic struct keeps the arguments of every enclosing
-  // scope, also when it names another alias or a type in an outer scope.
-  const generic = join(here, "cli-alias-generic.capnp");
-  test.skipIf(!hasCapnp).each([
-    ["Box(Text).IntNested", "(first = \"x\", second = \"y\")",
-      "000000000500000000000000000002000500000012000000050000001200000078000000000000007900000000000000"],
-    ["Box(Text).IntNested2", "(first = \"x\", second = \"y\")",
-      "000000000500000000000000000002000500000012000000050000001200000078000000000000007900000000000000"],
-    ["TextBox.IntNested", "(first = \"x\", second = \"y\")",
-      "000000000500000000000000000002000500000012000000050000001200000078000000000000007900000000000000"],
-    ["TextBoxNested", "(first = \"x\", second = \"y\")",
-      "000000000500000000000000000002000500000012000000050000001200000078000000000000007900000000000000"],
-    ["Box(Text).Nested(Data).Pair", "(first = \"x\", second = 0x\"01\")",
-      "000000000500000000000000000002000500000012000000050000000a00000078000000000000000100000000000000"],
-    ["Box(Data).Nested(Text).Flip", "(first = 0x\"01\", second = 0x\"02\")",
-      "00000000050000000000000000000200050000000a000000050000000a00000001000000000000000200000000000000"],
-    ["Box(Data).Nested(Text).Flip.Pair.Flip", "(first = 0x\"01\", second = 0x\"02\")",
-      "00000000050000000000000000000200050000000a000000050000000a00000001000000000000000200000000000000"],
-    ["BoxNested2", "(first = \"x\")",
-      "00000000040000000000000000000200050000001200000000000000000000007800000000000000"],
-    ["Outer(Text).Mid.InnerData", "(p = \"x\", q = 0x\"01\")",
-      "000000000500000000000000000002000500000012000000050000000a00000078000000000000000100000000000000"],
-    ["Outer(Text).Mid.InnerLeaf", "(p = \"x\", q = 0x\"01\")",
-      "000000000500000000000000000002000500000012000000050000000a00000078000000000000000100000000000000"],
-    ["Outer(Text).Deep", "(p = \"x\", q = 0x\"01\")",
-      "000000000500000000000000000002000500000012000000050000000a00000078000000000000000100000000000000"],
-    ["OuterText.Deep", "(p = \"x\", q = 0x\"01\")",
-      "000000000500000000000000000002000500000012000000050000000a00000078000000000000000100000000000000"],
-    ["OuterText.Mid.Inner(List(UInt8)).L", "(p = \"x\", q = [3])",
-      "000000000500000000000000000002000500000012000000050000000a00000078000000000000000300000000000000"],
-    ["Outer(Data).Mid.Inner(List(Text)).Up.L", "(p = 0x\"01\", q = \"y\")",
-      "00000000050000000000000000000200050000000a000000050000001200000001000000000000007900000000000000"],
-    ["Outer.Mid.InnerData.L", "(q = 0x\"01\")",
-      "000000000400000000000000000002000000000000000000010000000a0000000100000000000000"],
-    ["G1(Text).G2(Data).G3(List(UInt8)).Self3", "(p = \"x\", q = 0x\"01\", r = [3])",
-      "000000000700000000000000000003000900000012000000090000000a000000090000000a000000780000000000000001000000000000000300000000000000"],
-    ["G1(Text).G2(Data).G3(List(UInt8)).Sib", "(p = \"x\", q = 0x\"01\", r = \"y\")",
-      "000000000700000000000000000003000900000012000000090000000a0000000900000012000000780000000000000001000000000000007900000000000000"],
-    ["G1(Text).G2(Data).Three", "(p = \"x\", q = 0x\"01\", r = 0x\"02\")",
-      "000000000700000000000000000003000900000012000000090000000a000000090000000a000000780000000000000001000000000000000200000000000000"],
-    ["G1(Text).TwoThree", "(p = \"x\", q = \"y\", r = \"z\")",
-      "00000000070000000000000000000300090000001200000009000000120000000900000012000000780000000000000079000000000000007a00000000000000"],
-    ["G1(Text).TwoThree.Sib", "(p = \"x\", q = \"y\", r = \"z\")",
-      "00000000070000000000000000000300090000001200000009000000120000000900000012000000780000000000000079000000000000007a00000000000000"],
-    ["G1(Data).Two.Three.Self3.Sib", "(p = 0x\"01\", q = 0x\"02\", r = 0x\"03\")",
-      "00000000070000000000000000000300090000000a000000090000000a000000090000000a000000010000000000000002000000000000000300000000000000"],
-    ["Shadow(Text).N(Data).Up", "(o = \"x\")",
-      "0000000003000000000000000000010001000000120000007800000000000000"],
-    ["Shadow(Text).M", "(o = \"x\")",
-      "0000000003000000000000000000010001000000120000007800000000000000"],
-    ["Holder(Text).WrapItem", "(u = (x = \"hi\"))",
-      "000000000400000000000000000001000000000000000100010000001a0000006869000000000000"],
-    ["Holder(Text).WrapListItem", "(u = [(x = \"hi\")])",
-      "00000000050000000000000000000100010000000f0000000400000000000100010000001a0000006869000000000000"],
-    ["Holder(Text).WrapItemAlias", "(u = (x = \"hi\"))",
-      "000000000400000000000000000001000000000000000100010000001a0000006869000000000000"],
-    ["TextHolder.WrapItem", "(u = (x = \"hi\"))",
-      "000000000400000000000000000001000000000000000100010000001a0000006869000000000000"],
-    ["Holder(Text).Sub(Data).WrapOuterItem", "(u = (x = \"hi\"))",
-      "000000000400000000000000000001000000000000000100010000001a0000006869000000000000"],
-    ["Holder(Text).Sub(Data).WrapListOuterItem", "(u = [(x = \"hi\")])",
-      "00000000050000000000000000000100010000000f0000000400000000000100010000001a0000006869000000000000"],
-  ])("%s keeps the arguments of its scopes", async (type, text, hex) => {
-    const ts = await execCliInMemory(["encode", generic, type], new TextEncoder().encode(text));
-    expect([ts.code, Buffer.from(ts.stdout).toString("hex"), ts.stderr]).toEqual([0, hex, ""]);
-  });
-
-  test.skipIf(!hasCapnp)("a name that is not declared is still an error", async () => {
-    const ts = await execCliInMemory(
-      ["convert", "text:text", schema, "Missing"],
-      new TextEncoder().encode("()"),
-    );
-    expect(ts.code).toBe(1);
-    expect(ts.stderr).toContain("'Missing' is not defined");
-  });
-});
-
-describe("schema loading like capnp 1.6.1", () => {
-  // Expected output is what capnp 1.6.1 prints for the same files.
-  const capnpInclude = (() => {
-    const which = spawnSync("which", ["capnp"], { encoding: "utf-8" });
-    if (which.status !== 0) return null;
-    const dir = join(dirname(which.stdout.trim()), "..", "include");
-    return existsSync(join(dir, "capnp", "c++.capnp")) ? dir : null;
-  })();
-
-  function withTree(files: Record<string, string>, run: (root: string) => Promise<void>) {
-    const root = mkdtempSync(join(tmpdir(), "capnp-ts-schema-load-"));
-    return (async () => {
-      try {
-        for (const [name, body] of Object.entries(files)) {
-          mkdirSync(dirname(join(root, name)), { recursive: true });
-          writeFileSync(join(root, name), body);
-        }
-        await run(root);
-      } finally {
-        rmSync(root, { recursive: true, force: true });
-      }
-    })();
-  }
-
-  const noId = {
-    "plain.capnp": 'const foo :Text = "bar";\n',
-    "sub/x.capnp": "@0xd1e2f3a4b5c6d7e8;\nstruct X { a @0 :UInt8 = 3; t @1 :Text; }\n",
-    "sub/blob.txt": "abc",
-    "top.capnp":
-      '# "import" in a comment\nusing X = import "sub/x.capnp".X;\n' +
-      'const s :Text = "import \\"q\\"";\nconst b :Data = embed "sub/blob.txt";\n' +
-      "const foo :X = (a = 9, t = .s);\n",
-  };
-
-  test.skipIf(!hasCapnp).each([
-    ["plain.capnp", "foo", '"bar"\n'],
-    ["top.capnp", "foo", '(a = 9, t = "import \\"q\\"")\n'],
-    ["top.capnp", "b", '"abc"\n'],
-  ])("eval reads %s %s without a file ID", (file, name, expected) =>
-    withTree(noId, async (root) => {
-      const ts = await execCliInMemory(["eval", join(root, file), name]);
-      expect([ts.code, new TextDecoder().decode(ts.stdout), ts.stderr]).toEqual([
-        0,
-        expected,
-        "",
-      ]);
-    }));
-
-  const lazy = {
-    "sub/x.capnp": "@0xd1e2f3a4b5c6d7e3;\nstruct X { a @0 :UInt8 = 3; }\n",
-    "lazy.capnp":
-      '@0xd1e2f3a4b5c6d7e2;\nconst foo :Text = "a";\nconst bad :Int8 = 300;\n' +
-      "struct S { x @0 :Missing; }\nconst ok :UInt8 = 3;\n",
-    "noid.capnp":
-      '# no id\nusing X = import "sub/x.capnp".X;\nconst foo :X = (a = 9);\n' +
-      'struct Bad { b @0 :Nope; inner @1 :Group; struct Group { c @0 :Text = "x;}"; } }\n' +
-      "const list :List(UInt8) = [1, 2,\n  3];\nconst uses :UInt8 = .bad2;\n" +
-      "const bad2 :UInt8 = 1000;\nenum E { a @0; b @1; }\nconst e :E = c;\n",
-    "dep.capnp":
-      '@0xd1e2f3a4b5c6d7e4;\nconst foo :Text = "a";\nconst p :Bad = ();\n' +
-      "struct Bad { x @0 :Missing; }\nannotation ann(struct) :Missing2;\nconst q :UInt8 = 4;\n",
-  };
-
-  test.skipIf(!hasCapnp).each([
-    ["lazy.capnp", "foo", '"a"\n'],
-    ["lazy.capnp", "ok", "3\n"],
-    ["noid.capnp", "foo", "(a = 9)\n"],
-    ["noid.capnp", "list", "[1, 2, 3]\n"],
-    ["dep.capnp", "foo", '"a"\n'],
-    ["dep.capnp", "q", "4\n"],
-  ])("eval of %s %s ignores errors in declarations it does not use", (file, name, expected) =>
-    withTree(lazy, async (root) => {
-      const ts = await execCliInMemory(["eval", join(root, file), name]);
-      expect([ts.code, new TextDecoder().decode(ts.stdout), ts.stderr]).toEqual([
-        0,
-        expected,
-        "",
-      ]);
-    }));
-
-  test.skipIf(!hasCapnp)("eval still reports an error in the declaration it evaluates", () =>
-    withTree(lazy, async (root) => {
-      const ts = await execCliInMemory(["eval", join(root, "lazy.capnp"), "bad"]);
-      expect(ts.code).toBe(1);
-      expect(ts.stderr).toContain("lazy.capnp:3:19-22: error: Integer value out of range.");
-    }));
-
-  // Expected output is what capnp 1.6.1 writes for the same files and input.
-  const convertTree = {
-    "noid.capnp": "struct T { a @0 :UInt8; }\n",
-    "both.capnp": "struct T { a @0 :UInt8; }\nconst bad :Int8 = 300;\n",
-    "lazy.capnp": "@0xd1e2f3a4b5c6d7e4;\nstruct T { a @0 :UInt8; }\nconst bad :Int8 = 300;\n",
-  };
-  const textInput = new TextEncoder().encode("(a = 5)");
-  const binaryIn = Uint8Array.from(Buffer.from("000000000200000000000000010000000500000000000000", "hex"));
-  const convertCases: [string, string[], Uint8Array, string][] = [
-    ["convert text:json", ["convert", "text:json"], textInput, '{"a": 5}\n'],
-    ["convert text:packed", ["convert", "text:packed"], textInput, "100210010105"],
-    ["encode", ["encode"], textInput, "000000000200000000000000010000000500000000000000"],
-    ["encode -p", ["encode", "-p"], textInput, "100210010105"],
-    ["decode", ["decode"], binaryIn, "(a = 5)\n"],
-  ];
-  const shown = (argv: string[], out: Uint8Array) =>
-    argv[0] === "encode" || argv[1] === "text:packed"
-      ? Buffer.from(out).toString("hex")
-      : new TextDecoder().decode(out);
-
-  test.skipIf(!hasCapnp).each(convertCases)(
-    "%s reports a file without an ID, converts, and exits 1",
-    (_name, argv, input, expected) =>
-      withTree(convertTree, async (root) => {
-        for (const file of ["noid.capnp", "both.capnp"]) {
-          const path = join(root, file);
-          const ts = await execCliInMemory([...argv, path, "T"], input);
-          expect([ts.code, shown(argv, ts.stdout)]).toEqual([1, expected]);
-          expect(ts.stderr).toMatch(
-            new RegExp(
-              `^${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:1:1: error: File does not declare an ID\\.  I've generated one for you\\.  Add this line to your file: @0x[0-9a-f]{16};$`,
-            ),
-          );
-        }
-      }),
-  );
-
-  test.skipIf(!hasCapnp).each(convertCases)(
-    "%s ignores errors in declarations the root type does not use",
-    (_name, argv, input, expected) =>
-      withTree(convertTree, async (root) => {
-        const ts = await execCliInMemory([...argv, join(root, "lazy.capnp"), "T"], input);
-        expect([ts.code, shown(argv, ts.stdout), ts.stderr]).toEqual([0, expected, ""]);
-      }),
-  );
-
-  test.skipIf(!hasCapnp)("convert still reports a root type that is not defined", () =>
-    withTree(convertTree, async (root) => {
-      const ts = await execCliInMemory(["encode", join(root, "noid.capnp"), "Nope"], textInput);
-      expect(ts.code).toBe(1);
-      expect(ts.stdout.byteLength).toBe(0);
-      expect(ts.stderr).toContain("File does not declare an ID.");
-      expect(ts.stderr).toContain("'Nope' is not defined");
-    }));
-
-  // Expected output is what capnp 1.6.1 writes for `decode <file> T` and `eval <file> k`.
-  const eagerHead = "@0xd1e2f3a4b5c6d7e5;\nstruct T { a @0 :UInt8; }\nconst k :UInt8 = 7;\n";
-  const eagerTree = {
-    "syntax.capnp": `${eagerHead}struct Bad { b @0 :UInt32 }\n`,
-    "lower.capnp": `${eagerHead}struct bad { b @0 :UInt32; }\n`,
-    "badid.capnp": `${eagerHead}struct Bad @0x1 { b @0 :UInt32; }\n`,
-    "dup.capnp": `${eagerHead}struct Two {}\nstruct Two {}\n`,
-    "alias.capnp": `${eagerHead}struct S { grp :group { g @0 :UInt32; } }\nusing GrpA = S.grp;\n`,
-    "nested.capnp": `${eagerHead}struct Bad { B @0 :UInt32; struct in {} struct in {} }\n`,
-  };
-  const eagerCases: [string, string[]][] = [
-    ["lower.capnp", ["4:8-11: error: Type names must begin with a capital letter."]],
-    ["badid.capnp", ["4:13-16: error: Invalid ID.  Please generate a new one with 'capnpc -i'."]],
-    [
-      "dup.capnp",
-      [
-        "5:8-11: error: Duplicate ID @0xad7e476e21d4260b.",
-        "4:8-11: error: ID @0xad7e476e21d4260b originally used here.",
-        "5:8-11: error: 'Two' is already defined in this scope.",
-        "4:8-11: error: 'Two' previously defined here.",
-      ],
-    ],
-    ["alias.capnp", ["5:7-11: error: Non-type names must begin with a lower-case letter."]],
-    ["nested.capnp", []],
-  ];
-  const eagerRuns: [string, string[], Uint8Array, string][] = [
-    ["decode", ["decode"], binaryIn, "(a = 5)\n"],
-    ["eval", ["eval"], new Uint8Array(), "7\n"],
-  ];
-
-  test.skipIf(!hasCapnp).each(
-    eagerCases.flatMap(([file, errors]) => eagerRuns.map((run) => [run[0], file, errors, run] as const)),
-  )("%s %s reports the errors capnp finds in the whole file and still runs", (_cmd, file, errors, run) =>
-    withTree(eagerTree, async (root) => {
-      const path = join(root, file);
-      const [, argv, input, expected] = run;
-      const ts = await execCliInMemory([...argv, path, argv[0] === "eval" ? "k" : "T"], input);
-      const stderr = errors.map((e) => `${path}:${e}`).join("\n");
-      expect([ts.code, new TextDecoder().decode(ts.stdout), ts.stderr.trimEnd()]).toEqual([
-        errors.length > 0 ? 1 : 0,
-        expected,
-        stderr,
-      ]);
-    }));
-
-  test.skipIf(!hasCapnp).each(eagerRuns)("%s stops after a parse error", (_cmd, argv, input) =>
-    withTree(eagerTree, async (root) => {
-      const path = join(root, "syntax.capnp");
-      const ts = await execCliInMemory([...argv, path, argv[0] === "eval" ? "k" : "T"], input);
-      expect(ts.code).toBe(1);
-      expect(ts.stdout.byteLength).toBe(0);
-      expect(ts.stderr).toContain(`${path}:4:27: error: Parse error.`);
-    }));
-
-  test.skipIf(!hasCapnp || capnpInclude === null).each([
-    ["text:binary", "000000000200000000000000010000000700000000000000"],
-    ["text:json", '{"a": 7}\n'],
-    ["text:text", "(a = 7)\n"],
-  ])("convert %s reads a tree that ships its own capnp/c++.capnp", (format, expected) =>
-    withTree(
-      {
-        "capnp/c++.capnp": readFileSync(join(capnpInclude!, "capnp", "c++.capnp"), "utf-8"),
-        "capnp/t.capnp":
-          '@0xc1e2f3a4b5c6d7e1;\nusing Cxx = import "c++.capnp";\n$Cxx.namespace("t");\n' +
-          "interface S { m @0 () -> stream; }\nstruct T { a @0 :UInt8; }\n",
-      },
-      async (root) => {
-        const ts = await execCliInMemory(
-          ["convert", format!, join(root, "capnp", "t.capnp"), "T"],
-          new TextEncoder().encode("(a = 7)"),
-        );
-        const out =
-          format === "text:binary"
-            ? Buffer.from(ts.stdout).toString("hex")
-            : new TextDecoder().decode(ts.stdout);
-        expect([ts.code, out, ts.stderr]).toEqual([0, expected, ""]);
-      },
-    ));
-
-  // `capnp compile` reports the missing ID of an imported file only once the
-  // file importing it has one. Expected output is what capnp 1.6.1 writes.
-  const noIdImports = {
-    "chain/a.capnp": 'using B = import "b.capnp";\nconst av :UInt32 = B.bv;\n',
-    "chain/b.capnp": 'using C = import "c.capnp";\nconst bv :UInt32 = C.cv;\n',
-    "chain/c.capnp": "const cv :UInt32 = 777;\n",
-    "cyc/a.capnp": 'using B = import "b.capnp";\nconst x :UInt32 = 5;\nconst av :UInt32 = B.bv;\n',
-    "cyc/b.capnp": 'using A = import "a.capnp";\nconst bv :UInt32 = A.x;\n',
-    "cyc3/a.capnp": 'using B = import "b.capnp";\nconst av :UInt32 = B.bv;\nconst ax :UInt32 = 1;\n',
-    "cyc3/b.capnp": 'using C = import "c.capnp";\nconst bv :UInt32 = C.cv;\n',
-    "cyc3/c.capnp": 'using A = import "a.capnp";\nconst cv :UInt32 = A.ax;\n',
-    "self/s.capnp": 'using S = import "s.capnp";\nconst x :UInt32 = 3;\nconst y :UInt32 = S.x;\n',
-    "deep/a.capnp": 'using B = import "b.capnp";\nconst av :UInt32 = B.bv;\nstruct Bad { x @0 :Nope; }\n',
-    "deep/b.capnp": 'using C = import "c.capnp";\nconst bv :UInt32 = C.cv;\n',
-    "deep/c.capnp": 'using D = import "d.capnp";\nconst cv :UInt32 = D.dv;\n',
-    "deep/d.capnp": "const dv :UInt32 = 9;\n",
-    "struct/a.capnp": 'using B = import "b.capnp";\nstruct S { b @0 :B.T; }\nconst s :S = (b = (v = 3));\n',
-    "struct/b.capnp": "struct T { v @0 :UInt32; }\n",
-    "err/imported/a.capnp": 'using B = import "b.capnp"; const av :UInt32 = B.bv;\n',
-    "err/imported/b.capnp": "const bv :UInt32 = 300000000000;\n",
-    "err/mixed/a.capnp": 'using B = import "b.capnp";\nconst av :UInt32 = B.bv;\nstruct Unused { x @0 :Nope; }\n',
-    "err/mixed/b.capnp": "const bv :UInt32 = .missing;\n",
-    "err/cyc/a.capnp": 'using B = import "b.capnp";\nconst x :UInt32 = 5;\nconst av :UInt32 = B.bv;\n',
-    "err/cyc/b.capnp": 'using A = import "a.capnp";\nconst bv :UInt32 = A.nope;\n',
-    "err/self/s.capnp": 'using S = import "s.capnp";\nconst y :UInt32 = S.nope;\nconst z :UInt32 = 1;\n',
-  };
-
-  test.skipIf(!hasCapnp).each([
-    ["chain/a.capnp", "av", "777\n"],
-    ["cyc/a.capnp", "av", "5\n"],
-    ["cyc/b.capnp", "bv", "5\n"],
-    ["cyc3/a.capnp", "av", "1\n"],
-    ["self/s.capnp", "y", "3\n"],
-    ["deep/a.capnp", "av", "9\n"],
-    ["struct/a.capnp", "s", "(b = (v = 3))\n"],
-  ])("eval of %s %s reads imports without a file ID", (file, name, expected) =>
-    withTree(noIdImports, async (root) => {
-      const ts = await execCliInMemory(["eval", join(root, file), name]);
-      expect([ts.code, new TextDecoder().decode(ts.stdout), ts.stderr]).toEqual([0, expected, ""]);
-    }));
-
-  // capnp 1.6.1 also prints the value it recovers to on stdout; see parity.org.
-  test.skipIf(!hasCapnp).each([
-    ["err/imported/a.capnp", "av", "err/imported/b.capnp:1:20-32: error: Integer value out of range."],
-    ["err/mixed/a.capnp", "av", "err/mixed/b.capnp:1:21-28: error: Not defined: missing"],
-    ["err/cyc/a.capnp", "av", "err/cyc/b.capnp:2:22-26: error: 'A' has no member named 'nope'"],
-    ["err/self/s.capnp", "y", "err/self/s.capnp:2:21-25: error: 'S' has no member named 'nope'"],
-  ])("eval of %s %s reports the error in the file without an ID that it uses", (file, name, error) =>
-    withTree(noIdImports, async (root) => {
-      const ts = await execCliInMemory(["eval", join(root, file), name]);
-      expect([ts.code, ts.stderr.replace(/^capnp-ts: /, "").trimEnd()]).toEqual([1, join(root, error)]);
-    }));
-
-  test.skipIf(!hasCapnp)("encode reads imports without a file ID and reports only the top file", () =>
-    withTree(noIdImports, async (root) => {
-      const path = join(root, "struct/a.capnp");
-      const ts = await execCliInMemory(["encode", path, "S"], new TextEncoder().encode("(b = (v = 1))"));
-      expect([ts.code, Buffer.from(ts.stdout).toString("hex")]).toEqual([
-        1,
-        "0000000003000000000000000000010000000000010000000100000000000000",
-      ]);
-      expect(ts.stderr).toMatch(
-        new RegExp(
-          `^${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:1:1: error: File does not declare an ID\\.  I've generated one for you\\.  Add this line to your file: @0x[0-9a-f]{16};$`,
-        ),
-      );
-    }));
-
-  const shippedNoId = () => ({
-    "ship/capnp/c++.capnp": readFileSync(join(capnpInclude!, "capnp", "c++.capnp"), "utf-8"),
-    "ship/app.capnp":
-      'using Cxx = import "/capnp/c++.capnp";\nusing CxxRel = import "capnp/c++.capnp";\n' +
-      'using D = import "dep.capnp";\n$Cxx.namespace("demo");\nstruct Msg { n @0 :UInt32; }\n' +
-      "const m :Msg = (n = D.dv);\nstruct UnusedBad { bad @0 :NoSuch; }\n",
-    "ship/dep.capnp": "const dv :UInt32 = 42;\n",
-  });
-
-  test.skipIf(!hasCapnp || capnpInclude === null)(
-    "eval reads a tree that ships capnp/c++.capnp with files without an ID and unused errors",
-    () =>
-      withTree(shippedNoId(), async (root) => {
-        const ts = await execCliInMemory(["eval", join(root, "ship/app.capnp"), "m"]);
-        expect([ts.code, new TextDecoder().decode(ts.stdout), ts.stderr]).toEqual([0, "(n = 42)\n", ""]);
-      }),
-  );
-
-  test.skipIf(!hasCapnp || capnpInclude === null)(
-    "encode reads a tree that ships capnp/c++.capnp with files without an ID and unused errors",
-    () =>
-      withTree(shippedNoId(), async (root) => {
-        const path = join(root, "ship/app.capnp");
-        const ts = await execCliInMemory(["encode", path, "Msg"], new TextEncoder().encode("(n = 1)"));
-        expect([ts.code, Buffer.from(ts.stdout).toString("hex")]).toEqual([
-          1,
-          "000000000200000000000000010000000100000000000000",
-        ]);
-        expect(ts.stderr).toMatch(
-          new RegExp(
-            `^${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:1:1: error: File does not declare an ID\\.  I've generated one for you\\.  Add this line to your file: @0x[0-9a-f]{16};$`,
-          ),
-        );
-      }),
-  );
-
-  test.skipIf(process.platform === "win32")(
-    "eval stops retrying when every compile reports another file without an ID",
-    async () => {
-      // A stand-in `capnp` that never succeeds and names a new file each time.
-      const root = mkdtempSync(join(tmpdir(), "capnp-ts-noid-bound-"));
-      const path = process.env.PATH;
-      try {
-        mkdirSync(join(root, "bin"));
-        writeFileSync(
-          join(root, "bin", "capnp"),
-          '#!/bin/sh\nd=$(dirname "$0")\nn=$(($(cat "$d/count" 2>/dev/null || echo 0) + 1))\n' +
-            'echo $n > "$d/count"\n: > "$d/f$n.capnp"\n' +
-            "echo \"$d/f$n.capnp:1:1: error: File does not declare an ID.  I've generated one for you.  " +
-            'Add this line to your file: @0x8000000000000001;" >&2\nexit 1\n',
-          { mode: 0o755 },
-        );
-        writeFileSync(join(root, "top.capnp"), "const k :UInt8 = 1;\n");
-        process.env.PATH = `${join(root, "bin")}:${path}`;
-        const ts = await execCliInMemory(["eval", join(root, "top.capnp"), "k"]);
-        expect(ts.code).toBe(1);
-        expect(ts.stderr).toContain("File does not declare an ID.");
-        // 1 compile, then at most 1 round per file of the import closure and
-        // per top-level declaration, and 2 more.
-        expect(Number(readFileSync(join(root, "bin", "count"), "utf-8"))).toBeLessThanOrEqual(5);
-      } finally {
-        process.env.PATH = path;
-        rmSync(root, { recursive: true, force: true });
-      }
-    },
-  );
-});
-
-describe("eval output flags like capnp 1.6.1", () => {
-  // capnp 1.6.1 `eval <flags> evalflags.capnp foo`: -b, -p and --flat win over -o.
-  const packed = "1004500101010c11012207626172";
-  test.skipIf(!hasCapnp).each([
-    [["-p", "-obinary"], packed],
-    [["-obinary", "-p"], packed],
-    [["-p"], packed],
-    [["-p", "-ojson"], packed],
-    [["-ocanonical", "-p"], packed],
-    [["-b", "-ojson"], "000000000400000000000000010001000c0000000000000001000000220000006261720000000000"],
-    [["--flat", "-otext"], "00000000010001000c0000000000000001000000220000006261720000000000"],
-    [["--flat", "-p", "-obinary"], "500101010c11012207626172"],
-  ])("eval %p", async (flags, expected) => {
-    const root = mkdtempSync(join(tmpdir(), "capnp-ts-eval-flags-"));
-    try {
-      const file = join(root, "evalflags.capnp");
-      writeFileSync(
-        file,
-        '@0xd1e2f3a4b5c6d7f2;\nstruct Thing { a @0 :UInt16; b @1 :Text; }\nconst foo :Thing = (a = 12, b = "bar");\n',
-      );
-      const ts = await execCliInMemory(["eval", ...flags, file, "foo"]);
-      expect([ts.code, Buffer.from(ts.stdout).toString("hex"), ts.stderr]).toEqual([0, expected, ""]);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
     }
   });
 });

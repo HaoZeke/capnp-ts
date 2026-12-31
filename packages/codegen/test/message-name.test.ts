@@ -16,7 +16,6 @@ function hasCapnp(): boolean {
 
 const STUB = `
 export class Ptr {
-  isNullP(_index: number): boolean { return true; }
   kind = 0;
   getU16(_offset: number, _dflt?: number): number { return 0; }
   getU32(_offset: number, _dflt?: number): number { return 0; }
@@ -27,12 +26,7 @@ export class Ptr {
   adoptDefault(_fallback: Ptr): Ptr { return this; }
 }
 export const PtrKind = { Null: 0, Struct: 1, List: 2, Cap: 3 };
-export class Orphan {}
 export class StructBuilder {
-  isNullP(_index: number): boolean { return true; }
-  getU16(_byte: number, _dflt?: number): number { return 0; }
-  disown(_index: number): Orphan { return new Orphan(); }
-  adopt(_index: number, _value: Orphan): void {}
   setU16(_offset: number, _value: number, _dflt?: number): void {}
   setU32(_offset: number, _value: number, _dflt?: number): void {}
   setP(_index: number, _value: Ptr): void {}

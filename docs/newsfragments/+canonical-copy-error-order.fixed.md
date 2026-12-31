@@ -1,3 +1,0 @@
-`canonicalize` of a message with a capability pointer, or with a non-empty struct list past the nesting limit, now fails and charges the traversal budget in the Cap'n Proto C++ 1.6.1 order.
-C++ walks the whole message for its size before it copies anything, so an out-of-bounds pointer, a pointer of the reserved kind, a pointer past the nesting limit or an exhausted budget after the capability is reported instead of the capability error.
-Otherwise the counted words are given back and the copy reads up to the capability or the struct list are charged one at a time, and the budget left after the error is the one C++ leaves.

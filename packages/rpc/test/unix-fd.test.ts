@@ -1,5 +1,5 @@
 /**
- * Attached file descriptors over a real unix socket, against capnp-C++ 1.6.1.
+ * Attached file descriptors over a real unix socket, against capnp-C++ 1.4.0.
  */
 import { dlopen, FFIType, ptr } from "bun:ffi";
 import { describe, expect, test } from "bun:test";

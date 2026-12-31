@@ -126,7 +126,7 @@ describe("Cap'n Proto text-format encoder and decoder", () => {
       new Uint8Array([0xde, 0xad, 0xbe, 0xef]),
     );
     expect(parsed.get("priority").asEnum().getEnumerant()?.name).toBe("high");
-    // Unknown ordinals still print as `(77)`. Cap'n Proto 1.6.1 rejects that
+    // Unknown ordinals still print as `(77)`. Cap'n Proto 1.4.0 rejects that
     // form on input (`Type mismatch`).
     expect(stringify(new DynamicEnum(prioSchema, 77))).toBe("(77)");
     // capnp prints an unknown enumerant as `(77)` but cannot parse it back.
@@ -259,7 +259,7 @@ describe("Cap'n Proto text-format encoder and decoder", () => {
     expect(mismatches).toEqual([]);
   });
 
-  test("string and hex blob literals follow the capnp 1.6.1 lexer", () => {
+  test("string and hex blob literals follow the capnp 1.4.0 lexer", () => {
     const loader = SchemaLoader.fromCgr(readGolden("dynamic-kitchen.cgr.bin"));
     const sinkSchema = loader.resolveStruct("KitchenSink");
     const read = (input: string) =>
@@ -283,7 +283,7 @@ describe("Cap'n Proto text-format encoder and decoder", () => {
     expect([...read('(title = "a\rb")').get("title").asTextBytes()]).toEqual([0x61, 0x0d, 0x62]);
   });
 
-  test("octal text escapes keep the low byte like capnp 1.6.1", () => {
+  test("octal text escapes keep the low byte like capnp 1.4.0", () => {
     const loader = SchemaLoader.fromCgr(readGolden("dynamic-kitchen.cgr.bin"));
     const sinkSchema = loader.resolveStruct("KitchenSink");
     const title = (input: string) => [
@@ -296,7 +296,7 @@ describe("Cap'n Proto text-format encoder and decoder", () => {
     expect(title('(title = "\\400")')).toEqual([0x00]);
   });
 
-  test("text streams split on parentheses only, even inside strings, like capnp 1.6.1", () => {
+  test("text streams split on parentheses only, even inside strings, like capnp 1.4.0", () => {
     const loader = SchemaLoader.fromCgr(readGolden("dynamic-kitchen.cgr.bin"));
     const sinkSchema = loader.resolveStruct("KitchenSink");
     const stream = (text: string) =>

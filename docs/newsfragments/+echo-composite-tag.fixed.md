@@ -1,1 +1,0 @@
-An unimplemented echo of a message holding a struct list whose tag is not a struct pointer now aborts with the Cap'n Proto C++ 1.6.1 reason, `expected elementTag->kind() == WirePointer::STRUCT [k == 0]; Don't know how to handle non-STRUCT inline composite.`, so the `Abort` frame matches a C++ vat byte for byte.

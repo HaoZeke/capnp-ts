@@ -10,8 +10,6 @@
  * capnp_canonical.f90 (preorder copy into one segment).
  */
 
-import { nestingLimitMessage } from "./limits.ts";
-import { copyReadLog, readCopyChild } from "./copy-reads.ts";
 import { storeU64 } from "./endian.ts";
 import {
   CapnpError,
@@ -24,9 +22,7 @@ import {
   WORD_BYTES,
   WireKind,
 } from "./kinds.ts";
-import { Message, Ptr, pointerFieldIsNull, type RecoverableReadError } from "./message.ts";
-import { copyPointerError } from "./recover.ts";
-import { countChildren, totalSize } from "./size.ts";
+import { Message, nonStructPointerMessage, pointerFieldIsNull, type Ptr } from "./message.ts";
 import {
   wpCompositeElementCount,
   wpKind,
@@ -65,53 +61,19 @@ function trimmedPwords(p: Ptr): number {
   return np;
 }
 
-
-function hasElementPointer(list: Ptr): boolean {
-  if (list.pwords === 0) return false;
-  for (let i = 0; i < list.count; i++) {
-    const at = list.word + i * list.stepWords + list.dwords;
-    for (let k = 0; k < list.pwords; k++) {
-      if (list.msg.readWord(list.seg, at + k) !== 0n) return true;
-    }
-  }
-  return false;
-}
-
-/** Set while `canonicalCopy` models the C++ copy alone, without the `totalSize` checks. */
-let copyOnlyWalk = false;
-/** Set when the copy reads of a canonicalize with `onRecoverable` exceed the budget. */
-let copyOverran = false;
-
 /**
  * Uniform trimmed element sizes for a composite list: max over all elements
  * (canonical lists share one tag).
  */
 function compositeTrim(list: Ptr): { nd: number; np: number } {
-  // capnp-C++ canonicalize runs totalSize before the copy. totalSize reaches a
-  // non-null element pointer with the list's limit and reports it with its own
-  // text, before getStructElement checks the element.
-  if (
-    !copyOnlyWalk &&
-    list.depth >= 0 &&
-    list.depth + 1 >= list.msg.depthLimit &&
-    hasElementPointer(list)
-  ) {
-    throw new CapnpError("DEPTH", nestingLimitMessage(list.msg.depthLimit - list.depth - 1, true));
+  let nd = 0;
+  let np = 0;
+  if (list.stepWords === 0) {
+    // capnp-C++ checks the nesting limit on each element, even a zero-size one.
+    if (list.count > 0) list.listGetStruct(0);
+    return { nd, np };
   }
-  if (list.count === 0) return { nd: 0, np: 0 };
-  // capnp-C++ checks the nesting limit on each element, even a zero-size one.
-  let first: Ptr;
-  try {
-    first = list.listGetStruct(0);
-  } catch (e) {
-    // `getStructElement` past the limit gives an empty struct to the copy.
-    if (copyOnlyWalk) return { nd: 0, np: 0 };
-    throw new CopyOnly(e);
-  }
-  if (list.stepWords === 0) return { nd: 0, np: 0 };
-  let nd = trimmedDwords(first);
-  let np = trimmedPwords(first);
-  for (let i = 1; i < list.count; i++) {
+  for (let i = 0; i < list.count; i++) {
     const el = list.listGetStruct(i);
     const td = trimmedDwords(el);
     const tp = trimmedPwords(el);
@@ -121,27 +83,11 @@ function compositeTrim(list: Ptr): { nd: number; np: number } {
   return { nd, np };
 }
 
-/**
- * An error of the canonical copy that C++ `totalSize` does not raise: a
- * capability, or struct list elements past the nesting limit. C++ meets it
- * only after `totalSize` has walked the whole message.
- */
-class CopyOnly {
-  readonly error: unknown;
-  constructor(error: unknown) {
-    this.error = error;
-  }
-}
-
 // --- single-segment builder --------------------------------------------------
-
-const BUFFER_MSG = "expected !allocated; FlatMessageBuilder's buffer was not large enough.";
 
 class CanonBuilder {
   data: Uint8Array;
   words = 0;
-  /** The C++ `FlatMessageBuilder` buffer that `cppCopy` models. */
-  limit = Number.POSITIVE_INFINITY;
 
   constructor(initialWords = 16) {
     this.data = new Uint8Array(Math.max(initialWords, 1) * WORD_BYTES);
@@ -160,7 +106,6 @@ class CanonBuilder {
   /** Allocate `n` zeroed words; return starting word index. */
   alloc(n: number): number {
     if (n === 0) return this.words;
-    if (this.words + n > this.limit) throw new CapnpError("CANONICAL", BUFFER_MSG);
     this.ensure(this.words + n);
     const start = this.words;
     this.words += n;
@@ -210,11 +155,10 @@ function copyPtrToWord(
     return;
   }
   if (src.kind === PtrKind.Cap) {
-    const err = new CapnpError("CANONICAL", "Cannot create a canonical message with a capability");
-    if (src.msg.onRecoverable === undefined) throw new CopyOnly(err);
-    src.msg.recover(err.message, "capnp/layout.c++:2086");
-    b.storeWord(slotWord, 0n);
-    return;
+    throw new CapnpError(
+      "CANONICAL",
+      "capability pointers have no canonical form",
+    );
   }
   if (src.kind === PtrKind.List) {
     writeListToSlot(b, slotWord, src, depth);
@@ -234,11 +178,7 @@ function copyPtrToWord(
     for (let k = 0; k < np; k++) {
       const cslot = body + nd + k;
       if (k < src.pwords) {
-        if (src.msg.onRecoverable === undefined) {
-          copyPtrToWord(b, cslot, src.getP(k, "copy"), depth + 1);
-        } else {
-          copyPtrToWord(b, cslot, readCopyChild(src, k, false), depth + 1);
-        }
+        copyPtrToWord(b, cslot, src.getP(k, "copy"), depth + 1);
       } else {
         b.storeWord(cslot, 0n);
       }
@@ -246,22 +186,6 @@ function copyPtrToWord(
     return;
   }
   throw new CapnpError("KIND", "unhandled pointer kind in canonical copy");
-}
-
-/**
- * Composite element `i` as C++ `copyPointer` and `totalSize` see it: its
- * pointers are read with the list's own nesting limit, without the level and
- * the check that `getStructElement` adds.
- */
-function copyElement(list: Ptr, i: number): Ptr {
-  return Ptr.struct(
-    list.msg,
-    list.seg,
-    list.word + i * list.stepWords,
-    list.dwords,
-    list.pwords,
-    list.depth,
-  );
 }
 
 function writeListToSlot(
@@ -287,16 +211,12 @@ function writeListToSlot(
     // Zero-sized elements contribute no words. Walking `n` would amplify.
     if (step > 0) {
       for (let i = 0; i < n; i++) {
-        const el = copyElement(list, i);
+        const el = list.listGetStruct(i);
         writeStructBodyData(b, first + i * step, nd, el);
         for (let k = 0; k < np; k++) {
           const cslot = first + i * step + nd + k;
           if (k < el.pwords) {
-            if (el.msg.onRecoverable === undefined) {
-              copyPtrToWord(b, cslot, el.getP(k, "copy"), depth + 1);
-            } else {
-              copyPtrToWord(b, cslot, readCopyChild(el, k, false), depth + 1);
-            }
+            copyPtrToWord(b, cslot, el.getP(k, "copy"), depth + 1);
           } else {
             b.storeWord(cslot, 0n);
           }
@@ -311,11 +231,7 @@ function writeListToSlot(
     const off = listStart - slotWord - 1;
     b.storeWord(slotWord, wpMakeList(off, ElemSize.Pointer, n));
     for (let i = 0; i < n; i++) {
-      if (list.msg.onRecoverable === undefined) {
-        copyPtrToWord(b, listStart + i, list.listGetP(i, "copy"), depth + 1);
-      } else {
-        copyPtrToWord(b, listStart + i, readCopyChild(list, i, true), depth + 1);
-      }
+      copyPtrToWord(b, listStart + i, list.listGetP(i, "copy"), depth + 1);
     }
     return;
   }
@@ -343,176 +259,18 @@ function writeListToSlot(
 /**
  * Canonical bytes of a message's root object: one raw segment starting with
  * the root pointer (no segment table). Matches `capnp convert binary:canonical`.
- *
- * Without `limits`, the message's own nesting limit applies and the words read
- * are charged to its traversal budget, as with a C++ `MessageReader`. With
- * `limits`, a fresh budget of those limits is used and the message is not
- * charged.
- *
- * With an `onRecoverable` handler on `message`, a pointer below the root that
- * capnp-C++ cannot copy is reported there and written as null, as capnp-C++
- * does. When that leaves the result out of canonical form, canonicalize
- * throws `CapnpError("CANONICAL")` with the text of the C++ assertion
- * `expected builder.isCanonical()` after the reports.
  */
 export function canonicalize(
   message: Message,
   limits?: { traversalWords?: number; depthLimit?: number },
 ): Uint8Array {
-  // Without a root pointer `root` throws the C++ text before a reader is made.
-  if (message.segmentCount === 0 || message.segWords(0) === 0) strictRoot(message);
-  if (limits !== undefined) {
-    // Explicit limits read a fresh Message over the same segment bodies and
-    // leave the caller's traversal budget alone.
-    const fresh = Message.fromSegments(message.segments, {
-      ...limits,
-      segmentLimit: message.segments.length,
-    });
-    fresh.onRecoverable = message.onRecoverable;
-    return canonicalizeFresh(fresh);
-  }
-  // C++ canonicalize reads through the MessageReader: its nesting limit
-  // applies, and the words it reads come out of the reader's traversal budget.
+  // Fresh Message over the same segment bodies so traversal budget is full
+  // and the caller's charge counter is left alone.
   const fresh = Message.fromSegments(message.segments, {
-    traversalWords: message.traversalLeft,
-    depthLimit: message.depthLimit,
+    ...limits,
     segmentLimit: message.segments.length,
   });
-  fresh.onRecoverable = message.onRecoverable;
-  try {
-    return canonicalizeFresh(fresh);
-  } finally {
-    message.traversalLeft = fresh.traversalLeft;
-  }
-}
-
-/**
- * `root("struct")`, except that a missing root pointer or a traversal budget
- * the root word cannot pay for throws even with `onRecoverable` set:
- * canonicalize does not make a message out of a root it could not read.
- */
-function strictRoot(m: Message): Ptr {
-  const handler = m.onRecoverable;
-  if (m.segmentCount === 0 || m.segWords(0) === 0 || m.traversalLeft < 2) m.onRecoverable = undefined;
-  try {
-    return m.root("struct");
-  } finally {
-    m.onRecoverable = handler;
-  }
-}
-
-/**
- * With `onRecoverable` set, C++ records each pointer it cannot copy and then
- * asserts `builder.isCanonical()`. A pointer left null can leave the copy out
- * of canonical form, and then the assertion fails and no bytes come back.
- */
-function canonicalizeFresh(fresh: Message): Uint8Array {
-  const handler = fresh.onRecoverable;
-  if (handler === undefined) return canonicalCopy(fresh);
-  let recorded = false;
-  const startLeft = fresh.traversalLeft;
-  // Copy-phase texts of the first-pass reports, with how many are pending.
-  const pending = new Map<string, number>();
-  fresh.onRecoverable = (error) => {
-    recorded = true;
-    const text = copyPointerError(error).description;
-    pending.set(text, (pending.get(text) ?? 0) + 1);
-    handler(error);
-  };
-  let out: Uint8Array;
-  copyOverran = false;
-  try {
-    out = canonicalCopy(fresh);
-  } finally {
-    fresh.onRecoverable = handler;
-  }
-  const overran = copyOverran;
-  copyOverran = false;
-  if (recorded || overran) {
-    // The copy reads the pointers the first pass reported again; a copy
-    // report whose text is still pending is that fault and is not repeated.
-    const copied = cppCopy(fresh, startLeft, (error) => {
-      const left = pending.get(error.description);
-      if (left === undefined) return handler(error);
-      if (left === 1) pending.delete(error.description);
-      else pending.set(error.description, left - 1);
-    });
-    if (copied !== null) out = copied;
-    else if (overran) chargeCopyReads(fresh);
-    const built = Message.fromSegments([out], {
-      traversalWords: Number.POSITIVE_INFINITY,
-      depthLimit: Number.POSITIVE_INFINITY,
-    });
-    if (!isCanonical(built)) throw new CapnpError("CANONICAL", "expected builder.isCanonical()");
-  }
-  return out;
-}
-
-/**
- * The copy of C++ canonicalize, into a buffer of `totalSize() + 1` words.
- * When `totalSize` stops on the traversal budget it counts less and gives the
- * counted words back, and the copy that follows reads with the budget left:
- * it can leave other pointers null than the size walk did, or write more than
- * was counted and overrun the buffer. Null when the root cannot be read.
- */
-function cppCopy(
-  fresh: Message,
-  startLeft: number,
-  reportCopy?: (error: RecoverableReadError) => void,
-): Uint8Array | null {
-  const open = (traversalWords: number) => {
-    const m = Message.fromSegments(fresh.segments, {
-      traversalWords,
-      depthLimit: fresh.depthLimit,
-      segmentLimit: fresh.segments.length,
-    });
-    m.onRecoverable = () => {};
-    return m;
-  };
-  let buffer: number;
-  let copy: Message;
-  try {
-    const sized = open(startLeft);
-    let rootFailed = false;
-    sized.onRecoverable = () => void (rootFailed = true);
-    const root = sized.root("struct");
-    if (rootFailed) return null;
-    const rootCharge = startLeft - sized.traversalLeft;
-    sized.onRecoverable = () => {};
-    buffer = totalSize(root).wordCount + 1;
-    // `canonicalCopy` reads the root again.
-    copy = open(sized.traversalLeft + rootCharge);
-  } catch {
-    return null;
-  }
-  copy.copyOnly = true;
-  let handlerThrew = false;
-  if (reportCopy !== undefined) {
-    copy.onRecoverable = (error) => {
-      try {
-        reportCopy(copyPointerError(error));
-      } catch (err) {
-        handlerThrew = true;
-        throw err;
-      }
-    };
-  }
-  try {
-    const copied = canonicalCopy(copy, buffer);
-    fresh.traversalLeft = copy.traversalLeft;
-    return copied;
-  } catch (e) {
-    if (handlerThrew || (e instanceof CapnpError && e.message === BUFFER_MSG)) {
-      fresh.traversalLeft = copy.traversalLeft;
-      throw e;
-    }
-    return null;
-  }
-}
-
-function canonicalCopy(fresh: Message, bufferWords?: number): Uint8Array {
-  // `getRoot<AnyStruct>` rejects another kind before it reads the object.
-  const root = strictRoot(fresh);
+  const root = fresh.root();
   const b = new CanonBuilder(Math.max(64, estimateWords(fresh)));
   const rootWord = b.alloc(1);
   // StructReader::canonicalize of a null struct is the empty-struct pointer.
@@ -520,94 +278,15 @@ function canonicalCopy(fresh: Message, bufferWords?: number): Uint8Array {
     b.storeWord(rootWord, wpMakeStruct(-1, 0, 0));
     return b.finish();
   }
-  if (bufferWords !== undefined) {
-    b.limit = bufferWords;
-    copyOnlyWalk = true;
-    try {
-      copyPtrToWord(b, rootWord, root, 0);
-    } finally {
-      copyOnlyWalk = false;
-    }
-    return b.finish();
+  if (root.kind !== PtrKind.Struct) {
+    const wire = root.kind === PtrKind.List ? 1 : root.kind === PtrKind.Cap ? 3 : 0;
+    throw new CapnpError("KIND", nonStructPointerMessage(wire));
   }
   fresh.deferredCopyWords = 0;
-  const afterRoot = fresh.traversalLeft;
-  try {
-    copyPtrToWord(b, rootWord, root, 0);
-  } catch (e) {
-    if (e instanceof CopyOnly) chargeUntilCopyError(fresh, root, afterRoot, e.error);
-    throw e;
-  }
-  // totalSize refunds the root struct before copyPointer charges the deferred
-  // words. C++ `unread` gives the words back even when the deferred words are
-  // fewer.
-  fresh.traversalLeft += root.dwords + root.pwords;
-  if (fresh.deferredCopyWords <= fresh.traversalLeft) {
-    fresh.traversalLeft -= fresh.deferredCopyWords;
-  } else if (fresh.onRecoverable !== undefined) {
-    copyOverran = true;
-  } else {
-    chargeCopyReads(fresh);
-  }
+  copyPtrToWord(b, rootWord, root, 0);
+  // totalSize refunds the root struct before copyPointer charges the deferred words.
+  fresh.charge(Math.max(0, fresh.deferredCopyWords - root.dwords - root.pwords));
   return b.finish();
-}
-
-/**
- * Charge the copy reads of a canonicalize that exceeds the budget one at a
- * time, as C++ `copyPointer` does: the read that fails deducts nothing, and
- * the reads before it stay deducted. A size walk of the root lists them
- * without copying bytes.
- */
-function chargeCopyReads(fresh: Message): void {
-  const again = Message.fromSegments(fresh.segments, {
-    traversalWords: Number.POSITIVE_INFINITY,
-    depthLimit: fresh.depthLimit,
-    segmentLimit: fresh.segments.length,
-  });
-  const reads: number[] = [];
-  const root = again.root("struct");
-  again.deferredCopyWords = 0;
-  copyReadLog.reads = reads;
-  try {
-    countChildren(root, { words: 0, caps: 0 });
-  } finally {
-    copyReadLog.reads = null;
-  }
-  // totalSize gives back every object it counted before copyPointer reads any.
-  for (const w of reads) if (w < 0) fresh.traversalLeft -= w;
-  for (const w of reads) if (w > 0) fresh.charge(w);
-}
-
-/**
- * Redo the charges of a canonicalize that stopped at a copy-only error in the
- * C++ order, then throw: `totalSize` walks the whole message and may fail on
- * a later object, it gives back the words it counted, and `copyPointer`
- * charges its reads one at a time up to the one that fails.
- */
-function chargeUntilCopyError(fresh: Message, root: Ptr, afterRoot: number, error: unknown): never {
-  fresh.traversalLeft = afterRoot;
-  fresh.deferredCopyWords = 0;
-  const counter = { words: root.dwords + root.pwords, caps: 0 };
-  countChildren(root, counter);
-  fresh.traversalLeft += counter.words;
-  const again = Message.fromSegments(fresh.segments, {
-    traversalWords: Number.POSITIVE_INFINITY,
-    depthLimit: fresh.depthLimit,
-    segmentLimit: fresh.segments.length,
-  });
-  const reads: number[] = [];
-  const againRoot = again.root("struct");
-  again.deferredCopyWords = 0;
-  copyReadLog.reads = reads;
-  try {
-    countChildren(againRoot, { words: 0, caps: 0 }, true);
-  } catch {
-    // The size walk above passed, so the only error left is the copy's own.
-  } finally {
-    copyReadLog.reads = null;
-  }
-  for (const w of reads) if (w > 0) fresh.charge(w);
-  throw error;
 }
 
 /** Upper bound for output words: sum of segment sizes + root pointer headroom. */
@@ -644,7 +323,7 @@ export function messageFromRawSegment(
 }
 
 /**
- * Cap'n Proto 1.6.1 `MessageReader::isCanonical`: one segment, preorder
+ * Cap'n Proto 1.4.0 `MessageReader::isCanonical`: one segment, preorder
  * layout, truncated struct sections, and zero padding in partial list bytes.
  */
 export function isCanonical(message: Message): boolean {
@@ -695,9 +374,7 @@ function pointerCanonical(
   if (w === 0n) return true;
   const kind = wpKind(w);
   if (kind === WireKind.Far || kind === WireKind.Cap) return false;
-  if (depth >= m.depthLimit) {
-    throw new CapnpError("DEPTH", nestingLimitMessage(m.depthLimit - depth));
-  }
+  if (depth >= m.depthLimit) throw new CapnpError("DEPTH");
   const off = wpOffset(w);
   // `SegmentReader::checkOffset` lands an out-of-range offset on the segment
   // end, so a zero-sized object there still passes.
@@ -802,9 +479,7 @@ function listCanonical(
     let ptrAny = false;
     for (let i = 0; i < nelem; i++) {
       const elemDepth = depth + 1;
-      if (elemDepth >= m.depthLimit) {
-        throw new CapnpError("DEPTH", nestingLimitMessage(m.depthLimit - elemDepth));
-      }
+      if (elemDepth >= m.depthLimit) throw new CapnpError("DEPTH");
       const loc = read.at;
       const body = structCanonical(m, seg, loc, dw, pw, read, pointerHead, elemDepth);
       if (!body.ok) return false;

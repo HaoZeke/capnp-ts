@@ -1,3 +1,0 @@
-A far or double-far pointer whose landing pad or target is in a segment of 0 words now reads as a pointer to an unknown segment, as C++ 1.6.1 `ReaderArena::tryGetSegment` treats such a segment as absent.
-`getPointerType`, `has` and the other reads that check a pointer without opening it threw the out-of-bounds far pointer error for a landing pad there, and a double-far pointer whose target segment was empty read as the pointer in its landing pad.
-They now throw `Message contains far pointer to unknown segment.` or the double-far text, and with `Message.onRecoverable` set they report it with `capnp/layout.c++` line 580 or 606 and read as null.

@@ -114,9 +114,9 @@ function dataByteOffset(typeWhich: string, slotOffset: number): number {
 
 /** JS literal for a number (finite / NaN / ±Infinity / -0). */
 function jsNumberLiteral(n: number): string {
-  if (Number.isNaN(n)) return globalValue("NaN");
-  if (n === Infinity) return globalValue("Infinity");
-  if (n === -Infinity) return `-${globalValue("Infinity")}`;
+  if (Number.isNaN(n)) return "NaN";
+  if (n === Infinity) return "Infinity";
+  if (n === -Infinity) return "-Infinity";
   if (Object.is(n, -0)) return "-0";
   return String(n);
 }
@@ -186,7 +186,7 @@ function scalarDefaultExpr(
     case "float32":
     case "float64":
       if (dv.which === "float32" || dv.which === "float64") {
-        // Generated C++ for Cap'n Proto 1.6.1 passes a mask to getDataField
+        // Generated C++ for Cap'n Proto 1.4.0 passes a mask to getDataField
         // and setDataField only when the float default compares unequal to
         // zero. -0.0 compares equal to zero, so the mask is 0 and the raw
         // bits stay on the wire.
@@ -236,145 +236,12 @@ export function nodesForFile(ast: CgrAst, fileId: bigint): NodeAst[] {
 
 type ModuleEmitContext = {
   byId: Map<bigint, NodeAst>;
-  names: AddedNames;
   ownerFileByNodeId: Map<bigint, bigint>;
   currentFileId: bigint;
   importAliases: Map<bigint, string>;
   /** Disambiguated stub name for a type whose file was not requested. */
   externalAliasNames: Map<bigint, string>;
 };
-
-/**
- * Names of the accessors that earlier capnpc-ts releases did not generate: `hasX`,
- * `disownX`, `adoptX`, `initX` of a list that is not a struct list,
- * `getXBuilder`, `getXBuilderAt`, `getXBytes`, `getXAtBytes`, `getXLen` and
- * `getXAt` of a primitive, enum, Void, Data or AnyPointer list, and the
- * `_BYTES` and `_SHAPE` constants. A schema can already give one of these names to an
- * older accessor or to a nested node, so each one is a placeholder until the
- * module is complete. Then it takes its name, or that name with "_" appended
- * until no other declaration in the module has it, in the order of the module
- * text. capnpc-c++ appends "_" in the same way to a name that is a C++ keyword.
- */
-class AddedNames {
-  private readonly bases: string[] = [];
-
-  name(base: string): string {
-    this.bases.push(base);
-    return `\u0000${this.bases.length - 1}\u0000`;
-  }
-
-  resolve(source: string): string {
-    const declared = declaredNames(source);
-    const resolved: string[] = [];
-    return source.replace(/\u0000(\d+)\u0000/g, (_, i: string) => {
-      const k = Number(i);
-      let name = resolved[k];
-      if (name === undefined) {
-        name = this.bases[k]!;
-        while (declared.has(name)) name = `${name}_`;
-        declared.add(name);
-        resolved[k] = name;
-      }
-      return name;
-    });
-  }
-}
-
-/** Names declared at the top level of a generated module. */
-function declaredNames(source: string): Set<string> {
-  const declared = new Set<string>();
-  const declaration =
-    /^(?:export\s+)?(?:declare\s+)?(?:abstract\s+)?(?:const|let|var|function|type|interface|class|enum)\s+([A-Za-z_$][\w$]*)/gm;
-  for (const m of source.matchAll(declaration)) declared.add(m[1]!);
-  return declared;
-}
-
-/**
- * The globals that generated code names, with the type of each value. A
- * top-level enum, union struct or const declares its name in the module, and a
- * type parameter declares its name for types, so a schema can hide any of
- * them. The emitter writes each use with `globalValue` or `globalType`, and
- * `resolveGlobals` then writes the global's own name, or `__capnp_<name>` with
- * an alias when the module declares that name. A Cap'n Proto name cannot
- * contain "_", so no schema declares the alias.
- */
-const GLOBALS = {
-  Array: "globalThis.ArrayConstructor",
-  BigInt: "globalThis.BigIntConstructor",
-  Error: "globalThis.ErrorConstructor",
-  Infinity: "number",
-  NaN: "number",
-  Object: "globalThis.ObjectConstructor",
-  Uint8Array: "globalThis.Uint8ArrayConstructor",
-  undefined: "undefined",
-} as const;
-
-type GlobalName = keyof typeof GLOBALS;
-
-function globalValue(name: GlobalName): string {
-  return `\u0001v${name}\u0001`;
-}
-
-function globalType(name: "Uint8Array"): string {
-  return `\u0001t${name}\u0001`;
-}
-
-/** Line of the module where `resolveGlobals` puts the aliases. */
-const GLOBAL_ALIASES = "\u0001aliases\u0001";
-
-function resolveGlobals(source: string): string {
-  const declared = declaredNames(source);
-  const typeParams = new Set<string>(declared);
-  for (const m of source.matchAll(/([A-Za-z_$][\w$]*) extends CapnpAnyPointer\b/g)) {
-    typeParams.add(m[1]!);
-  }
-  const values = new Set<GlobalName>();
-  const types = new Set<GlobalName>();
-  const body = source.replace(/\u0001([vt])(\w+)\u0001/g, (_, kind: string, raw: string) => {
-    const name = raw as GlobalName;
-    if (kind === "v" ? !declared.has(name) : !typeParams.has(name)) return name;
-    (kind === "v" ? values : types).add(name);
-    return `__capnp_${name}`;
-  });
-  const aliases: string[] = [];
-  for (const name of Object.keys(GLOBALS) as GlobalName[]) {
-    if (values.has(name)) {
-      // A const named globalThis hides it as a value but not as a namespace
-      // in types. Indirect eval runs in the global scope, and strict code
-      // cannot declare the name eval.
-      aliases.push(
-        declared.has("globalThis")
-          ? `const __capnp_${name}: ${GLOBALS[name]} = (0, eval)("this").${name};`
-          : `const __capnp_${name} = globalThis.${name};`,
-      );
-    }
-    if (types.has(name)) aliases.push(`type __capnp_${name} = globalThis.${name};`);
-  }
-  return body.replace(
-    `${GLOBAL_ALIASES}\n`,
-    aliases.length === 0 ? "" : `\n${aliases.join("\n")}\n`,
-  );
-}
-
-/**
- * `T_Ptr` or `T_Builder` of struct `n`. A nested enum or a nested struct with
- * a union declares the type `T_Ptr` or `T_Builder` itself, so then the alias
- * is `T_Ptr_` or `T_Builder_`. Cap'n Proto names have no "_", so no nested
- * node takes that name.
- */
-function structAliasName(
-  n: NodeAst,
-  suffix: "Ptr" | "Builder",
-  byId: Map<bigint, NodeAst>,
-): string {
-  const base = `${shortTypeName(n.displayName)}_${suffix}`;
-  const declared = n.nestedNodes.some((c) => {
-    if (c.name !== suffix) return false;
-    const child = byId.get(c.id);
-    return child?.which === "enum" || (child?.struct?.discriminantCount ?? 0) > 0;
-  });
-  return declared ? `${base}_` : base;
-}
 
 function buildOwnerFileMap(ast: CgrAst, byId: Map<bigint, NodeAst>): Map<bigint, bigint> {
   const memo = new Map<bigint, bigint>();
@@ -393,35 +260,6 @@ function buildOwnerFileMap(ast: CgrAst, byId: Map<bigint, NodeAst>): Map<bigint,
   };
   for (const n of ast.nodes) resolve(n.id);
   return memo;
-}
-
-/** The `ElemSize` a list of `elem` is read as. */
-function listElementSize(elem: TypeAst): number {
-  switch (elem.which) {
-    case "void":
-      return 0;
-    case "bool":
-      return 1;
-    case "int8":
-    case "uint8":
-      return 2;
-    case "int16":
-    case "uint16":
-    case "enum":
-      return 3;
-    case "int32":
-    case "uint32":
-    case "float32":
-      return 4;
-    case "int64":
-    case "uint64":
-    case "float64":
-      return 5;
-    case "struct":
-      return 7;
-    default:
-      return 6;
-  }
 }
 
 function collectReferencedTypeIds(t: TypeAst, out: Set<bigint>): void {
@@ -519,10 +357,10 @@ function ownerGenericClause(owner: NodeAst, extra?: string): string {
   return parts.length === 0 ? "" : `<${parts.join(", ")}>`;
 }
 
-function ownerPtrReceiver(owner: NodeAst, ctx: ModuleEmitContext): string {
+function ownerPtrReceiver(owner: NodeAst, typeName: string): string {
   const names = paramNames(owner);
   if (names.length === 0) return "ptr: Ptr";
-  return `ptr: ${structAliasName(owner, "Ptr", ctx.byId)}<${names.join(", ")}>`;
+  return `ptr: ${typeName}_Ptr<${names.join(", ")}>`;
 }
 
 function implicitMethodParamName(
@@ -618,24 +456,7 @@ function ptrTypeForStruct(
   const args = owner ? brandArgList(typeId, brand, ctx, owner, method) : "";
   const external = ctx.externalAliasNames.get(typeId);
   if (external) return external + args;
-  const base = structAliasName(n, "Ptr", ctx.byId);
-  const fileId = ctx.ownerFileByNodeId.get(typeId) ?? ctx.currentFileId;
-  if (fileId === ctx.currentFileId) return base + args;
-  const alias = ctx.importAliases.get(fileId);
-  return (alias ? `${alias}.${base}` : base) + args;
-}
-
-/** Builder type of a struct, or `StructBuilder` for a type with no generated alias here. */
-function builderTypeForStruct(
-  typeId: bigint,
-  ctx: ModuleEmitContext,
-  brand?: BrandAst,
-  owner?: NodeAst,
-): string {
-  const n = ctx.byId.get(typeId);
-  if (!n || ctx.externalAliasNames.has(typeId)) return "StructBuilder";
-  const args = owner ? brandArgList(typeId, brand, ctx, owner) : "";
-  const base = structAliasName(n, "Builder", ctx.byId);
+  const base = `${shortTypeName(n.displayName)}_Ptr`;
   const fileId = ctx.ownerFileByNodeId.get(typeId) ?? ctx.currentFileId;
   if (fileId === ctx.currentFileId) return base + args;
   const alias = ctx.importAliases.get(fileId);
@@ -868,10 +689,10 @@ function fieldPointerDefaultBytes(field: FieldAst): number[] | undefined {
 /** `as const` is rejected on these expressions (TS1355). */
 function constAssertion(expr: string): string {
   if (
-    expr === globalValue("undefined") ||
-    expr === globalValue("NaN") ||
-    expr === globalValue("Infinity") ||
-    expr === `-${globalValue("Infinity")}`
+    expr === "undefined" ||
+    expr === "NaN" ||
+    expr === "Infinity" ||
+    expr === "-Infinity"
   ) {
     return "";
   }
@@ -899,7 +720,7 @@ function annotationValueLiteral(v: ValueAst): string | undefined {
     case "text":
       return JSON.stringify(v.value);
     case "data":
-      return `new ${globalValue("Uint8Array")}([${Array.from(v.value).join(", ")}])`;
+      return `new Uint8Array([${Array.from(v.value).join(", ")}])`;
     case "enum":
       return String(v.value);
     case "list":
@@ -908,7 +729,7 @@ function annotationValueLiteral(v: ValueAst): string | undefined {
     case "anyPointer": {
       const bytes = v.pointerBytes;
       if (!bytes || bytes.length === 0) return undefined;
-      return `new ${globalValue("Uint8Array")}([${bytes.join(", ")}])`;
+      return `new Uint8Array([${bytes.join(", ")}])`;
     }
     default:
       return undefined;
@@ -931,7 +752,7 @@ function emitApplied(
   lines.push(`export const ${name}_APPLIED_ANNOTATIONS = [${body}] as const;`, ``);
 }
 
-function emitConst(node: NodeAst, names: AddedNames, lines: string[]): void {
+function emitConst(node: NodeAst, lines: string[]): void {
   const c = node.const;
   if (!c) return;
   const name = ident(shortTypeName(node.displayName));
@@ -941,7 +762,7 @@ function emitConst(node: NodeAst, names: AddedNames, lines: string[]): void {
   );
   switch (v.which) {
     case "void": {
-      const expr = globalValue("undefined");
+      const expr = "undefined";
       lines.push(`export const ${name} = ${expr}${constAssertion(expr)};`, ``);
       emitApplied(upperSnake(name), node.appliedAnnotations, lines);
       return;
@@ -980,18 +801,13 @@ function emitConst(node: NodeAst, names: AddedNames, lines: string[]): void {
     }
     case "text": {
       const expr = JSON.stringify(v.value);
-      lines.push(
-        `export const ${name} = ${expr}${constAssertion(expr)};`,
-        `/** Bytes of ${name} as the schema gives them, without the NUL. ${name} decodes them as UTF-8. */`,
-        `export const ${names.name(`${upperSnake(name)}_BYTES`)} = ${bytesLiteral(textValueBytes(v))};`,
-        ``,
-      );
+      lines.push(`export const ${name} = ${expr}${constAssertion(expr)};`, ``);
       emitApplied(upperSnake(name), node.appliedAnnotations, lines);
       return;
     }
     case "data":
       lines.push(
-        `export const ${name} = new ${globalValue("Uint8Array")}([${Array.from(v.value).join(", ")}]);`,
+        `export const ${name} = new Uint8Array([${Array.from(v.value).join(", ")}]);`,
         ``,
       );
       emitApplied(upperSnake(name), node.appliedAnnotations, lines);
@@ -1007,7 +823,7 @@ function emitConst(node: NodeAst, names: AddedNames, lines: string[]): void {
       }
       const base = upperSnake(name);
       lines.push(
-        `const ${base}_BYTES = new ${globalValue("Uint8Array")}([${v.pointerBytes.join(", ")}]);`,
+        `const ${base}_BYTES = new Uint8Array([${v.pointerBytes.join(", ")}]);`,
         `const ${base}_PTR = CapnpMessage.fromFlat(${base}_BYTES).root();`,
         `export const ${name}: Ptr = ${base}_PTR;`,
         ``,
@@ -1063,7 +879,7 @@ function emitFieldGetter(
   }
 
   let generic = ownerGenericClause(owner);
-  const recv = ownerPtrReceiver(owner, ctx);
+  const recv = ownerPtrReceiver(owner, typeName);
 
   switch (t.which) {
     case "void":
@@ -1131,7 +947,7 @@ function emitFieldGetter(
       // CRITICAL: full u64 path (bigint). Never getU32 for 64-bit fields.
       lines.push(
         `export function ${fn}${generic}(${recv}, dflt: bigint = ${dfltExpr}): bigint {`,
-        `  return ${globalValue("BigInt")}.asIntN(64, ptr.getU64(${byteOff}, dflt));`,
+        `  return BigInt.asIntN(64, ptr.getU64(${byteOff}, dflt));`,
         `}`,
         ``,
       );
@@ -1163,17 +979,10 @@ function emitFieldGetter(
     case "text":
       if (field.slot.hadExplicitDefault && dv?.which === "text") {
         const dflt = `${upperSnake(typeName)}_${upperSnake(fname)}_DEFAULT`;
-        const dfltBytes = ctx.names.name(`${dflt}_BYTES`);
         lines.push(
           `const ${dflt} = ${JSON.stringify(dv.value)};`,
-          `const ${dfltBytes} = ${bytesLiteral(textValueBytes(dv))};`,
           `export function ${fn}${generic}(${recv}): string {`,
           `  return ptr.getText(${off}, ${dflt});`,
-          `}`,
-          ``,
-          `/** The bytes of the field without the NUL and not decoded, as C++ \`Text::Reader\` holds them. */`,
-          `export function ${ctx.names.name(`${fn}Bytes`)}${generic}(${recv}): ${globalType("Uint8Array")} {`,
-          `  return ptr.getTextBytes(${off}, ${dfltBytes});`,
           `}`,
           ``,
         );
@@ -1183,11 +992,6 @@ function emitFieldGetter(
           `  return ptr.getText(${off});`,
           `}`,
           ``,
-          `/** The bytes of the field without the NUL and not decoded, as C++ \`Text::Reader\` holds them. */`,
-          `export function ${ctx.names.name(`${fn}Bytes`)}${generic}(${recv}): ${globalType("Uint8Array")} {`,
-          `  return ptr.getTextBytes(${off});`,
-          `}`,
-          ``,
         );
       }
       return;
@@ -1195,15 +999,15 @@ function emitFieldGetter(
       if (field.slot.hadExplicitDefault && dv?.which === "data") {
         const dflt = `${upperSnake(typeName)}_${upperSnake(fname)}_DEFAULT`;
         lines.push(
-          `const ${dflt} = new ${globalValue("Uint8Array")}([${Array.from(dv.value).join(", ")}]);`,
-          `export function ${fn}${generic}(${recv}): ${globalType("Uint8Array")} {`,
+          `const ${dflt} = new Uint8Array([${Array.from(dv.value).join(", ")}]);`,
+          `export function ${fn}${generic}(${recv}): Uint8Array {`,
           `  return ptr.getData(${off}, ${dflt});`,
           `}`,
           ``,
         );
       } else {
         lines.push(
-          `export function ${fn}${generic}(${recv}): ${globalType("Uint8Array")} {`,
+          `export function ${fn}${generic}(${recv}): Uint8Array {`,
           `  return ptr.getData(${off});`,
           `}`,
           ``,
@@ -1232,8 +1036,9 @@ function emitFieldGetter(
             : `ptr.readStructPointer(${off}, ${fallback})`;
         }
         if (t.which === "list") {
-          const size = listElementSize(t.elementType);
-          return `ptr.readListPointer(${off}, ${fallback ?? "null"}, ${size})`;
+          return fallback === null
+            ? `ptr.readListPointer(${off})`
+            : `ptr.readListPointer(${off}, ${fallback})`;
         }
         if (t.which === "anyPointer") return `ptr.getAnyPointer(${off})`;
         return `ptr.getP(${off}${kindArg})`;
@@ -1245,7 +1050,7 @@ function emitFieldGetter(
           ? `  return ${readField(`${dflt}_PTR`)} as ${retType};`
           : `  const p = ${readField(null)};\n  return (p.kind === PtrKind.Null ? ${dflt}_PTR : p) as ${retType};`;
         lines.push(
-          `const ${dflt}_BYTES = new ${globalValue("Uint8Array")}([${ptrDefaultBytes.join(", ")}]);`,
+          `const ${dflt}_BYTES = new Uint8Array([${ptrDefaultBytes.join(", ")}]);`,
           `const ${dflt}_PTR = CapnpMessage.fromFlat(${dflt}_BYTES).root();`,
           `export function ${fn}${generic}(${recv}): ${retType} {`,
           body,
@@ -1302,178 +1107,13 @@ function emitFieldGetter(
             `  return ${fn}(ptr).listGetText(index);`,
             `}`,
             ``,
-            `export function ${ctx.names.name(`${fn}AtBytes`)}${generic}(${recv}, index: number): ${globalType("Uint8Array")} {`,
-            `  return ${fn}(ptr).listGetTextBytes(index);`,
-            `}`,
-            ``,
           );
-        } else {
-          const at = listElementRead(elem.which);
-          if (at) {
-            lines.push(
-              `export function ${ctx.names.name(`${fn}Len`)}${generic}(${recv}): number {`,
-              `  return ${fn}(ptr).listLen();`,
-              `}`,
-              ``,
-              `export function ${ctx.names.name(`${fn}At`)}${generic}(${recv}, ${at.index ?? "index"}: number): ${at.type} {`,
-              at.body.includes("list.") ? `  const list = ${fn}(ptr);` : `  ${fn}(ptr);`,
-              `  ${at.body}`,
-              `}`,
-              ``,
-            );
-          }
         }
       }
       return;
     }
     default:
       return;
-  }
-}
-
-/** The bytes of a Text value without the NUL. */
-function textValueBytes(v: { value: string; bytes?: Uint8Array }): Uint8Array {
-  return v.bytes ?? new TextEncoder().encode(v.value);
-}
-
-function bytesLiteral(bytes: Uint8Array): string {
-  return `new ${globalValue("Uint8Array")}([${Array.from(bytes).join(", ")}])`;
-}
-
-/** `ListShape` literal for list elements of type `elem`. */
-function listShapeLiteral(elem: TypeAst, ctx: ModuleEmitContext): string {
-  switch (elem.which) {
-    case "void":
-      return "{ esize: __capnp_ElemSize.Void }";
-    case "bool":
-      return "{ esize: __capnp_ElemSize.Bit }";
-    case "int8":
-    case "uint8":
-      return "{ esize: __capnp_ElemSize.Byte }";
-    case "int16":
-    case "uint16":
-    case "enum":
-      return "{ esize: __capnp_ElemSize.TwoBytes }";
-    case "int32":
-    case "uint32":
-    case "float32":
-      return "{ esize: __capnp_ElemSize.FourBytes }";
-    case "int64":
-    case "uint64":
-    case "float64":
-      return "{ esize: __capnp_ElemSize.EightBytes }";
-    case "struct": {
-      const s = ctx.byId.get(elem.typeId)?.struct;
-      return `{ esize: __capnp_ElemSize.Composite, dwords: ${s?.dataWordCount ?? 0}, pwords: ${s?.pointerCount ?? 0} }`;
-    }
-    case "list":
-      return `{ esize: __capnp_ElemSize.Pointer, element: ${listShapeLiteral(elem.elementType, ctx)} }`;
-    default:
-      return "{ esize: __capnp_ElemSize.Pointer }";
-  }
-}
-
-/**
- * Return type and body of the generated `At` reader of a list of `which`,
- * like C++ `List<T>::Reader::operator[]`. The body reads `list`, which the
- * field getter opened with the element size. A Data element is a copy.
- */
-function listElementRead(
-  which: TypeAst["which"],
-): { type: string; body: string; index?: string } | undefined {
-  const get = (expr: string, type = "number") => ({ type, body: `return ${expr};` });
-  switch (which) {
-    case "void":
-      return { type: "undefined", body: `return ${globalValue("undefined")};`, index: "_index" };
-    case "bool":
-      return get("list.listGetBool(index)", "boolean");
-    case "int8":
-      return get("(list.listGetU8(index) << 24) >> 24");
-    case "uint8":
-      return get("list.listGetU8(index)");
-    case "int16":
-      return get("(list.listGetU16(index) << 16) >> 16");
-    case "uint16":
-    case "enum":
-      return get("list.listGetU16(index)");
-    case "int32":
-      return get("list.listGetU32(index) | 0");
-    case "uint32":
-      return get("list.listGetU32(index)");
-    case "float32":
-      return get("list.listGetF32(index)");
-    case "int64":
-      return get(`${globalValue("BigInt")}.asIntN(64, list.listGetU64(index))`, "bigint");
-    case "uint64":
-      return get("list.listGetU64(index)", "bigint");
-    case "float64":
-      return get("list.listGetF64(index)");
-    case "data":
-      return {
-        type: globalType("Uint8Array"),
-        body: [
-          `const elem = list.listGetPointerElement(index, "data");`,
-          `  if (elem.isNull) return new ${globalValue("Uint8Array")}(0);`,
-          `  const out = new ${globalValue("Uint8Array")}(elem.listLen());`,
-          `  elem.listCopyU8(out);`,
-          `  return out;`,
-        ].join("\n"),
-      };
-    case "anyPointer":
-      return get(`list.listGetPointerElement(index, "any")`, "Ptr");
-    default:
-      return undefined;
-  }
-}
-
-/**
- * Element type and `ListBuilder` write for the array form of a list setter,
- * as C++ `setX(kj::ArrayPtr<const T>)`. C++ has no such form for lists of
- * structs, capabilities or AnyPointer.
- */
-function listItems(
-  elem: TypeAst,
-): { type: string; write?: (value: string) => string } | undefined {
-  const call = (method: string) => (value: string) => `list.${method}(i, ${value});`;
-  switch (elem.which) {
-    case "void":
-      return { type: "undefined" };
-    case "bool":
-      return { type: "boolean", write: call("setBool") };
-    case "int8":
-      return { type: "number", write: call("setI8") };
-    case "uint8":
-      return { type: "number", write: call("setU8") };
-    case "int16":
-      return { type: "number", write: call("setI16") };
-    case "uint16":
-    case "enum":
-      return { type: "number", write: call("setU16") };
-    case "int32":
-      return { type: "number", write: call("setI32") };
-    case "uint32":
-      return { type: "number", write: call("setU32") };
-    case "float32":
-      return { type: "number", write: call("setF32") };
-    case "int64":
-      return { type: "bigint", write: call("setI64") };
-    case "uint64":
-      return { type: "bigint", write: call("setU64") };
-    case "float64":
-      return { type: "number", write: call("setF64") };
-    case "text":
-      return {
-        type: `(string | ${globalType("Uint8Array")})`,
-        write: (value) => {
-          return `{\n    const v = ${value};\n    if (typeof v === "string") list.setText(i, v);\n    else list.setTextBytes(i, v);\n  }`;
-        },
-      };
-    case "data":
-      return { type: globalType("Uint8Array"), write: call("setData") };
-    case "list":
-      return { type: "Ptr", write: call("setPointer") };
-    default:
-      return undefined;
   }
 }
 
@@ -1502,31 +1142,6 @@ function emitFieldSetter(
     lines.push(`export function ${fn}(${signature}): void {`, ...select);
     if (write) lines.push(`  ${write}`);
     lines.push(`}`, ``);
-  };
-
-  /** `hasX`, `disownX` and `adoptX` of a pointer field, as C++ generates them. */
-  const ownership = (): void => {
-    const stem = `${fname[0]!.toUpperCase()}${fname.slice(1)}`;
-    const unionCheck =
-      discriminantByte !== undefined && field.discriminant !== NO_DISCRIMINANT
-        ? [`  if (ptr.getU16(${discriminantByte}) !== ${field.discriminant}) return false;`]
-        : [];
-    lines.push(
-      `export function ${ctx.names.name(`${typeName}_has${stem}`)}(ptr: Ptr | StructBuilder): boolean {`,
-      ...unionCheck,
-      `  return !ptr.isNullP(${off});`,
-      `}`,
-      ``,
-      `export function ${ctx.names.name(`${typeName}_disown${stem}`)}(ptr: StructBuilder): __capnp_Orphan {`,
-      `  return ptr.disown(${off});`,
-      `}`,
-      ``,
-      `export function ${ctx.names.name(`${typeName}_adopt${stem}`)}(ptr: StructBuilder, value: __capnp_Orphan): void {`,
-      ...select,
-      `  ptr.adopt(${off}, value);`,
-      `}`,
-      ``,
-    );
   };
 
   switch (t.which) {
@@ -1582,17 +1197,15 @@ function emitFieldSetter(
       return;
     case "text":
       emit(
-        `ptr: StructBuilder, value: string | ${globalType("Uint8Array")}`,
-        `if (typeof value === "string") ptr.setText(${off}, value);\n  else ptr.setTextBytes(${off}, value);`,
+        `ptr: StructBuilder, value: string`,
+        `ptr.setText(${off}, value);`,
       );
-      ownership();
       return;
     case "data":
       emit(
-        `ptr: StructBuilder, value: ${globalType("Uint8Array")}`,
+        `ptr: StructBuilder, value: Uint8Array`,
         `ptr.setData(${off}, value);`,
       );
-      ownership();
       return;
     case "struct": {
       const valueType = ptrTypeForStruct(t.typeId, ctx, t.brand, owner);
@@ -1614,36 +1227,11 @@ function emitFieldSetter(
           ``,
         );
       }
-      ownership();
       return;
     }
     case "list": {
-      const shape = ctx.names.name(`${upperSnake(typeName)}_${upperSnake(fname)}_SHAPE`);
-      lines.push(`const ${shape} = ${listShapeLiteral(t.elementType, ctx)} as const;`, ``);
+      emit(`ptr: StructBuilder, value: Ptr`, `ptr.setP(${off}, value);`);
       const elem = t.elementType;
-      const items = listItems(elem);
-      if (items) {
-        const fill = items.write
-          ? [`  for (let i = 0; i < items.length; i++) ${items.write("items[i]!")}`]
-          : [];
-        lines.push(
-          `export function ${fn}(ptr: StructBuilder, value: Ptr | readonly ${items.type}[]): void {`,
-          ...select,
-          `  if (!${globalValue("Array")}.isArray(value)) {`,
-          `    ptr.setP(${off}, value as Ptr);`,
-          `    return;`,
-          `  }`,
-          `  const items = value as readonly ${items.type}[];`,
-          items.write
-            ? `  const list = __capnp_ListBuilder.init(ptr, ${off}, ${shape}, items.length);`
-            : `  __capnp_ListBuilder.init(ptr, ${off}, ${shape}, items.length);`,
-          ...fill,
-          `}`,
-          ``,
-        );
-      } else {
-        emit(`ptr: StructBuilder, value: Ptr`, `ptr.setP(${off}, value);`);
-      }
       const target =
         elem.which === "struct" ? ctx.byId.get(elem.typeId)?.struct : undefined;
       if (target) {
@@ -1654,37 +1242,7 @@ function emitFieldSetter(
           `}`,
           ``,
         );
-      } else if (elem.which !== "struct") {
-        lines.push(
-          `export function ${ctx.names.name(initFn)}(ptr: StructBuilder, count: number): __capnp_ListBuilder {`,
-          ...select,
-          `  return __capnp_ListBuilder.init(ptr, ${off}, ${shape}, count);`,
-          `}`,
-          ``,
-        );
       }
-      const stem = `${fname[0]!.toUpperCase()}${fname.slice(1)}`;
-      const dflt = fieldPointerDefaultBytes(field)
-        ? `, ${upperSnake(typeName)}_${upperSnake(fname)}_DEFAULT_PTR`
-        : "";
-      const builderFn = ctx.names.name(`${typeName}_get${stem}Builder`);
-      lines.push(
-        `export function ${builderFn}(ptr: StructBuilder): __capnp_ListBuilder {`,
-        `  return __capnp_ListBuilder.open(ptr, ${off}, ${shape}${dflt});`,
-        `}`,
-        ``,
-      );
-      if (target && elem.which === "struct") {
-        const builderType = builderTypeForStruct(elem.typeId, ctx, elem.brand, owner);
-        lines.push(
-          `/** Element \`index\` of the list as a struct builder, like C++ \`get${stem}()[index]\`. */`,
-          `export function ${ctx.names.name(`${typeName}_get${stem}BuilderAt`)}${ownerGenericClause(owner)}(ptr: StructBuilder, index: number): ${builderType} {`,
-          `  return ${builderFn}(ptr).getStruct(index) as ${builderType};`,
-          `}`,
-          ``,
-        );
-      }
-      ownership();
       return;
     }
     case "interface": {
@@ -1697,7 +1255,6 @@ function emitFieldSetter(
         `}`,
         ``,
       );
-      ownership();
       return;
     }
     case "anyPointer": {
@@ -1710,7 +1267,6 @@ function emitFieldSetter(
         `}`,
         ``,
       );
-      ownership();
       return;
     }
     default:
@@ -1956,7 +1512,7 @@ function emitInterface(
       );
     }
     lines.push(
-      `    throw ${globalValue("Object")}.assign(new ${globalValue("Error")}(` +
+      "    throw Object.assign(new Error(" +
         JSON.stringify(
           "Requested interface not implemented.; actualInterfaceName = " +
             node.displayName +
@@ -1988,7 +1544,7 @@ function emitInterface(
       );
     }
     lines.push(
-      `    throw ${globalValue("Object")}.assign(new ${globalValue("Error")}(` +
+      "    throw Object.assign(new Error(" +
         JSON.stringify(
           "Requested interface not implemented.; actualInterfaceName = " + node.displayName + "; requestedTypeId = ",
         ) +
@@ -2008,7 +1564,7 @@ function unimplementedMethod(node: NodeAst): string {
       "; methodId = ",
   );
   return (
-    `          throw ${globalValue("Object")}.assign(new ${globalValue("Error")}(` +
+    "          throw Object.assign(new Error(" +
     prefix +
     " + methodId), { type: \"unimplemented\" });"
   );
@@ -2090,18 +1646,15 @@ function emitStruct(
   lines.push(`export const ${typeName}_pointerCount = ${s.pointerCount};`);
   const names = effectiveParamNames(node, ctx);
   const owner = nodeWithParams(node, names);
-  const ptrAlias = structAliasName(node, "Ptr", ctx.byId);
-  const builderAlias = structAliasName(node, "Builder", ctx.byId);
   if (names.length > 0) {
     const clause = names
       .map((name) => `${name} extends CapnpAnyPointer = CapnpAnyPointer`)
       .join(", ");
     lines.push(
-      `export type ${ptrAlias}<${clause}> = Ptr & CapnpBranded<[${names.join(", ")}]>;`,
-      `export type ${builderAlias}<${clause}> = StructBuilder & CapnpBranded<[${names.join(", ")}]>;`,
+      `export type ${typeName}_Ptr<${clause}> = Ptr & CapnpBranded<[${names.join(", ")}]>;`,
     );
   } else {
-    lines.push(`export type ${ptrAlias} = Ptr;`, `export type ${builderAlias} = StructBuilder;`);
+    lines.push(`export type ${typeName}_Ptr = Ptr;`);
   }
   if (names.length > 0) {
     const params = names.map((p) => JSON.stringify(p)).join(", ");
@@ -2117,7 +1670,7 @@ function emitStruct(
       `/** Union discriminant byte offset (u16). */`,
       `export const ${typeName}_discriminantOffset = ${discByte};`,
       `export function ${typeName}_which${ownerGenericClause(owner)}(ptr: ${
-        names.length > 0 ? `${ptrAlias}<${names.join(", ")}>` : "Ptr"
+        names.length > 0 ? `${typeName}_Ptr<${names.join(", ")}>` : "Ptr"
       }): number {`,
       `  return ptr.getU16(${discByte});`,
       `}`,
@@ -2154,7 +1707,7 @@ function emitStruct(
           ? [`  ptr.setU16(${discriminantByte}, ${f.discriminant});`]
           : [];
       const recvType =
-        names.length > 0 ? `${ptrAlias}<${names.join(", ")}>` : "Ptr";
+        names.length > 0 ? `${typeName}_Ptr<${names.join(", ")}>` : "Ptr";
       const cleared = groupZeroLines(f.group.typeId, ctx);
       lines.push(
         `/** Group field \`${f.name}\` — same wire Ptr as parent; see group node helpers. */`,
@@ -2286,7 +1839,6 @@ export function emitModuleSource(
     if (!short) continue;
     usedAliasNames.add(short);
     usedAliasNames.add(`${short}_Ptr`);
-    usedAliasNames.add(structAliasName(n, "Ptr", byId));
     usedAliasNames.add(`${short}_Capability`);
     usedAliasNames.add(`${short}Client`);
     usedAliasNames.add(`${short}Server`);
@@ -2326,7 +1878,6 @@ export function emitModuleSource(
 
   const ctx: ModuleEmitContext = {
     byId,
-    names: new AddedNames(),
     ownerFileByNodeId,
     currentFileId: resolvedId,
     importAliases,
@@ -2359,19 +1910,6 @@ export function emitModuleSource(
       ),
   );
 
-  const hasListFields = nodes.some(
-    (n) =>
-      n.which === "struct" &&
-      (n.struct?.fields ?? []).some((f) => f.slot?.type.which === "list"),
-  );
-
-  const pointerKinds = new Set(["text", "data", "struct", "interface", "anyPointer", "list"]);
-  const hasPointerFields = nodes.some(
-    (n) =>
-      n.which === "struct" &&
-      (n.struct?.fields ?? []).some((f) => pointerKinds.has(f.slot?.type.which ?? "")),
-  );
-
   const lines: string[] = [];
   lines.push(`/**`);
   lines.push(` * Generated by @haozeke/capnpc-ts. Do not hand-edit.`);
@@ -2394,14 +1932,11 @@ export function emitModuleSource(
   const hasInterface = nodes.some((n) => n.which === "interface");
   const hasStruct = nodes.some((n) => n.which === "struct");
   lines.push(
-    hasPointerFields
-      ? `import type { Orphan as __capnp_Orphan, Ptr, StructBuilder } from "@haozeke/capnp";`
-      : hasInterface || hasStruct
-        ? `import type { Ptr, StructBuilder } from "@haozeke/capnp";`
-        : `import type { Ptr } from "@haozeke/capnp";`,
+    hasInterface || hasStruct
+      ? `import type { Ptr, StructBuilder } from "@haozeke/capnp";`
+      : `import type { Ptr } from "@haozeke/capnp";`,
   );
   const runtimeValueImports: string[] = [];
-  if (hasListFields) runtimeValueImports.push("ElemSize as __capnp_ElemSize", "ListBuilder as __capnp_ListBuilder");
   if (needsMessageImport) runtimeValueImports.push("Message as CapnpMessage");
   if (needsPtrKindImport) runtimeValueImports.push("PtrKind");
   if (runtimeValueImports.length > 0) {
@@ -2415,7 +1950,7 @@ export function emitModuleSource(
       `${kind} * as ${imp.alias} from ${JSON.stringify(`./${outputNameForSchema(imp.schemaPath)}`)};`,
     );
   }
-  lines.push(GLOBAL_ALIASES, ``);
+  lines.push(``);
   lines.push(
     `export const __capnpcTsMeta = {`,
     `  schemaPath: ${JSON.stringify(schemaPath)},`,
@@ -2457,7 +1992,7 @@ export function emitModuleSource(
     if (n.which === "enum") emitEnum(n, lines);
   }
   for (const n of nodes) {
-    if (n.which === "const") emitConst(n, ctx.names, lines);
+    if (n.which === "const") emitConst(n, lines);
   }
   for (const n of nodes) {
     if (n.which === "annotation") emitAnnotation(n, lines);
@@ -2470,7 +2005,7 @@ export function emitModuleSource(
     if (n.which === "interface") emitInterface(n, ctx, lines);
   }
 
-  return resolveGlobals(ctx.names.resolve(lines.join("\n")));
+  return lines.join("\n");
 }
 
 // ---------------------------------------------------------------------------

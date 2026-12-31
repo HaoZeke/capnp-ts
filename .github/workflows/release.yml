@@ -1,5 +1,5 @@
 # Tag-triggered release: verify main ancestry and versions, run the full CI
-# suite (including pycapnp, CLI goldens, and live C++ 1.6.1 RPC interop),
+# suite (including pycapnp, CLI goldens, and live C++ 1.4.0 RPC interop),
 # pack dist-only npm tarballs with SHA-256 checksums, create the GitHub
 # release (or refresh its notes when that release already exists), install it
 # with the commands of the README, and publish to npm with trusted publishing.
@@ -79,15 +79,15 @@ jobs:
             bash scripts/check-release-version.sh
           fi
 
-      - name: Cache Cap'n Proto 1.6.1
+      - name: Cache Cap'n Proto 1.4.0
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: ${{ runner.tool_cache }}/capnproto-1.6.1
-          key: capnproto-1.6.1-${{ runner.os }}-${{ runner.arch }}
+          path: ${{ runner.tool_cache }}/capnproto-1.4.0
+          key: capnproto-1.4.0-${{ runner.os }}-${{ runner.arch }}
 
-      - name: Install Cap'n Proto 1.6.1
+      - name: Install Cap'n Proto 1.4.0
         env:
-          PREFIX: ${{ runner.tool_cache }}/capnproto-1.6.1
+          PREFIX: ${{ runner.tool_cache }}/capnproto-1.4.0
         run: |
           set -euo pipefail
           bash scripts/install-capnproto.sh "$PREFIX"

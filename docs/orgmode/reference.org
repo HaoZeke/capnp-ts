@@ -24,7 +24,6 @@ You import the =capnp-ts= program from =@haozeke/capnp/cli=.
 | JSON format | =decodeJson=, =encodeJson=, =JsonCodec= |
 | Packed bytes | =pack=, =unpack= |
 | Canonical bytes | =canonicalize=, =canonicalizeFlat= |
-| The size of a message | =totalSize=, =targetSize= |
 | One RPC call | =Client.call=, which returns an =RpcPromise= |
 | A connection | =RpcConnection=, =pump=, =pumpOnce=, =bootstrap= |
 | In-memory frames | =MemoryTransportPair= |
@@ -65,7 +64,7 @@ The wire runtime. Import it from the package root. These subpaths re-export the 
 
 Scalar =get*= and =set*= take an optional schema default and store =value XOR dflt=. A read past the struct's data section returns that default. Pointer reads past the pointer section return null. =getText= then returns its default string.
 
-Traversal spends words up to =DEFAULT_TRAVERSAL_WORDS= (8 Mi words). Nesting stops at =DEFAULT_DEPTH_LIMIT= (64). The root read starts at depth 0. A far hop stays at the current level. The struct reached after the far pointer costs one level. A struct child uses the next level. A list child uses the next level. Text and Data stay at the caller's level. A word-budget breach gives =TRAVERSAL=. A void list of =DEFAULT_TRAVERSAL_WORDS= elements is that case. A nesting breach gives =DEPTH=. A struct child read at depthLimit 1 is that case. Each limit option, =traversalWords=, =depthLimit=, =maxSegments=, =segmentLimit= and the =maxWords= of =unpack=, takes =Infinity= for no limit. A word or segment count is otherwise a whole number from 0 to =Number.MAX_SAFE_INTEGER=. =depthLimit= is a C++ =int=, a whole number from -2147483648 to 2147483647, and a limit of 0 or less fails the first read with the limit as given. Any other value, such as =NaN=, =-Infinity=, a negative count or a fraction, throws =CapnpError= code =ARG= before anything is read. =fromSegments= rejects more than =MAX_SEGMENTS= (512) segments. =fromFlat= applies a segment cap only when =maxSegments= is set. =pack= rejects a length that is not a multiple of 8. =unpack= stops at =MAX_UNPACKED_WORDS=. =unpack= of 512 zero-length segments returns 2056 bytes. The first uint32 of that buffer is 511. The same segment count with a 1-word first segment throws =CapnpError= code =FRAMING=. List allocation rejects a count above =MAX_LIST_ELEMENTS= (2^29 - 1). Text size stops at =MAX_TEXT_BYTES= (2^29 - 2). Data size stops at =MAX_BLOB_BYTES= (2^29 - 1). One builder segment holds at most =MAX_SEGMENT_WORDS= (2^29) words.
+Traversal spends words up to =DEFAULT_TRAVERSAL_WORDS= (8 Mi words). Nesting stops at =DEFAULT_DEPTH_LIMIT= (64). The root read starts at depth 0. A far hop stays at the current level. The struct reached after the far pointer costs one level. A struct child uses the next level. A list child uses the next level. Text and Data stay at the caller's level. A word-budget breach gives =TRAVERSAL=. A void list of =DEFAULT_TRAVERSAL_WORDS= elements is that case. A nesting breach gives =DEPTH=. A struct child read at depthLimit 1 is that case. =fromSegments= rejects more than =MAX_SEGMENTS= (512) segments. =fromFlat= applies a segment cap only when =maxSegments= is set. =pack= rejects a length that is not a multiple of 8. =unpack= stops at =MAX_UNPACKED_WORDS=. =unpack= of 512 zero-length segments returns 2056 bytes. The first uint32 of that buffer is 511. The same segment count with a 1-word first segment throws =CapnpError= code =FRAMING=. List allocation rejects a count above =MAX_LIST_ELEMENTS= (2^29 - 1). Text size stops at =MAX_TEXT_BYTES= (2^29 - 2). Data size stops at =MAX_BLOB_BYTES= (2^29 - 1). One builder segment holds at most =MAX_SEGMENT_WORDS= (2^29) words.
 
 Failures throw =CapnpError=. The =code= field is one of these values.
 
@@ -510,11 +509,6 @@ depthLimit: number | undefined
 maxSegments: number | undefined
 #+end_src
 
-***** capnp.FlatOptions.onRecoverable
-#+begin_src text
-onRecoverable: ((error: RecoverableReadError) => void) | undefined
-#+end_src
-
 **** capnp.Message
 #+begin_src text
 class Message
@@ -570,11 +564,6 @@ capSlots: unknown[] | null
 deferredCopyWords: number | null
 #+end_src
 
-***** capnp.Message.copyOnly
-#+begin_src text
-copyOnly: boolean
-#+end_src
-
 ***** capnp.Message.segmentCount
 #+begin_src text
 segmentCount: number
@@ -587,7 +576,7 @@ segments: Uint8Array<ArrayBufferLike>[]
 
 ***** capnp.Message.root
 #+begin_src text
-root(expected?: "struct" | "text" | "data" | "copy" | "list", elementSize?: number): Ptr
+root(expected?: "struct" | "text" | "data" | "copy" | "list"): Ptr
 #+end_src
 
 ***** capnp.Message.segWords
@@ -603,11 +592,6 @@ readWord(seg: number, word: number): bigint
 ***** capnp.Message.recover
 #+begin_src text
 recover(description: string, location: string): void
-#+end_src
-
-***** capnp.Message.recoverMismatch
-#+begin_src text
-recoverMismatch(code: CapnpErrorCode, description: string, line: number): void
 #+end_src
 
 ***** capnp.Message.copyFlat
@@ -637,12 +621,7 @@ pointerFieldIsNull(m: Message, seg: number, word: number): boolean
 
 **** capnp.decodeWireText
 #+begin_src text
-decodeWireText(list: Ptr, dflt?: string): string
-#+end_src
-
-**** capnp.wireTextBytes
-#+begin_src text
-wireTextBytes(list: Ptr, dflt?: Uint8Array): Uint8Array
+decodeWireText(list: Ptr): string
 #+end_src
 
 **** capnp.Ptr
@@ -772,7 +751,7 @@ getBool(bitOffset: number, dflt?: boolean): boolean
 
 ***** capnp.Ptr.getP
 #+begin_src text
-getP(ptrIndex: number, expected?: "struct" | "text" | "data" | "copy" | "list" | "any", elementSize?: number): Ptr
+getP(ptrIndex: number, expected?: "struct" | "text" | "data" | "copy" | "list" | "any"): Ptr
 #+end_src
 
 ***** capnp.Ptr.getAnyPointer
@@ -792,7 +771,7 @@ readStructPointer(index: number, fallback?: Ptr | null): Ptr
 
 ***** capnp.Ptr.readListPointer
 #+begin_src text
-readListPointer(index: number, fallback?: Ptr | null, elementSize?: number): Ptr
+readListPointer(index: number, fallback?: Ptr | null): Ptr
 #+end_src
 
 ***** capnp.Ptr.adoptDefault
@@ -805,11 +784,6 @@ adoptDefault(fallback: Ptr): Ptr
 isNullP(ptrIndex: number): boolean
 #+end_src
 
-***** capnp.Ptr.pointerTypeP
-#+begin_src text
-pointerTypeP(ptrIndex: number): number
-#+end_src
-
 ***** capnp.Ptr.getp
 #+begin_src text
 getp(ptrIndex: number): Ptr
@@ -818,11 +792,6 @@ getp(ptrIndex: number): Ptr
 ***** capnp.Ptr.getText
 #+begin_src text
 getText(ptrIndex: number, dflt?: string): string
-#+end_src
-
-***** capnp.Ptr.getTextBytes
-#+begin_src text
-getTextBytes(ptrIndex: number, dflt?: Uint8Array): Uint8Array
 #+end_src
 
 ***** capnp.Ptr.getData
@@ -842,7 +811,7 @@ listGetP(index: number, expected?: "struct" | "text" | "data" | "copy"): Ptr
 
 ***** capnp.Ptr.listGetPointerElement
 #+begin_src text
-listGetPointerElement(index: number, expected?: "struct" | "text" | "data" | "copy" | "list" | "any", elementSize?: number): Ptr
+listGetPointerElement(index: number, expected?: "struct" | "text" | "data" | "copy" | "list" | "any"): Ptr
 #+end_src
 
 ***** capnp.Ptr.listGetp
@@ -860,19 +829,9 @@ listGetStruct(index: number): Ptr
 listGetText(index: number): string
 #+end_src
 
-***** capnp.Ptr.listGetTextBytes
-#+begin_src text
-listGetTextBytes(index: number): Uint8Array
-#+end_src
-
 ***** capnp.Ptr.assertListCompat
 #+begin_src text
 assertListCompat(expectedBits: number, expectedPointers: number): void
-#+end_src
-
-***** capnp.Ptr.checkListCompat
-#+begin_src text
-checkListCompat(expectedBits: number, expectedPointers: number): boolean
 #+end_src
 
 ***** capnp.Ptr.listGetU8
@@ -888,11 +847,6 @@ listGetU16(index: number, dflt?: number): number
 ***** capnp.Ptr.listGetU32
 #+begin_src text
 listGetU32(index: number, dflt?: number): number
-#+end_src
-
-***** capnp.Ptr.listGetF32
-#+begin_src text
-listGetF32(index: number, dflt?: number): number
 #+end_src
 
 ***** capnp.Ptr.listGetU64
@@ -923,11 +877,6 @@ listCopyU16(dest: Uint16Array, destIndex?: number): number
 ***** capnp.Ptr.listCopyU32
 #+begin_src text
 listCopyU32(dest: Uint32Array, destIndex?: number): number
-#+end_src
-
-***** capnp.Ptr.listCopyF32
-#+begin_src text
-listCopyF32(dest: Float32Array, destIndex?: number): number
 #+end_src
 
 ***** capnp.Ptr.listCopyU64
@@ -1072,7 +1021,7 @@ getBool(bitOffset: number, dflt?: boolean): boolean
 
 ***** capnp.CapnpPointer.getP
 #+begin_src text
-getP(ptrIndex: number, expected?: "struct" | "text" | "data" | "copy" | "list" | "any", elementSize?: number): Ptr
+getP(ptrIndex: number, expected?: "struct" | "text" | "data" | "copy" | "list" | "any"): Ptr
 #+end_src
 
 ***** capnp.CapnpPointer.getAnyPointer
@@ -1092,7 +1041,7 @@ readStructPointer(index: number, fallback?: Ptr | null): Ptr
 
 ***** capnp.CapnpPointer.readListPointer
 #+begin_src text
-readListPointer(index: number, fallback?: Ptr | null, elementSize?: number): Ptr
+readListPointer(index: number, fallback?: Ptr | null): Ptr
 #+end_src
 
 ***** capnp.CapnpPointer.adoptDefault
@@ -1105,11 +1054,6 @@ adoptDefault(fallback: Ptr): Ptr
 isNullP(ptrIndex: number): boolean
 #+end_src
 
-***** capnp.CapnpPointer.pointerTypeP
-#+begin_src text
-pointerTypeP(ptrIndex: number): number
-#+end_src
-
 ***** capnp.CapnpPointer.getp
 #+begin_src text
 getp(ptrIndex: number): Ptr
@@ -1118,11 +1062,6 @@ getp(ptrIndex: number): Ptr
 ***** capnp.CapnpPointer.getText
 #+begin_src text
 getText(ptrIndex: number, dflt?: string): string
-#+end_src
-
-***** capnp.CapnpPointer.getTextBytes
-#+begin_src text
-getTextBytes(ptrIndex: number, dflt?: Uint8Array): Uint8Array
 #+end_src
 
 ***** capnp.CapnpPointer.getData
@@ -1142,7 +1081,7 @@ listGetP(index: number, expected?: "struct" | "text" | "data" | "copy"): Ptr
 
 ***** capnp.CapnpPointer.listGetPointerElement
 #+begin_src text
-listGetPointerElement(index: number, expected?: "struct" | "text" | "data" | "copy" | "list" | "any", elementSize?: number): Ptr
+listGetPointerElement(index: number, expected?: "struct" | "text" | "data" | "copy" | "list" | "any"): Ptr
 #+end_src
 
 ***** capnp.CapnpPointer.listGetp
@@ -1160,19 +1099,9 @@ listGetStruct(index: number): Ptr
 listGetText(index: number): string
 #+end_src
 
-***** capnp.CapnpPointer.listGetTextBytes
-#+begin_src text
-listGetTextBytes(index: number): Uint8Array
-#+end_src
-
 ***** capnp.CapnpPointer.assertListCompat
 #+begin_src text
 assertListCompat(expectedBits: number, expectedPointers: number): void
-#+end_src
-
-***** capnp.CapnpPointer.checkListCompat
-#+begin_src text
-checkListCompat(expectedBits: number, expectedPointers: number): boolean
 #+end_src
 
 ***** capnp.CapnpPointer.listGetU8
@@ -1188,11 +1117,6 @@ listGetU16(index: number, dflt?: number): number
 ***** capnp.CapnpPointer.listGetU32
 #+begin_src text
 listGetU32(index: number, dflt?: number): number
-#+end_src
-
-***** capnp.CapnpPointer.listGetF32
-#+begin_src text
-listGetF32(index: number, dflt?: number): number
 #+end_src
 
 ***** capnp.CapnpPointer.listGetU64
@@ -1223,11 +1147,6 @@ listCopyU16(dest: Uint16Array, destIndex?: number): number
 ***** capnp.CapnpPointer.listCopyU32
 #+begin_src text
 listCopyU32(dest: Uint32Array, destIndex?: number): number
-#+end_src
-
-***** capnp.CapnpPointer.listCopyF32
-#+begin_src text
-listCopyF32(dest: Float32Array, destIndex?: number): number
 #+end_src
 
 ***** capnp.CapnpPointer.listCopyU64
@@ -1274,11 +1193,6 @@ listGetU16(list: Ptr, index: number, dflt?: number): number
 listGetU32(list: Ptr, index: number, dflt?: number): number
 #+end_src
 
-**** capnp.listGetF32
-#+begin_src text
-listGetF32(list: Ptr, index: number, dflt?: number): number
-#+end_src
-
 **** capnp.listGetU64
 #+begin_src text
 listGetU64(list: Ptr, index: number, dflt?: bigint): bigint
@@ -1307,11 +1221,6 @@ listCopyU16(list: Ptr, dest: Uint16Array, destIndex?: number): number
 **** capnp.listCopyU32
 #+begin_src text
 listCopyU32(list: Ptr, dest: Uint32Array, destIndex?: number): number
-#+end_src
-
-**** capnp.listCopyF32
-#+begin_src text
-listCopyF32(list: Ptr, dest: Float32Array, destIndex?: number): number
 #+end_src
 
 **** capnp.listCopyU64
@@ -1378,21 +1287,6 @@ length: number
 get(index: number): number
 #+end_src
 
-**** capnp.ListViewF32
-#+begin_src text
-interface ListViewF32
-#+end_src
-
-***** capnp.ListViewF32.length
-#+begin_src text
-length: number
-#+end_src
-
-***** capnp.ListViewF32.get
-#+begin_src text
-get(index: number): number
-#+end_src
-
 **** capnp.ListViewU64
 #+begin_src text
 interface ListViewU64
@@ -1453,11 +1347,6 @@ listViewU16(list: Ptr): ListViewU16
 listViewU32(list: Ptr): ListViewU32
 #+end_src
 
-**** capnp.listViewF32
-#+begin_src text
-listViewF32(list: Ptr): ListViewF32
-#+end_src
-
 **** capnp.listViewU64
 #+begin_src text
 listViewU64(list: Ptr): ListViewU64
@@ -1494,7 +1383,7 @@ serializeToFlat(msg: Message): Uint8Array
 
 ** capnp packed.ts
 
-Packed codec. =pack= encodes the bytes it is given. =compactFramed: true= copies reachable objects into one segment and then packs that frame. A one-segment frame with a 16000-byte Data field stays 16024 bytes and 1 segment. Cap'n Proto 1.6.1 =capnp convert binary:packed= uses a 1024-word first segment, so that blob spills. The tool writes 16040 bytes and 2 segments. =unpack(pack(x))= keeps the input bytes when that option is omitted. =unpack= decodes words and does not check the frame. =readPackedFrame= and =readPackedMessage= read one packed message the way Cap'n Proto 1.6.1 =PackedMessageReader= does, with its segment count and traversal limits.
+Packed codec. =pack= encodes the bytes it is given. =compactFramed: true= copies reachable objects into one segment and then packs that frame. A one-segment frame with a 16000-byte Data field stays 16024 bytes and 1 segment. Cap'n Proto 1.4.0 =capnp convert binary:packed= uses a 1024-word first segment, so that blob spills. The tool writes 16040 bytes and 2 segments. =unpack(pack(x))= keeps the input bytes when that option is omitted.
 
 **** capnp.MAX_UNPACKED_WORDS
 #+begin_src text
@@ -1516,46 +1405,6 @@ compactFramed: boolean | undefined
 pack(input: Uint8Array, opts?: PackOptions): Uint8Array
 #+end_src
 
-**** capnp.PackedReadOptions
-#+begin_src text
-interface PackedReadOptions
-#+end_src
-
-***** capnp.PackedReadOptions.offset
-#+begin_src text
-offset: number | undefined
-#+end_src
-
-***** capnp.PackedReadOptions.traversalWords
-#+begin_src text
-traversalWords: number | undefined
-#+end_src
-
-**** capnp.PackedFrame
-#+begin_src text
-interface PackedFrame
-#+end_src
-
-***** capnp.PackedFrame.frame
-#+begin_src text
-frame: Uint8Array<ArrayBufferLike>
-#+end_src
-
-***** capnp.PackedFrame.end
-#+begin_src text
-end: number
-#+end_src
-
-**** capnp.readPackedFrame
-#+begin_src text
-readPackedFrame(input: Uint8Array, opts?: PackedReadOptions): PackedFrame
-#+end_src
-
-**** capnp.readPackedMessage
-#+begin_src text
-readPackedMessage(input: Uint8Array, opts?: PackedReadOptions & { depthLimit?: number; }): Message
-#+end_src
-
 **** capnp.unpack
 #+begin_src text
 unpack(input: Uint8Array, opts?: { maxWords?: number; }): Uint8Array
@@ -1563,7 +1412,7 @@ unpack(input: Uint8Array, opts?: { maxWords?: number; }): Uint8Array
 
 ** capnp canonical.ts
 
-Canonical form is one raw segment that starts at the root pointer, with no segment table. =canonicalize= requires a struct root and throws =KIND= for a list or capability root. =isCanonical= reports whether a message already has that shape. It returns false for an empty message. Without =limits=, =canonicalize= reads with the message's nesting limit and charges the words it reads to the message's traversal budget. With =limits=, it reads with a fresh budget of those limits and leaves the message's budget alone.
+Canonical form is one raw segment that starts at the root pointer, with no segment table. =canonicalize= requires a struct root and throws =KIND= for a list or capability root. =isCanonical= reports whether a message already has that shape. It returns false for an empty message.
 
 **** capnp.canonicalize
 #+begin_src text
@@ -1583,36 +1432,6 @@ messageFromRawSegment(raw: Uint8Array, limits?: { traversalWords?: number; depth
 **** capnp.isCanonical
 #+begin_src text
 isCanonical(message: Message): boolean
-#+end_src
-
-** capnp size.ts
-
-Message sizes as Cap'n Proto 1.6.1 counts them. =totalSize(ptr)= is C++ =AnyStruct::Reader::totalSize()= for a struct and =AnyList::Reader::totalSize()= for a list. It charges the words it reads to the message's traversal budget and gives the counted words back. =targetSize(message)= is =getRoot<AnyPointer>().targetSize()=, and =targetSize(ptr, i)= reads pointer field =i= of a struct or element =i= of a pointer list. =targetSize= gives nothing back. A struct list counts the size of its elements rather than its claimed word count. Far pointer landing pads are charged and not counted. A non-null pointer past the nesting limit throws =Message is too deeply-nested.=
-
-**** capnp.targetSize
-#+begin_src text
-targetSize(message: Message): MessageSize
-targetSize(parent: Ptr, index: number): MessageSize
-#+end_src
-
-**** capnp.totalSize
-#+begin_src text
-totalSize(value: Ptr): MessageSize
-#+end_src
-
-**** capnp.MessageSize
-#+begin_src text
-interface MessageSize
-#+end_src
-
-***** capnp.MessageSize.wordCount
-#+begin_src text
-wordCount: number
-#+end_src
-
-***** capnp.MessageSize.capCount
-#+begin_src text
-capCount: number
 #+end_src
 
 ** capnp builder.ts
@@ -2019,16 +1838,6 @@ setBool(bitOffset: number, value: boolean, dflt?: boolean): void
 slot(ptrIndex: number): BuilderPointer
 #+end_src
 
-***** capnp.StructBuilder.getU16
-#+begin_src text
-getU16(byteOffset: number, dflt?: number): number
-#+end_src
-
-***** capnp.StructBuilder.isNullP
-#+begin_src text
-isNullP(ptrIndex: number): boolean
-#+end_src
-
 ***** capnp.StructBuilder.disown
 #+begin_src text
 disown(ptrIndex: number): Orphan
@@ -2092,25 +1901,6 @@ initPrimList(ptrIndex: number, esize: number, count: number, itemBytes: number, 
 ***** capnp.StructBuilder.nextElement
 #+begin_src text
 nextElement(): StructBuilder
-#+end_src
-
-** capnp blob.ts
-
-Text and Data writers for any pointer slot of a builder. =writeText= stores UTF-8 and the NUL, =writeTextBytes= stores the given bytes and the NUL, and =writeData= stores the bytes alone. A slot is a struct pointer field from =StructBuilder.slot= or an element of =StructBuilder.initPointerList= reached with =add(i)=, so a List(Text) is built with one call per element. Writing a slot first zeroes the object it pointed to.
-
-**** capnp.writeText
-#+begin_src text
-writeText(slot: BuilderPointer, text: string): void
-#+end_src
-
-**** capnp.writeTextBytes
-#+begin_src text
-writeTextBytes(slot: BuilderPointer, bytes: Uint8Array): void
-#+end_src
-
-**** capnp.writeData
-#+begin_src text
-writeData(slot: BuilderPointer, bytes: Uint8Array): void
 #+end_src
 
 ** capnp copy.ts
@@ -4425,11 +4215,6 @@ static fromCapability(v: DynamicCapabilityClient): DynamicValueReader
 static fromAnyPointer(v: Ptr): DynamicValueReader
 #+end_src
 
-***** capnp.DynamicValueReader.fromAnyPointerField
-#+begin_src text
-static fromAnyPointerField(parent: Ptr, index: number): DynamicValueReader
-#+end_src
-
 ***** capnp.DynamicValueReader.fromConst
 #+begin_src text
 static fromConst(constant: ConstSchema): DynamicValueReader
@@ -4563,11 +4348,6 @@ asList(): DynamicListReader
 ***** capnp.DynamicValueReader.asCapability
 #+begin_src text
 asCapability(): DynamicCapabilityClient
-#+end_src
-
-***** capnp.DynamicValueReader.getPointerType
-#+begin_src text
-getPointerType(): number
 #+end_src
 
 ***** capnp.DynamicValueReader.asAnyPointer
@@ -4805,11 +4585,6 @@ ptr: Ptr
 getSchema(): StructSchema
 #+end_src
 
-***** capnp.DynamicStructReader.totalSize
-#+begin_src text
-totalSize(): MessageSize
-#+end_src
-
 ***** capnp.DynamicStructReader.which
 #+begin_src text
 which(): StructField | null
@@ -4853,11 +4628,6 @@ getSchema(): StructSchema
 ***** capnp.DynamicStructBuilder.asReader
 #+begin_src text
 asReader(): DynamicStructReader
-#+end_src
-
-***** capnp.DynamicStructBuilder.totalSize
-#+begin_src text
-totalSize(): MessageSize
 #+end_src
 
 ***** capnp.DynamicStructBuilder.which
@@ -5323,12 +5093,12 @@ splitTextMessages(input: string): string[]
 JSON codec matching =capnp/compat/json.h=. =encodeJson= applies =$Json= annotations unless =annotations= is false. =decodeJson= rejects a document whose nesting exceeds =maxNestingDepth=, which defaults to =DEFAULT_DEPTH_LIMIT=. Unknown fields are ignored. =decodeJson= of a KitchenSink object that adds extra and nope to title Note gives the same bytes as title Note alone. =encodeJson= of that message matches =encodeJson= of title Note alone. Setting =rejectUnknownFields= throws =CapnpError= with code =JSON=.
 
 64 nested objects decode through =JsonCodec.decodeRaw=.
-65 nested objects throw =CapnpError= with code =DEPTH= and message =expected ++nestingDepth <= maxNestingDepth [65 <= 64]; JSON message nested too deeply.=, the C++ 1.6.1 text.
+65 nested objects throw =CapnpError= with code =DEPTH= and message =JSON message nested too deeply=.
 64 nested arrays decode.
 65 nested arrays throw the same error.
 The default cap is =DEFAULT_DEPTH_LIMIT=, which is 64.
 =decodeJson=, =JsonCodec.decode=, =JsonCodec.decodeStruct=, and =JsonCodec.decodeValue= call =decodeRaw=.
-=JsonCodecOptions.maxNestingDepth= and =JsonCodec.setMaxNestingDepth= set the cap. =Infinity= is no limit. Any other value that is not a whole number from 0 to =Number.MAX_SAFE_INTEGER= throws =CapnpError= with code =ARG= before anything is decoded.
+=JsonCodecOptions.maxNestingDepth= and =JsonCodec.setMaxNestingDepth= set the cap.
 =maxNestingDepth= 3 accepts 3 nested objects and rejects 4.
 The accepted text is ={"a":{"b":{"c":1}}}=.
 The rejected text is ={"a":{"b":{"c":{"d":1}}}}=.
@@ -5360,14 +5130,9 @@ JSON_BASE64_ANNOTATION_ID: 15553314650553925195n
 JSON_HEX_ANNOTATION_ID: 17321374333517809589n
 #+end_src
 
-**** capnp.JSON_VALUE_TYPE_ID
-#+begin_src text
-JSON_VALUE_TYPE_ID: 11815888814287216003n
-#+end_src
-
 **** capnp.JsonAst
 #+begin_src text
-type JsonAst = { readonly which: "null"; } | { readonly which: "boolean"; readonly value: boolean; } | { readonly which: "number"; readonly value: number; } | { readonly which: "string"; readonly value: string; readonly bytes?: Uint8Array; } | { readonly which: "array"; readonly value: readonly JsonAst[]; } | { readonly which: "object"; readonly value: readonly { readonly name: string; readonly value: JsonAst; readonly nameBytes?: Uint8Array; }[]; } | { readonly which: "call"; readonly fn: string; readonly params: readonly JsonAst[]; } | { readonly which: "raw"; readonly value: string; }
+type JsonAst = { readonly which: "null"; } | { readonly which: "boolean"; readonly value: boolean; } | { readonly which: "number"; readonly value: number; } | { readonly which: "string"; readonly value: string; readonly bytes?: Uint8Array; } | { readonly which: "array"; readonly value: readonly JsonAst[]; } | { readonly which: "object"; readonly value: readonly { readonly name: string; readonly value: JsonAst; }[]; } | { readonly which: "call"; readonly fn: string; readonly params: readonly JsonAst[]; } | { readonly which: "raw"; readonly value: string; }
 #+end_src
 
 **** capnp.JsonCustomHandler
@@ -5550,16 +5315,6 @@ decodeValue(input: string | JsonAst, type: Type, builder?: MessageBuilder): Dyna
 _encodeFieldAst(field: StructField, value: DynamicValueReader): JsonAst
 #+end_src
 
-***** capnp.JsonCodec._jsonValueToAst
-#+begin_src text
-_jsonValueToAst(value: DynamicStructReader): JsonAst
-#+end_src
-
-***** capnp.JsonCodec._jsonValueFromAst
-#+begin_src text
-_jsonValueFromAst(input: JsonAst, output: DynamicStructBuilder): void
-#+end_src
-
 ***** capnp.JsonCodec._encodeValueAst
 #+begin_src text
 _encodeValueAst(input: DynamicValueReader, type: Type): JsonAst
@@ -5598,293 +5353,6 @@ decodeJson(input: string | Uint8Array, schema: StructSchema, opts?: { annotation
 **** capnp.splitJsonMessages
 #+begin_src text
 splitJsonMessages(input: string): string[]
-#+end_src
-
-** capnp list-builder.ts
-
-**** capnp.ListShape
-#+begin_src text
-interface ListShape
-#+end_src
-
-***** capnp.ListShape.esize
-#+begin_src text
-esize: number
-#+end_src
-
-***** capnp.ListShape.dwords
-#+begin_src text
-dwords: number | undefined
-#+end_src
-
-***** capnp.ListShape.pwords
-#+begin_src text
-pwords: number | undefined
-#+end_src
-
-***** capnp.ListShape.element
-#+begin_src text
-element: ListShape | undefined
-#+end_src
-
-**** capnp.ListBuilder
-#+begin_src text
-class ListBuilder
-#+end_src
-
-***** capnp.ListBuilder.init
-#+begin_src text
-static init(sb: StructBuilder, ptrIndex: number, shape: ListShape, count: number): ListBuilder
-#+end_src
-
-***** capnp.ListBuilder.open
-#+begin_src text
-static open(sb: StructBuilder, ptrIndex: number, shape: ListShape, dflt?: Ptr | null): ListBuilder
-#+end_src
-
-***** capnp.ListBuilder.initAt
-#+begin_src text
-static initAt(slot: BuilderPointer, shape: ListShape, count: number): ListBuilder
-#+end_src
-
-***** capnp.ListBuilder.openAt
-#+begin_src text
-static openAt(slot: BuilderPointer, shape: ListShape, dflt?: Ptr | null): ListBuilder
-#+end_src
-
-***** capnp.ListBuilder.builder
-#+begin_src text
-builder: MessageBuilder
-#+end_src
-
-***** capnp.ListBuilder.shape
-#+begin_src text
-shape: ListShape
-#+end_src
-
-***** capnp.ListBuilder.seg
-#+begin_src text
-seg: number
-#+end_src
-
-***** capnp.ListBuilder.word
-#+begin_src text
-word: number
-#+end_src
-
-***** capnp.ListBuilder.esize
-#+begin_src text
-esize: number
-#+end_src
-
-***** capnp.ListBuilder.count
-#+begin_src text
-count: number
-#+end_src
-
-***** capnp.ListBuilder.elemDwords
-#+begin_src text
-elemDwords: number
-#+end_src
-
-***** capnp.ListBuilder.elemPwords
-#+begin_src text
-elemPwords: number
-#+end_src
-
-***** capnp.ListBuilder.size
-#+begin_src text
-size(): number
-#+end_src
-
-***** capnp.ListBuilder.length
-#+begin_src text
-length: number
-#+end_src
-
-***** capnp.ListBuilder.asReader
-#+begin_src text
-asReader(): Ptr
-#+end_src
-
-***** capnp.ListBuilder.getBool
-#+begin_src text
-getBool(index: number): boolean
-#+end_src
-
-***** capnp.ListBuilder.setBool
-#+begin_src text
-setBool(index: number, value: boolean): void
-#+end_src
-
-***** capnp.ListBuilder.getI8
-#+begin_src text
-getI8(index: number): number
-#+end_src
-
-***** capnp.ListBuilder.getU8
-#+begin_src text
-getU8(index: number): number
-#+end_src
-
-***** capnp.ListBuilder.setI8
-#+begin_src text
-setI8(index: number, value: number): void
-#+end_src
-
-***** capnp.ListBuilder.setU8
-#+begin_src text
-setU8(index: number, value: number): void
-#+end_src
-
-***** capnp.ListBuilder.getI16
-#+begin_src text
-getI16(index: number): number
-#+end_src
-
-***** capnp.ListBuilder.getU16
-#+begin_src text
-getU16(index: number): number
-#+end_src
-
-***** capnp.ListBuilder.setI16
-#+begin_src text
-setI16(index: number, value: number): void
-#+end_src
-
-***** capnp.ListBuilder.setU16
-#+begin_src text
-setU16(index: number, value: number): void
-#+end_src
-
-***** capnp.ListBuilder.getI32
-#+begin_src text
-getI32(index: number): number
-#+end_src
-
-***** capnp.ListBuilder.getU32
-#+begin_src text
-getU32(index: number): number
-#+end_src
-
-***** capnp.ListBuilder.setI32
-#+begin_src text
-setI32(index: number, value: number): void
-#+end_src
-
-***** capnp.ListBuilder.setU32
-#+begin_src text
-setU32(index: number, value: number): void
-#+end_src
-
-***** capnp.ListBuilder.getI64
-#+begin_src text
-getI64(index: number): bigint
-#+end_src
-
-***** capnp.ListBuilder.getU64
-#+begin_src text
-getU64(index: number): bigint
-#+end_src
-
-***** capnp.ListBuilder.setI64
-#+begin_src text
-setI64(index: number, value: bigint): void
-#+end_src
-
-***** capnp.ListBuilder.setU64
-#+begin_src text
-setU64(index: number, value: bigint): void
-#+end_src
-
-***** capnp.ListBuilder.getF32
-#+begin_src text
-getF32(index: number): number
-#+end_src
-
-***** capnp.ListBuilder.setF32
-#+begin_src text
-setF32(index: number, value: number): void
-#+end_src
-
-***** capnp.ListBuilder.getF64
-#+begin_src text
-getF64(index: number): number
-#+end_src
-
-***** capnp.ListBuilder.setF64
-#+begin_src text
-setF64(index: number, value: number): void
-#+end_src
-
-***** capnp.ListBuilder.getStruct
-#+begin_src text
-getStruct(index: number): StructBuilder
-#+end_src
-
-***** capnp.ListBuilder.getText
-#+begin_src text
-getText(index: number): string
-#+end_src
-
-***** capnp.ListBuilder.getTextBytes
-#+begin_src text
-getTextBytes(index: number): Uint8Array
-#+end_src
-
-***** capnp.ListBuilder.setText
-#+begin_src text
-setText(index: number, value: string): void
-#+end_src
-
-***** capnp.ListBuilder.setTextBytes
-#+begin_src text
-setTextBytes(index: number, value: Uint8Array): void
-#+end_src
-
-***** capnp.ListBuilder.getData
-#+begin_src text
-getData(index: number): Uint8Array
-#+end_src
-
-***** capnp.ListBuilder.setData
-#+begin_src text
-setData(index: number, value: Uint8Array): void
-#+end_src
-
-***** capnp.ListBuilder.initData
-#+begin_src text
-initData(index: number, size: number): Uint8Array
-#+end_src
-
-***** capnp.ListBuilder.setPointer
-#+begin_src text
-setPointer(index: number, value: Ptr): void
-#+end_src
-
-***** capnp.ListBuilder.initList
-#+begin_src text
-initList(index: number, count: number): ListBuilder
-#+end_src
-
-***** capnp.ListBuilder.getList
-#+begin_src text
-getList(index: number): ListBuilder
-#+end_src
-
-***** capnp.ListBuilder.isNull
-#+begin_src text
-isNull(index: number): boolean
-#+end_src
-
-***** capnp.ListBuilder.disown
-#+begin_src text
-disown(index: number): Orphan
-#+end_src
-
-***** capnp.ListBuilder.adopt
-#+begin_src text
-adopt(index: number, orphan: Orphan): void
 #+end_src
 
 * @haozeke/capnp/cli
@@ -6153,7 +5621,7 @@ type RequestedFileAst = { id: bigint; filename: string; imports?: RequestedFileI
 
 ** capnpc-ts emit.ts
 
-TypeScript module emit. Each list field gets =initX=, =getXBuilder=, =setX= from an array or a reader, =hasX=, =disownX= and =adoptX=, as C++ 1.6.1 generates them.
+TypeScript module emit. Generated list helpers cover composite structs and Text elements. Primitive-list and pointer-list element builders are left to =StructBuilder=.
 
 **** capnpc-ts.emitFromAst
 #+begin_src text

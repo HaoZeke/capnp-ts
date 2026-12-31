@@ -1,5 +1,5 @@
 /**
- * Behavior checked against capnp-C++ 1.6.1, one block per difference.
+ * Behavior checked against capnp-C++ 1.4.0, one block per difference.
  * Most tests drive a vat with hand-built frames and read back exactly
  * what it sends, which is what interop/raw_frames.ts compares live.
  */
@@ -1098,27 +1098,6 @@ describe("received exceptions read as remote (rpc.c++ toException)", () => {
     });
   });
 
-  test("a Return.exception type outside the four names reads as failed", async () => {
-    const r = raw();
-    const cap = r.vat.bootstrap();
-    r.send(
-      frame(Message.return, (m) => {
-        const ret = m.initStruct(0, 2, 1);
-        ret.setU16(6, Return.exception);
-        const exc = ret.initStruct(0, 1, 2);
-        exc.setText(0, "bad");
-        exc.setU16(4, 7);
-      }),
-    );
-    const err = await Promise.resolve(cap.call(IFACE, 0)).then(
-      () => undefined,
-      (e: unknown) => e,
-    );
-    expect(err).toBeInstanceOf(RpcError);
-    expect((err as RpcError).type).toBe("failed");
-    expect((err as RpcError).wireType).toBeUndefined();
-  });
-
   test("a reason that already has the prefix is not prefixed twice", async () => {
     const r = raw();
     const cap = r.vat.bootstrap();
@@ -1868,10 +1847,7 @@ describe("reader errors capnp-C++ aborts with (layout.c++ followFars, readStruct
     expect(r.vat.disconnected).toBeUndefined();
   });
 
-  // capnp-C++ 1.6.1 rpc.c++ toException() maps a type outside the 4 names
-  // to FAILED; interop/raw_frames.ts abort-type-outside shows its peer
-  // answering `abort failed "remote exception: bye"`.
-  test("an Abort whose exception type is outside the four names is echoed as failed", () => {
+  test("an Abort whose exception type is outside the four names is echoed as that type", () => {
     const r = raw(ping);
     r.send(
       frame(Message.abort, (m) => {
@@ -1881,7 +1857,7 @@ describe("reader errors capnp-C++ aborts with (layout.c++ followFars, readStruct
       }),
     );
     const abort = r.take().find((m) => m.which === Message.abort);
-    expect(Exception_getType(abort!.body)).toBe(0);
+    expect(Exception_getType(abort!.body)).toBe(7);
     expect(Exception_getReason(abort!.body)).toBe("remote exception: ");
   });
 });

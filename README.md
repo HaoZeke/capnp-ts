@@ -15,7 +15,7 @@ where claimed.
 **Status:** `0.3.0`. Runtime ships a message reader, stream
 framing, multi-segment builder, packed codec, canonical form, orphans,
 deep-copy, and list upgrade/downgrade views. Packed and canonical match
-Cap'n C++ 1.6.1 AddressBook goldens **byte-for-byte** (see
+Cap'n C++ 1.4.0 AddressBook goldens **byte-for-byte** (see
 [`addressbook.bin`](packages/runtime/test/golden/addressbook.bin),
 288 B, then `addressbook.packed.bin` 151 B,
 `addressbook.canonical.bin` 272 B; proven by `packed.test.ts` and
@@ -39,7 +39,7 @@ wrapper, and not Cap'n Web.
 [Getting started](https://capnp-ts.rgoswami.me/getting-started) |
 [Usage](https://capnp-ts.rgoswami.me/usage) |
 [API reference](https://capnp-ts.rgoswami.me/reference) |
-[Cap'n Proto 1.6.1 parity](https://capnp-ts.rgoswami.me/parity) |
+[Cap'n Proto 1.4.0 parity](https://capnp-ts.rgoswami.me/parity) |
 [Contributing](https://capnp-ts.rgoswami.me/contributing) |
 [RPC](https://capnp-ts.rgoswami.me/rpc) |
 [Citing and badges](https://capnp-ts.rgoswami.me/citing.html) |
@@ -61,7 +61,7 @@ Security: [SECURITY.md](SECURITY.md).
 - Multi-segment `MessageBuilder` arena with far / double-far pointer paths
 - Same-message orphan `disown` / `adopt`; cross-message `deepCopyPtr` / `structSetP`
 - `Orphan.dispose()` zeros an orphan that was never adopted, the way Cap'n
-  Proto C++ 1.6.1 does when an orphan is dropped. It zeros the object body and
+  Proto C++ 1.4.0 does when an orphan is dropped. It zeros the object body and
   its children. It zeros far landing pads. It releases a capability the orphan
   holds. A second dispose() after one that returned does nothing. When
   dispose() throws, the orphan stays alive and isNull stays false. dispose()
@@ -73,7 +73,7 @@ Security: [SECURITY.md](SECURITY.md).
   `DynamicOrphan`, schema-evolution defaults and list up/downgrade)
 - `capnpc-ts` emits schema `Field.defaultValue` into scalar and Text/Data
   getters; generated scalar setters use the same XOR defaults
-- Packed codec (`pack` / `unpack`) byte-identical to Cap'n C++ 1.6.1 on
+- Packed codec (`pack` / `unpack`) byte-identical to Cap'n C++ 1.4.0 on
   AddressBook (`pack(addressbook.bin) == addressbook.packed.bin`, 151 B)
 - Canonical form (`canonicalize` / `canonicalizeFlat`) byte-identical to
   `capnp convert binary:canonical` on AddressBook
@@ -96,7 +96,7 @@ Security: [SECURITY.md](SECURITY.md).
   `decodeJson` and `JsonCodec.decode` accept 64 nested objects.
   `maxNestingDepth` defaults to `DEFAULT_DEPTH_LIMIT`, which is 64.
   65 nested objects throw `CapnpError` with code `DEPTH` and the message
-  `expected ++nestingDepth <= maxNestingDepth [65 <= 64]; JSON message nested too deeply.`, as in Cap'n Proto C++ 1.6.1.
+  `JSON message nested too deeply`.
   64 nested arrays pass that depth check and then throw `CapnpError` with code `JSON` and the message `expected JSON object`.
   65 nested arrays throw that same `DEPTH` error.
 - `capnp-ts` CLI (`packages/runtime/bin/capnp-ts.mjs`, `@haozeke/capnp/cli`)
@@ -114,12 +114,12 @@ Security: [SECURITY.md](SECURITY.md).
   `which`, Text/Data setters, shape-aware struct, group, and `List(Struct)`
   initializers, List(Text) via `listGetText`, u64probe-safe `getU64`/`bigint`)
 
-Generated modules cover structs and groups. They cover unions and enums. They cover constants and interfaces. Each list field gets `Len` and `At` readers and the `init`, `getXBuilder`, `set`, `has`, `disown` and `adopt` accessors that C++ 1.6.1 generates, through a `ListBuilder`. Every other pointer field gets `has`, `disown` and `adopt` as well.
+Generated modules cover structs and groups. They cover unions and enums. They cover constants and interfaces. They cover `List(Struct)` init and `List(Text)` readers. Primitive-list and pointer-list element builders stay on `StructBuilder`.
 
 `@haozeke/capnp-rpc` is the vat: levels 1 and 3, the level 2 `Persistent`
 interface as capnp-C++ has it, with promises, pipelining, Resolve and
 embargo, cancellation, streaming flow control and membranes. Incoming
-`Join` is echoed as unimplemented, matching capnp-C++ 1.6.1. It runs
+`Join` is echoed as unimplemented, matching capnp-C++ 1.4. It runs
 against a live capnp-C++ peer in both directions
 (`interop/run_rpc_interop.sh`); see [docs/orgmode/rpc.org](docs/orgmode/rpc.org).
 
@@ -133,7 +133,7 @@ present. Do not treat this table as a green checklist for unbuilt work.
 |---------|---------|-----------|---------------|-------------|----------|
 | Wire format read (struct/list/far/cap) | yes | yes | yes | yes | **yes** (struct/list/far/double-far/cap; AddressBook + hand fixtures) |
 | Stream framing | yes | yes | yes | yes | **yes** (`fromFlat` / `viewFlat` / `serializeToFlat` / `frameSegments`) |
-| Packed codec | yes | yes | yes | yes | **yes** (C++ 1.6.1 `0xff` fewer-than-two-zeros heuristic; AddressBook golden) |
+| Packed codec | yes | yes | yes | yes | **yes** (C++ 1.4.0 `0xff` fewer-than-two-zeros heuristic; AddressBook golden) |
 | Zero-copy reads from caller buffer | yes | yes | yes | yes | **yes** (`Message.viewFlat`) |
 | Traversal and depth limits | no | yes | yes | yes | **yes** (8 Mi words and depth 64. A far hop stays at the current level. The struct reached after the far pointer costs one level.) |
 | Schema-evolution reads (defaults past end, list up/downgrade) | partial | yes | yes | yes | **yes** (Void upgrade + Bool refuse per encoding.html; prim/pointer upgrade; composite downgrade; cross-width primitive demotion matrix) |
@@ -146,11 +146,11 @@ present. Do not treat this table as a green checklist for unbuilt work.
 | RPC membranes (`capnp/membrane.h`) | no | yes | not audited | not audited | **yes** (`membrane`, `reverseMembrane`, `MembranePolicy`, revocation, redirect, unwrap on return; checked over a C++ peer and C++'s `membrane-test.c++` suite ported) |
 | RPC level 2: persistence | no | `Persistent` interface only (no restore) | not audited | not audited | **`Persistent` interface only, as C++** (`savePersistent`, `servePersistent`; no SturdyRef registry, `ObsoleteSave`/`ObsoleteDelete` answered Unimplemented) |
 | RPC level 3: three-party handoff | no | no (answers Unimplemented) | not audited | claims yes | **yes, beyond C++** (both halves with `Accept.embargo`, over `rpc-threeparty.capnp`; tested between instances of this vat, no C++ peer exists to test against) |
-| RPC level 4: `Join` | no | no (answers Unimplemented) | no | claims yes | **no** (echoes `unimplemented`, matching C++ 1.6.1, with or without a `Vat`) |
+| RPC level 4: `Join` | no | no (answers Unimplemented) | no | claims yes | **no** (echoes `unimplemented`, matching C++ 1.4.0, with or without a `Vat`) |
 | RPC tail calls (`sendResultsTo.yourself`) | no | yes | not audited | not audited | **yes** (both directions: sends `sendResultsTo.yourself` + `takeFromOtherQuestion` via `CallContext.tailCall` and promise forwarding, receives and claims them; checked against C++) |
 | Interop with pycapnp (decode/encode same schema frames) | n/a | wraps C++ | n/a | n/a | **yes** (AddressBook + calculator; `packages/runtime/test/pycapnp-interop.test.ts`) |
 
-The serialization bar is Cap'n C++ 1.6.1 (`capnp encode` /
+The serialization bar is Cap'n C++ 1.4.0 (`capnp encode` /
 `convert binary:packed` / `binary:canonical`) plus the same AddressBook and
 calculator Expression samples used by fortran/janet. Goldens are regenerated
 by `scripts/gen-sample-fixtures.sh` / `bun run fixtures` and checked in under
@@ -291,7 +291,7 @@ $ npm install
 $ bun install
 $ bun run build
 $ bash scripts/install-capnproto.sh
-$ export PATH="$HOME/.local/capnproto-1.6.1/bin:$PATH"
+$ export PATH="$HOME/.local/capnproto-1.4.0/bin:$PATH"
 $ bun run test
 ```
 
@@ -311,7 +311,7 @@ $ .venv-pycapnp/bin/python scripts/pycapnp_interop.py write-all
 $ CAPNP_REQUIRE_PYCAPNP=1 bun test --timeout 10000 packages/runtime/test/pycapnp-interop.test.ts
 ```
 
-Toolchain for fixture regen (Cap'n CLI 1.6.*) via [pixi](https://pixi.sh):
+Toolchain for fixture regen (Cap'n CLI 1.4.*) via [pixi](https://pixi.sh):
 
 ```console
 $ pixi install
@@ -404,11 +404,8 @@ frame's first segment has a word and a packed zero run runs past the end
 of the frame. A packed message with a partial trailing tag yields the first
 message. Pass `{ compactFramed: true }` to copy reachable objects into one segment
 and then pack that frame. A one-segment frame with a 16000-byte Data field
-stays 16024 bytes and 1 segment. Cap'n Proto 1.6.1 `capnp convert binary:packed`
+stays 16024 bytes and 1 segment. Cap'n Proto 1.4.0 `capnp convert binary:packed`
 uses a 1024-word first segment, so that blob spills. The tool writes 16040 bytes and 2 segments.
-`readPackedFrame(bytes)` and `readPackedMessage(bytes)` read one packed
-message as C++ `PackedMessageReader` reads it, and reject the inputs it
-rejects. `unpack` stays a raw word decoder.
 
 Dynamic reflection, text format, JSON codec, and `capnp-ts` CLI:
 
@@ -435,7 +432,7 @@ $ ./packages/runtime/bin/capnp-ts.mjs convert binary:json schema/addressbook.cap
 $ ./packages/runtime/bin/capnp-ts.mjs eval schema/dynamic-kitchen.capnp extremeConst.matrix[0][1]
 ```
 
-Regenerate goldens (needs system `capnp` 1.6.*):
+Regenerate goldens (needs system `capnp` 1.4.*):
 
 ```console
 $ ./scripts/gen-sample-fixtures.sh
@@ -471,7 +468,7 @@ packages/codegen/   @haozeke/capnpc-ts plugin (typed readers and builders)
 packages/rpc/       @haozeke/capnp-rpc vat (levels 1-3, streaming, membranes)
 schema/             addressbook, calculator Expression, u64probe, rpc
 scripts/            fixture regen and release checks against capnp CLI
-interop/            live capnp-C++ 1.6.1 RPC peer + live c-capnproto builder
+interop/            live capnp-C++ 1.4.0 RPC peer + live c-capnproto builder
 docs/orgmode/       architecture and RPC notes
 examples/           pi-admit-harness (Message.fromFlat Alice/Bob dogfood)
 ```
@@ -493,7 +490,7 @@ examples/           pi-admit-harness (Message.fromFlat Alice/Bob dogfood)
 | Fortran | [capnp-fortran](https://github.com/HaoZeke/capnp-fortran) | Serialization + RPC parity bar |
 | Janet | [capnp-janet](https://github.com/HaoZeke/capnp-janet) | Ship lessons (`List(Text)` C=6, pack 0xff) |
 | C | [c-capnproto](https://github.com/HaoZeke/c-capnproto) | Same builder bytes in one segment (`interop/run_c_twin.sh`); shares `schema/rpc-threeparty.capnp` |
-| Spec CLI | Cap'n C++ 1.6.1 `capnp` | encode / packed / canonical oracle |
+| Spec CLI | Cap'n C++ 1.4.0 `capnp` | encode / packed / canonical oracle |
 
 Shared AddressBook schema id: `@0x9eb32e19f86ee174`.
 

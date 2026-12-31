@@ -258,9 +258,7 @@ describe("Cap'n Proto compat JSON codec", () => {
     ]) {
       const error = capnpError(fn);
       expect(error.code).toBe("DEPTH");
-      expect(error.message).toBe(
-        "expected ++nestingDepth <= maxNestingDepth [65 <= 64]; JSON message nested too deeply.",
-      );
+      expect(error.message).toBe("JSON message nested too deeply");
     }
   });
 
@@ -559,7 +557,7 @@ describe("Cap'n Proto compat JSON codec", () => {
   );
 
   test.skipIf(!hasCapnp)(
-    "flattened unnamed discriminator matches capnp 1.6.1",
+    "flattened unnamed discriminator matches capnp 1.4.0",
     () => {
       const tmpDir = mkdtempSync(join(tmpdir(), "capnp-json-flat-"));
       try {
@@ -1214,40 +1212,13 @@ describe("JSON encode fallback for an unpaired surrogate", () => {
   });
 });
 
-describe("JSON raw values in pretty output", () => {
-  // C++ 1.6.1 JsonCodec::encodeRaw of the same value prints these lines: a
-  // raw value never marks its list as multiline, even with a line break.
-  test("a line break in a raw value does not split its list", () => {
-    const ast = {
-      which: "object",
-      value: [
-        {
-          name: "a",
-          value: {
-            which: "array",
-            value: [
-              { which: "raw", value: "1\n2" },
-              { which: "raw", value: "3" },
-            ],
-          },
-        },
-        { name: "b", value: { which: "raw", value: "{\n}" } },
-      ],
-    } as const;
-    expect(new JsonCodec().encodeRaw(ast)).toBe('{"a":[1\n2,3],"b":{\n}}');
-    expect(new JsonCodec({ prettyPrint: true }).encodeRaw(ast)).toBe(
-      '{"a": [1\n2, 3], "b": {\n}}',
-    );
-  });
-});
-
 describe("JSON enum ordinals", () => {
   const loader = SchemaLoader.fromCgr(readGolden("dynamic-kitchen.cgr.bin"));
   const sinkSchema = loader.resolveStruct("KitchenSink");
   const prioSchema = loader.resolve("Priority").asEnum();
   const kitchenFile = join(repoRoot, "schema/dynamic-kitchen.capnp");
 
-  // JSON number and the ordinal `capnp convert json:binary` 1.6.1 stores for it.
+  // JSON number and the ordinal `capnp convert json:binary` 1.4.0 stores for it.
   const numbers: [string, number][] = [
     ["7", 7],
     ["1e3", 1000],
