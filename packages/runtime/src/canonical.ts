@@ -25,6 +25,7 @@ import {
   WireKind,
 } from "./kinds.ts";
 import { Message, Ptr, pointerFieldIsNull } from "./message.ts";
+import { recoverReadError } from "./recover.ts";
 import { countChildren } from "./size.ts";
 import {
   wpCompositeElementCount,
@@ -189,16 +190,19 @@ function copyPtrToWord(
   depth: number,
 ): void {
   if (depth > src.msg.depthLimit) {
-    throw new CapnpError("DEPTH", "canonical copy depth exceeded");
+    copyFailed(b, slotWord, src, new CapnpError("DEPTH", "canonical copy depth exceeded"));
+    return;
   }
   if (src.kind === PtrKind.Null) {
     b.storeWord(slotWord, 0n);
     return;
   }
   if (src.kind === PtrKind.Cap) {
-    throw new CopyOnly(
-      new CapnpError("CANONICAL", "Cannot create a canonical message with a capability"),
-    );
+    const err = new CapnpError("CANONICAL", "Cannot create a canonical message with a capability");
+    if (src.msg.onRecoverable === undefined) throw new CopyOnly(err);
+    src.msg.recover(err.message, "capnp/layout.c++:2086");
+    b.storeWord(slotWord, 0n);
+    return;
   }
   if (src.kind === PtrKind.List) {
     writeListToSlot(b, slotWord, src, depth);
@@ -218,7 +222,7 @@ function copyPtrToWord(
     for (let k = 0; k < np; k++) {
       const cslot = body + nd + k;
       if (k < src.pwords) {
-        copyPtrToWord(b, cslot, src.getP(k, "copy"), depth + 1);
+        copyChild(b, cslot, src, k, false, depth + 1);
       } else {
         b.storeWord(cslot, 0n);
       }
@@ -226,6 +230,40 @@ function copyPtrToWord(
     return;
   }
   throw new CapnpError("KIND", "unhandled pointer kind in canonical copy");
+}
+
+/** `copyPointer` leaves a null pointer after an error capnp-C++ recovers from. */
+function copyFailed(b: CanonBuilder, slotWord: number, src: Ptr, err: unknown): void {
+  if (!recoverReadError(src.msg, err, "size")) throw err;
+  b.storeWord(slotWord, 0n);
+}
+
+/** Copy pointer `index` of the struct or pointer list `parent` into `slotWord`. */
+function copyChild(
+  b: CanonBuilder,
+  slotWord: number,
+  parent: Ptr,
+  index: number,
+  fromList: boolean,
+  depth: number,
+): void {
+  if (parent.msg.onRecoverable === undefined) {
+    copyPtrToWord(
+      b,
+      slotWord,
+      fromList ? parent.listGetP(index, "copy") : parent.getP(index, "copy"),
+      depth,
+    );
+    return;
+  }
+  let child: Ptr;
+  try {
+    child = fromList ? parent.listGetP(index, "copy") : parent.getP(index, "copy");
+  } catch (err) {
+    copyFailed(b, slotWord, parent, err);
+    return;
+  }
+  copyPtrToWord(b, slotWord, child, depth);
 }
 
 /**
@@ -272,7 +310,7 @@ function writeListToSlot(
         for (let k = 0; k < np; k++) {
           const cslot = first + i * step + nd + k;
           if (k < el.pwords) {
-            copyPtrToWord(b, cslot, el.getP(k, "copy"), depth + 1);
+            copyChild(b, cslot, el, k, false, depth + 1);
           } else {
             b.storeWord(cslot, 0n);
           }
@@ -287,7 +325,7 @@ function writeListToSlot(
     const off = listStart - slotWord - 1;
     b.storeWord(slotWord, wpMakeList(off, ElemSize.Pointer, n));
     for (let i = 0; i < n; i++) {
-      copyPtrToWord(b, listStart + i, list.listGetP(i, "copy"), depth + 1);
+      copyChild(b, listStart + i, list, i, true, depth + 1);
     }
     return;
   }
@@ -320,6 +358,10 @@ function writeListToSlot(
  * are charged to its traversal budget, as with a C++ `MessageReader`. With
  * `limits`, a fresh budget of those limits is used and the message is not
  * charged.
+ *
+ * With an `onRecoverable` handler on `message`, a pointer below the root that
+ * capnp-C++ cannot copy is reported there and written as null, as capnp-C++
+ * does. The result can then be out of canonical form.
  */
 export function canonicalize(
   message: Message,
@@ -330,12 +372,12 @@ export function canonicalize(
   if (limits !== undefined) {
     // Explicit limits read a fresh Message over the same segment bodies and
     // leave the caller's traversal budget alone.
-    return canonicalizeFresh(
-      Message.fromSegments(message.segments, {
-        ...limits,
-        segmentLimit: message.segments.length,
-      }),
-    );
+    const fresh = Message.fromSegments(message.segments, {
+      ...limits,
+      segmentLimit: message.segments.length,
+    });
+    fresh.onRecoverable = message.onRecoverable;
+    return canonicalizeFresh(fresh);
   }
   // C++ canonicalize reads through the MessageReader: its nesting limit
   // applies, and the words it reads come out of the reader's traversal budget.
@@ -344,6 +386,7 @@ export function canonicalize(
     depthLimit: message.depthLimit,
     segmentLimit: message.segments.length,
   });
+  fresh.onRecoverable = message.onRecoverable;
   try {
     return canonicalizeFresh(fresh);
   } finally {

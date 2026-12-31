@@ -20,6 +20,7 @@ import {
   primitiveBodySize,
 } from "./kinds.ts";
 import { Ptr } from "./message.ts";
+import { recoverReadError } from "./recover.ts";
 import {
   BuilderPointer,
   MessageBuilder,
@@ -52,7 +53,8 @@ export function deepCopyPtrToSlot(
   depth = 0,
 ): void {
   if (depth > src.msg.depthLimit) {
-    throw new CapnpError("DEPTH", "deep-copy depth exceeded");
+    copyFailed(builder, slot, src, new CapnpError("DEPTH", "deep-copy depth exceeded"));
+    return;
   }
   if (src.kind === PtrKind.Null) {
     zeroObject(builder, slot.seg, slot.word);
@@ -64,7 +66,13 @@ export function deepCopyPtrToSlot(
     const hook =
       slots !== null && src.count >= 0 && src.count < slots.length ? slots[src.count] : null;
     if (hook == null) {
-      throw new CapnpError("KIND", "Message contained invalid capability pointer.");
+      copyFailed(
+        builder,
+        slot,
+        src,
+        new CapnpError("KIND", "Message contained invalid capability pointer."),
+      );
+      return;
     }
     zeroObject(builder, slot.seg, slot.word);
     builder.storeW(slot.seg, slot.word, wpMakeCap(builder.injectCap(hook)));
@@ -79,6 +87,43 @@ export function deepCopyPtrToSlot(
     return;
   }
   throw new CapnpError("KIND", "deep-copy: unhandled pointer kind");
+}
+
+/**
+ * `copyPointer` writes a null pointer after an error capnp-C++ recovers from.
+ * Without a recovery handler on the source message the error is thrown. The
+ * error is reported with its `totalSize` text.
+ */
+function copyFailed(builder: MessageBuilder, slot: BuilderPointer, src: Ptr, err: unknown): void {
+  if (!recoverReadError(src.msg, err, "size")) throw err;
+  zeroObject(builder, slot.seg, slot.word);
+  builder.storeW(slot.seg, slot.word, 0n);
+}
+
+/**
+ * Copy pointer `index` of the struct or pointer list `parent` into `slot`.
+ * A read error capnp-C++ recovers from leaves a null pointer.
+ */
+function copyChild(
+  builder: MessageBuilder,
+  slot: BuilderPointer,
+  parent: Ptr,
+  index: number,
+  fromList: boolean,
+  depth: number,
+): void {
+  if (parent.msg.onRecoverable === undefined) {
+    deepCopyPtrToSlot(builder, slot, fromList ? parent.listGetP(index) : parent.getP(index), depth);
+    return;
+  }
+  let child: Ptr;
+  try {
+    child = fromList ? parent.listGetP(index, "copy") : parent.getP(index, "copy");
+  } catch (err) {
+    copyFailed(builder, slot, parent, err);
+    return;
+  }
+  deepCopyPtrToSlot(builder, slot, child, depth);
 }
 
 function copyStructData(
@@ -150,7 +195,7 @@ function copyStruct(
   for (let k = 0; k < np; k++) {
     const childSlot = new BuilderPointer(builder, bodySeg, bodyWord + nd + k);
     if (k < src.pwords) {
-      deepCopyPtrToSlot(builder, childSlot, src.getP(k), depth + 1);
+      copyChild(builder, childSlot, src, k, false, depth + 1);
     } else {
       builder.storeW(bodySeg, bodyWord + nd + k, 0n);
     }
@@ -207,7 +252,7 @@ function copyList(
         for (let k = 0; k < np; k++) {
           const cslot = new BuilderPointer(builder, tagSeg, elWord + nd + k);
           if (k < el.pwords) {
-            deepCopyPtrToSlot(builder, cslot, el.getP(k), depth + 1);
+            copyChild(builder, cslot, el, k, false, depth + 1);
           } else {
             builder.storeW(tagSeg, elWord + nd + k, 0n);
           }
@@ -234,12 +279,7 @@ function copyList(
       builder.writeListPtr(slot.seg, slot.word, listSeg, listStart, ElemSize.Pointer, n);
     }
     for (let i = 0; i < n; i++) {
-      deepCopyPtrToSlot(
-        builder,
-        new BuilderPointer(builder, listSeg, listStart + i),
-        list.listGetP(i),
-        depth + 1,
-      );
+      copyChild(builder, new BuilderPointer(builder, listSeg, listStart + i), list, i, true, depth + 1);
     }
     return;
   }

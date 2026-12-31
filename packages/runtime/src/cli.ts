@@ -24,14 +24,15 @@ import {
   setDynamicRoot,
 } from "./dynamic.ts";
 import { loadU32 } from "./endian.ts";
-import { CapnpError, MAX_SEGMENTS, WORD_BYTES, assertCapnp } from "./kinds.ts";
+import { CapnpError, MAX_SEGMENTS, PtrKind, WORD_BYTES, assertCapnp } from "./kinds.ts";
 import {
   decodeJson,
   encodeJsonBytes,
   type JsonAnnotationMode,
   splitJsonMessages,
 } from "./json.ts";
-import { Message, type RecoverableReadError } from "./message.ts";
+import { Message, Ptr, type RecoverableReadError } from "./message.ts";
+import { copyPointerError } from "./recover.ts";
 import { pack, readPackedFrame } from "./packed.ts";
 import { SchemaLoader, StructSchema, Type } from "./schema.ts";
 import {
@@ -140,6 +141,9 @@ function* iterateFramedMessages(input: Uint8Array): Generator<Message> {
     offset += frameBytes;
   }
 }
+
+const NO_ROOT_POINTER =
+  "expected segment != nullptr && segment->checkObject(segment->getStartPtr(), ONE * WORDS); Message did not contain a root pointer.";
 
 /** `capnp` reads each packed message with `PackedMessageReader` until the input ends. */
 function* iteratePackedMessages(input: Uint8Array): Generator<Message> {
@@ -557,7 +561,27 @@ export interface WriteFormatOptions {
   annotations?: JsonAnnotationMode;
 }
 
-function rebuildMessageRoot(msg: Message, segmentSize = 0): MessageBuilder {
+/**
+ * The root as `capnp convert` reads it, an `AnyStruct`. With an
+ * `onRecoverable` handler on `msg`, a root capnp-C++ cannot read as a struct
+ * is reported and read as the empty struct, and a null root is the empty
+ * struct as well.
+ */
+function convertRoot(msg: Message): Ptr {
+  if (msg.onRecoverable === undefined) return msg.root();
+  if (msg.segmentCount === 0 || msg.segWords(0) < 1) {
+    msg.recover(NO_ROOT_POINTER, "capnp/message.c++:99");
+    return emptyRoot(msg);
+  }
+  const root = msg.root("struct");
+  return root.kind === PtrKind.Struct ? root : emptyRoot(msg);
+}
+
+function emptyRoot(msg: Message): Ptr {
+  return Ptr.struct(msg, 0, 0, 0, 0);
+}
+
+function rebuildMessageRoot(root: Ptr, segmentSize = 0): MessageBuilder {
   const b =
     segmentSize > 0
       ? new MessageBuilder({
@@ -566,18 +590,22 @@ function rebuildMessageRoot(msg: Message, segmentSize = 0): MessageBuilder {
         })
       : new MessageBuilder();
   const slot = b.rootSlot();
-  deepCopyPtrToSlot(b, slot, msg.root(), 0);
+  deepCopyPtrToSlot(b, slot, root, 0);
   return b;
 }
 
-function buildFlatSingleSegment(msg: Message): Uint8Array {
+function buildFlatSingleSegment(root: Ptr): Uint8Array {
   const b = new MessageBuilder({ forceSingle: true });
   const slot = b.rootSlot();
-  deepCopyPtrToSlot(b, slot, msg.root(), 0);
+  deepCopyPtrToSlot(b, slot, root, 0);
   return b.segmentData(0).slice();
 }
 
-/** Write one `Message` in `to` format. */
+/**
+ * Write one `Message` in `to` format. Errors capnp recovers from while
+ * reading are passed to `msg.onRecoverable` when it is set, and the C++
+ * fallback is written.
+ */
 export function writeMessageInFormat(
   msg: Message,
   to: WireFormat,
@@ -586,27 +614,37 @@ export function writeMessageInFormat(
 ): Uint8Array {
   const pretty = !(opts?.short ?? false);
   const segSize = opts?.segmentSize ?? 0;
+  const fresh = Message.fromSegments(msg.segments, {
+    ...CLI_READ_LIMITS,
+    segmentLimit: Math.max(msg.segments.length, 1),
+  });
+  fresh.onRecoverable = msg.onRecoverable;
 
+  const onRecoverable = msg.onRecoverable;
   switch (to) {
     case "binary":
-      return rebuildMessageRoot(msg, segSize).toFlat();
-    case "packed":
-      return pack(rebuildMessageRoot(msg, segSize).toFlat());
+    case "packed": {
+      // The root is read before the copy, so its errors keep their text.
+      const root = convertRoot(fresh);
+      if (onRecoverable !== undefined) {
+        fresh.onRecoverable = (e) => onRecoverable(copyPointerError(e));
+      }
+      const flat = rebuildMessageRoot(root, segSize).toFlat();
+      return to === "binary" ? flat : pack(flat);
+    }
     case "flat":
-      return buildFlatSingleSegment(msg);
+      return buildFlatSingleSegment(convertRoot(fresh));
     case "flat-packed":
-      return pack(buildFlatSingleSegment(msg));
+      return pack(buildFlatSingleSegment(convertRoot(fresh)));
     case "canonical":
-      return canonicalize(msg, CLI_READ_LIMITS);
+      return canonicalizeRoot(fresh);
     case "text": {
       assertCapnp(
         rootSchema !== undefined,
         "ARG",
         "text format requires <schema> and <type>",
       );
-      const fresh = Message.fromSegments(msg.segments, CLI_READ_LIMITS);
-      fresh.onRecoverable = msg.onRecoverable;
-      const reader = DynamicStruct.fromMessage(fresh, rootSchema);
+      const reader = rootReader(fresh, rootSchema);
       const text = encodeTextBytes(reader, { pretty, readCapabilities: false });
       const out = new Uint8Array(text.byteLength + 1);
       out.set(text);
@@ -619,9 +657,7 @@ export function writeMessageInFormat(
         "ARG",
         "json format requires <schema> and <type>",
       );
-      const fresh = Message.fromSegments(msg.segments, CLI_READ_LIMITS);
-      fresh.onRecoverable = msg.onRecoverable;
-      const reader = DynamicStruct.fromMessage(fresh, rootSchema);
+      const reader = rootReader(fresh, rootSchema);
       const json = encodeJsonBytes(reader, {
         pretty,
         annotations: opts?.annotations ?? true,
@@ -632,6 +668,28 @@ export function writeMessageInFormat(
       return out;
     }
   }
+}
+
+const EMPTY_CANONICAL = Uint8Array.of(0xfc, 0xff, 0xff, 0xff, 0, 0, 0, 0);
+
+/**
+ * `AnyStruct::Reader::canonicalize` of the root. A pointer the copy cannot
+ * read is left null; when that leaves the result out of canonical form,
+ * capnp-C++ fails its final check, and so does this.
+ */
+function canonicalizeRoot(msg: Message): Uint8Array {
+  if (msg.onRecoverable === undefined) return canonicalize(msg, CLI_READ_LIMITS);
+  const root = convertRoot(msg);
+  if (root.dwords === 0 && root.pwords === 0) return EMPTY_CANONICAL.slice();
+  const out = canonicalize(msg, CLI_READ_LIMITS);
+  const check = Message.fromSegments([out], CLI_READ_LIMITS);
+  assertCapnp(isCanonical(check), "CANONICAL", "expected builder.isCanonical()");
+  return out;
+}
+
+function rootReader(msg: Message, rootSchema: StructSchema): DynamicStructReader {
+  if (msg.onRecoverable === undefined) return DynamicStruct.fromMessage(msg, rootSchema);
+  return new DynamicStructReader(rootSchema, convertRoot(msg));
 }
 
 /**

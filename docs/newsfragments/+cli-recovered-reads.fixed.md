@@ -1,0 +1,5 @@
+`capnp-ts convert` writes what Cap'n Proto C++ 1.6.1 writes for a message with a pointer it cannot read.
+Text and JSON output read the pointer as its default, binary, packed, flat and canonical output copy it as null, and the error block follows the message with status 1.
+A root that is a list or another non-struct pointer is reported and converted as the empty struct, and a null root converts as the empty struct.
+Canonical output fails as in C++ when a pointer written as null leaves the copy out of canonical form.
+`canonicalize` reports a pointer it cannot copy through `Message.onRecoverable` when the message has a handler, and writes it as null.
