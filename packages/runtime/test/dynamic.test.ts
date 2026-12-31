@@ -25,6 +25,7 @@ import {
   WireKind,
   wpKind,
   wpMakeCap,
+  wpMakeStruct,
   storeU32,
   deepCopyPtrToSlot,
   newDynamicListOrphan,
@@ -997,10 +998,11 @@ describe("DynamicStruct.Builder.adopt", () => {
 });
 
 describe("opening a struct or capability pointer as a list for writing", () => {
-  // Expected text and verdicts from C++ 1.6.1 DynamicStruct::Builder::get and
-  // DynamicList::Builder::operator[] on the same shapes, near and behind a far
-  // pointer, before and after a disown and adopt of the slot. In every case
-  // C++ throws and leaves the message bytes unchanged.
+  // Expected text and verdicts from C++ 1.6.1 DynamicStruct::Builder::get,
+  // DynamicList::Builder::operator[] and the disown of each on the same
+  // shapes, near and behind a far pointer. C++ disown opens a list for
+  // writing first. In every case C++ throws and leaves the message bytes
+  // unchanged.
   const loader = SchemaLoader.fromCgr(readGolden("dynamic-kitchen.cgr.bin"));
   const sinkSchema = loader.resolveStruct("KitchenSink");
   const tagSchema = loader.resolveStruct("Tag");
@@ -1043,15 +1045,14 @@ describe("opening a struct or capability pointer as a list for writing", () => {
         ["matrix", listErr(wireKind)],
         ["tags", structListErr(wireKind)],
       ] as const) {
-        for (const adopt of [false, true]) {
+        for (const disown of [false, true]) {
           const b = newBuilder(shape);
           const root = b.initRoot(sinkSchema.dataWordCount, sinkSchema.pointerCount);
           const field = sinkSchema.getFieldByName(name);
           fillSlot(b, root.slot(field.offset), shape);
           const before = b.toFlat();
           const dyn = new DynamicStruct.Builder(sinkSchema, root);
-          if (adopt) dyn.adopt(name, dyn.disown(name));
-          expect(() => dyn.get(name)).toThrow(expected);
+          expect(() => (disown ? dyn.disown(name) : dyn.get(name))).toThrow(expected);
           expect(b.toFlat()).toEqual(before);
         }
       }
@@ -1066,7 +1067,7 @@ describe("opening a struct or capability pointer as a list for writing", () => {
         [ListSchema.of(Type.BOOL), listErr(wireKind)],
         [ListSchema.of(tagSchema.asType()), structListErr(wireKind)],
       ] as const) {
-        for (const adopt of [false, true]) {
+        for (const disown of [false, true]) {
           const b = newBuilder(shape);
           const root = b.initRoot(0, 1);
           fillSlot(b, root.initPointerList(0, 1), shape);
@@ -1076,8 +1077,7 @@ describe("opening a struct or capability pointer as a list for writing", () => {
             ListSchema.of(inner.asType()),
             b.resolveSlot(root.slot(0)),
           );
-          if (adopt) outer.adopt(0, outer.disown(0));
-          expect(() => outer.get(0)).toThrow(expected);
+          expect(() => (disown ? outer.disown(0) : outer.get(0))).toThrow(expected);
           expect(b.toFlat()).toEqual(before);
         }
       }
@@ -1109,5 +1109,38 @@ describe("opening a struct or capability pointer as a list for writing", () => {
       ).toThrow(structListErr(wireKind));
       expect(b.toFlat()).toEqual(before);
     }
+  });
+
+  test("disown opens a list field for writing first", () => {
+    // C++ 1.6.1 DynamicStruct::Builder::disown on KitchenSink: an older
+    // List(Tag) of 1-word data-only structs is upgraded before it is
+    // disowned, and a null field with a default disowns the default.
+    const b = new MessageBuilder();
+    const root = b.initRoot(sinkSchema.dataWordCount, sinkSchema.pointerCount);
+    const slot = root.slot(sinkSchema.getFieldByName("tags").offset);
+    const old = b.allocWords(3);
+    b.writeListPtr(slot.seg, slot.word, old.seg, old.word, ElemSize.Composite, 2);
+    b.storeW(old.seg, old.word, wpMakeStruct(2, 1, 0));
+    b.segBytes(old.seg)[(old.word + 1) * 8] = 42;
+    b.segBytes(old.seg)[(old.word + 2) * 8] = 43;
+    const dyn = new DynamicStruct.Builder(sinkSchema, root);
+    const tags = dyn.disown("tags");
+    expect(stringify(tags.getReader())).toBe("[(code = -4), (code = -3)]");
+    expect(Buffer.from(b.toFlat()).toString("hex")).toBe(
+      [
+        "00000000210000000000000009000f000000000000000000000000000000000000000000000000000000000000000000",
+        "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "000000000000000000000000000000000000000000000000000000000000000000000000000000000800000001000100",
+        "2a0000000000000000000000000000002b000000000000000000000000000000",
+      ].join(""),
+    );
+
+    const fresh = new DynamicStruct.Builder(
+      sinkSchema,
+      new MessageBuilder().initRoot(sinkSchema.dataWordCount, sinkSchema.pointerCount),
+    );
+    expect(stringify(fresh.disown("defaultNums").getReader())).toBe("[10, -20, 30]");
   });
 });

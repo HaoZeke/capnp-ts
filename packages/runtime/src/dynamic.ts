@@ -1966,6 +1966,9 @@ export class DynamicStructBuilder {
       });
     }
 
+    // C++ opens a list field for writing before it disowns it, which checks
+    // the pointer and upgrades an older struct list.
+    if (t.isList()) this.get(field);
     const rawOrphan = this.sb.disown(field.offset);
     switch (t.whichCode) {
       case TypeKind.Struct:
@@ -3088,6 +3091,7 @@ export class DynamicListBuilder implements Iterable<DynamicValueBuilder> {
       return new DynamicOrphan({ type: r.getType(), scalarReader: r });
     }
 
+    if (elemType.isList()) this.get(index);
     const slot = new BuilderPointer(this.builder, this.seg, this.pointerWord(index));
     const rawOrphan = this.builder.disown(slot);
     if (elemType.isList()) {
