@@ -626,17 +626,17 @@ function listDetail(expected: Expect | undefined, esize: number): string {
   return esize === ElemSize.Composite ? COMPOSITE_OOB : LIST_OOB;
 }
 
+function farPadMessage(kind: number): string {
+  return kjExpected(
+    "pad->kind() == WirePointer::FAR",
+    "Second word of double-far pad must be far pointer.",
+    `${kind} == 2`,
+  );
+}
+
 /** The first pad word of a double-far pointer must itself be a far pointer. */
 function assertFarPad(kind: number): void {
-  if (kind === WireKind.Far) return;
-  throw new CapnpError(
-    "KIND",
-    kjExpected(
-      "pad->kind() == WirePointer::FAR",
-      "Second word of double-far pad must be far pointer.",
-      `${kind} == 2`,
-    ),
-  );
+  if (kind !== WireKind.Far) throw new CapnpError("KIND", farPadMessage(kind));
 }
 const DEPTH_MSG = kjExpected(
   "nestingLimit > 0",
@@ -655,6 +655,40 @@ function enforceNesting(m: Message, depth: number, expected?: Expect): void {
         : DEPTH_MSG,
     );
   }
+}
+
+/**
+ * A malformed pointer met by a read. A list, text or data read reports it
+ * through `recoverMismatch`, so with `onRecoverable` set it goes on with the
+ * default as capnp-C++ does. Other reads throw. False once reported.
+ */
+function readFault(
+  m: Message,
+  expected: Expect | undefined,
+  code: CapnpErrorCode,
+  description: string,
+  line: number,
+): false {
+  if (expected !== "list" && expected !== "text" && expected !== "data") {
+    throw new CapnpError(code, description);
+  }
+  m.recoverMismatch(code, description, line);
+  return false;
+}
+
+/** `boundsWord` for a read that `readFault` may recover. */
+function wordInBounds(
+  m: Message,
+  seg: number,
+  word: number,
+  expected: Expect | undefined,
+  boundsDetail: string,
+  line: number,
+  segmentDetail = "",
+): boolean {
+  if (seg < 0 || seg >= m.segs.length) return readFault(m, expected, "SEGMENT", segmentDetail, 580);
+  if (word >= 0 && word < m.segs[seg]!.words) return true;
+  return readFault(m, expected, "BOUNDS", boundsDetail, line);
 }
 
 function boundsWord(
@@ -799,8 +833,12 @@ function resolveWord(
     const toff = padOf(lo);
     if (isDoubleFar(lo)) {
       // Far hops do not consume nesting depth. The landing object stays at `depth`.
-      boundsWord(m, tseg, toff, FAR_OOB, FAR_UNKNOWN);
-      boundsWord(m, tseg, toff + 1, FAR_OOB, FAR_UNKNOWN);
+      if (
+        !wordInBounds(m, tseg, toff, expected, FAR_OOB, 587, FAR_UNKNOWN) ||
+        !wordInBounds(m, tseg, toff + 1, expected, FAR_OOB, 587, FAR_UNKNOWN)
+      ) {
+        return Ptr.nullPtr(m, seg, word, depth);
+      }
       m.charge(2);
       if (expected === "copy") chargeCopyWords(m, 2);
       const target = m.segs[tseg]!.data;
@@ -812,13 +850,15 @@ function resolveWord(
       const tagKind = kindOf(tagLo);
       // followFars checks the landing segment before the pad's kind.
       // ReaderArena::tryGetSegment treats an empty segment as absent.
-      assertCapnp(
-        cseg < m.segs.length && m.segs[cseg]!.words > 0,
-        "SEGMENT",
-        DOUBLE_FAR_UNKNOWN,
-      );
+      if (!(cseg < m.segs.length && m.segs[cseg]!.words > 0)) {
+        readFault(m, expected, "SEGMENT", DOUBLE_FAR_UNKNOWN, 606);
+        return Ptr.nullPtr(m, seg, word, depth);
+      }
       // C++ checks kind == FAR and does not reject a landing pad with the double-far bit set.
-      assertFarPad(kindOf(pad));
+      if (kindOf(pad) !== WireKind.Far) {
+        readFault(m, expected, "KIND", farPadMessage(kindOf(pad)), 610);
+        return Ptr.nullPtr(m, seg, word, depth);
+      }
       if (tagKind === WireKind.Struct) {
         // Kind is checked before the struct body, so a huge data section
         // still reports the list mismatch.
@@ -863,9 +903,10 @@ function resolveWord(
     }
     // tryGetSegment treats a missing or empty segment as absent.
     if (tseg >= m.segs.length || m.segs[tseg]!.words === 0) {
-      throw new CapnpError("SEGMENT", FAR_UNKNOWN);
+      readFault(m, expected, "SEGMENT", FAR_UNKNOWN, 580);
+      return Ptr.nullPtr(m, seg, word, depth);
     }
-    boundsWord(m, tseg, toff, FAR_OOB, FAR_UNKNOWN);
+    if (!wordInBounds(m, tseg, toff, expected, FAR_OOB, 587)) return Ptr.nullPtr(m, seg, word, depth);
     m.charge(1);
     if (expected === "copy") chargeCopyWords(m, 1);
     return resolveWord(m, tseg, toff, depth, true, expected);
@@ -983,19 +1024,25 @@ function finishList(
       return Ptr.list(m, seg, start + 1, esize, nelem, dwords, pwords, step, depth);
     }
     // Bounds before the traversal charge, as `checkObject` does.
-    boundsWord(m, seg, start, boundsDetail);
-    if (contentWords > 0) {
-      boundsWord(m, seg, start + contentWords, boundsDetail);
+    if (
+      !wordInBounds(m, seg, start, expected, boundsDetail, 2302) ||
+      (contentWords > 0 && !wordInBounds(m, seg, start + contentWords, expected, boundsDetail, 2302))
+    ) {
+      return Ptr.nullPtr(m, seg, start, depth);
     }
     chargeWords(m, contentWords + 1);
     const data = m.segs[seg]!.data;
     const tagLo = loOf(data, start);
     const tagHi = hiOf(data, start);
     if (kindOf(tagLo) !== WireKind.Struct) {
-      throw new CapnpError(
+      readFault(
+        m,
+        expected,
         "KIND",
         `expected tag->kind() == WirePointer::STRUCT [${kindOf(tagLo)} == 0]; INLINE_COMPOSITE lists of non-STRUCT type are not supported.`,
+        2310,
       );
+      return Ptr.nullPtr(m, seg, start, depth);
     }
     const nelem = tagCountOf(tagLo);
     const dwords = dwordsOf(tagHi);
@@ -1004,10 +1051,14 @@ function finishList(
     // Below 2^46, so the product is exact.
     const actual = nelem * step;
     if (actual > contentWords) {
-      throw new CapnpError(
+      readFault(
+        m,
+        expected,
         "BOUNDS",
         `expected upgradeBound<uint64_t>(size) * wordsPerElement <= wordCount [${actual} <= ${contentWords}]; INLINE_COMPOSITE list's elements overrun its word count.`,
+        2318,
       );
+      return Ptr.nullPtr(m, seg, start, depth);
     }
     if (step === 0) {
       // Zero-sized structs carry no words. The reader charges one word per
@@ -1027,8 +1078,13 @@ function finishList(
 
   const words = primitiveListWords(wireCount, listStepBits(esize));
   if (words > 0) {
-    if (start < 0) throw new CapnpError("BOUNDS", boundsDetail);
-    boundsWord(m, seg, start + words - 1, boundsDetail);
+    const line = expected === "text" ? 2474 : expected === "data" ? 2534 : 2390;
+    if (
+      (start < 0 && !readFault(m, expected, "BOUNDS", boundsDetail, line)) ||
+      !wordInBounds(m, seg, start + words - 1, expected, boundsDetail, line)
+    ) {
+      return Ptr.nullPtr(m, seg, start, depth);
+    }
     chargeWords(m, words);
     if (copy) recordCopyObject(words, words);
   }

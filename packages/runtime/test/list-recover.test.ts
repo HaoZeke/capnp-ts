@@ -1,15 +1,16 @@
 /**
- * Schema mismatches in lists and blobs, strict and recovering, against
- * Cap'n Proto C++ 1.6.1.
+ * Schema mismatches and malformed pointers in lists and blobs, strict and
+ * recovering, against Cap'n Proto C++ 1.6.1.
  *
  * golden/list-recover-161.txt comes from list-recover-oracle.c++ (build steps
  * at its top). Each case is a `Holder` root of list-recover.capnp whose
- * fields hold a list of another element size, a pointer of another kind or a
- * Text without its NUL. C++ reads every field through the generated reader,
- * once without an exception callback and once with one that records each
- * recoverable error. Strict reads throw the error. Recovering reads report it
- * and go on with the field default: an empty list, the schema default list or
- * text, or a default element.
+ * fields hold a list of another element size, a pointer of another kind, a
+ * Text without its NUL, a pointer out of bounds, a far pointer to a missing
+ * segment or a bad inline composite tag. C++ reads every field through the
+ * generated reader, once without an exception callback and once with one
+ * that records each recoverable error. Strict reads throw the error.
+ * Recovering reads report it and go on with the field default: an empty
+ * list, the schema default list or text, or a default element.
  *
  *   capnp compile -o- list-recover.capnp > golden/list-recover.cgr.bin
  *
@@ -28,6 +29,8 @@ import {
   MessageBuilder,
   type Ptr,
   SchemaLoader,
+  listCopyU32,
+  listGetU32,
   listViewU32,
   readDynamicRoot,
 } from "../src/index.ts";
@@ -206,8 +209,8 @@ function run(hex: string, recover: boolean, read: Reader, field: Field): string 
 
 describe("list schema mismatches like capnp 1.6.1", () => {
   test("the oracle file has every case", () => {
-    expect(cases.length).toBe(15);
-    expect(expected.size).toBe(15 * 2 * FIELDS.length);
+    expect(cases.length).toBe(33);
+    expect(expected.size).toBe(33 * 2 * FIELDS.length);
   });
 
   for (const { name, hex } of cases) {
@@ -256,5 +259,61 @@ describe("element size checks on an untyped list", () => {
     const msg = Message.fromFlat(flatOf(emptyU16.hex));
     expect(() => msg.root().getP(0, "list", 8)).toThrow("element size 8 is not an ElemSize");
     expect(() => msg.root().getP(0, "list", 1.5)).toThrow("element size 1.5 is not an ElemSize");
+  });
+});
+
+describe("a malformed list pointer on every list read path", () => {
+  // Cases of the oracle file whose fault sits in the pointer of `field`.
+  const faults: [name: string, field: "u32" | "elems"][] = [
+    ["u32-far-missing", "u32"],
+    ["u32-far-oob", "u32"],
+    ["u32-dfar-missing", "u32"],
+    ["u32-dfar-pad", "u32"],
+    ...[1, 2, 4, 5, 6, 7].map((e): [string, "u32"] => [`u32-oob-e${e}`, "u32"]),
+    ["elems-overrun", "elems"],
+    ["elems-tag-list", "elems"],
+    ["elems-oob", "elems"],
+  ];
+  const paths: [string, (root: Ptr, index: number, size: number) => number][] = [
+    ["getP", (r, i) => r.getP(i, "list").listLen()],
+    ["typed getP", (r, i, size) => r.getP(i, "list", size).listLen()],
+    ["readListPointer", (r, i, size) => r.readListPointer(i, null, size).listLen()],
+    ["listGetU32", (r, i) => listGetU32(r.getP(i, "list"), 0, 9)],
+    ["listViewU32", (r, i) => listViewU32(r.getP(i, "list")).length],
+    ["listCopyU32", (r, i) => listCopyU32(r.getP(i, "list"), new Uint32Array(4))],
+  ];
+  for (const [name, field] of faults) {
+    const c = cases.find((x) => x.name === name)!;
+    const strict = expected.get(`${name} strict ${field}`)!;
+    const recover = expected.get(`${name} recover ${field}`)!;
+    const index = field === "u32" ? 0 : 5;
+    const size = field === "u32" ? ElemSize.FourBytes : ElemSize.Composite;
+    for (const [path, read] of paths) {
+      if (field === "elems" && path.startsWith("list")) continue;
+      test(`${name} through ${path}`, () => {
+        expect(() => read(Message.fromFlat(flatOf(c.hex)).root(), index, size)).toThrow(
+          cut(strict.slice("err ".length)),
+        );
+        const msg = Message.fromFlat(flatOf(c.hex));
+        const seen: string[] = [];
+        msg.onRecoverable = (e) => seen.push(`[${cut(e.description)}]`);
+        const value = read(msg.root(), index, size);
+        expect(value).toBe(path === "listGetU32" ? 9 : 0);
+        expect(`0: rec ${seen.join(" ")}`).toBe(recover);
+      });
+    }
+  }
+
+  test("a malformed element of a list of lists reads as an empty list", () => {
+    const c = cases.find((x) => x.name === "inner-elem-oob")!;
+    const msg = Message.fromFlat(flatOf(c.hex));
+    const seen: string[] = [];
+    msg.onRecoverable = (e) => seen.push(`[${cut(e.description)}]`);
+    const outer = msg.root().getP(4, "list", ElemSize.Pointer);
+    expect(outer.listGetPointerElement(0, "list").listLen()).toBe(0);
+    expect(outer.listGetPointerElement(0, "list", ElemSize.Byte).listLen()).toBe(0);
+    const rec = expected.get("inner-elem-oob recover inner")!;
+    expect(`1:[], rec ${seen[0]}`).toBe(rec);
+    expect(seen.length).toBe(2);
   });
 });

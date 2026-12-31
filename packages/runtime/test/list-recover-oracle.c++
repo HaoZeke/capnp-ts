@@ -169,5 +169,67 @@ int main() {
     m.strct(tag + 2, m.add({0x2a}), 1, 0);
     readCase("elems-text-struct", m);
   }
+  m = holder(); m.w[1] = 3ull << 32 | 2; readCase("u32-far-missing", m);
+  m = holder(); m.w[1] = 1000ull << 3 | 2; readCase("u32-far-oob", m);
+  {
+    m = holder();
+    size_t pad = m.add({9ull << 32 | 2, 0});
+    m.w[1] = (uint64_t)pad << 3 | 6;
+    readCase("u32-dfar-missing", m);
+  }
+  {
+    m = holder();
+    size_t pad = m.add({0, 0});
+    m.w[1] = (uint64_t)pad << 3 | 6;
+    readCase("u32-dfar-pad", m);
+  }
+  {
+    const uint64_t sizes[] = {1, 2, 4, 5, 6, 7};
+    for (uint64_t es : sizes) {
+      m = holder();
+      m.list(1, m.w.size(), es, 100);
+      std::string name = "u32-oob-e" + std::to_string(es);
+      readCase(name.c_str(), m);
+    }
+  }
+  m = holder(); m.list(2, m.w.size(), 4, 100); readCase("u32d-oob", m);
+  m = holder(); m.list(3, m.w.size(), 6, 100); readCase("texts-oob", m);
+  m = holder(); m.list(4, m.w.size(), 2, 100); readCase("name-oob", m);
+  {
+    m = holder();
+    size_t l = m.add({0});
+    m.list(5, l, 6, 1);
+    m.list(l, m.w.size(), 2, 100);
+    readCase("inner-elem-oob", m);
+  }
+  {
+    m = holder();
+    size_t tag = m.add({0, 0, 0});
+    m.list(6, tag, 7, 2);
+    m.w[tag] = ((uint64_t)(1 << 16 | 1) << 32) | (5 << 2);
+    readCase("elems-overrun", m);
+  }
+  {
+    m = holder();
+    size_t tag = m.add({0, 0, 0});
+    m.list(6, tag, 7, 2);
+    m.w[tag] = ((uint64_t)(2 << 3 | 2) << 32) | 1;
+    readCase("elems-tag-list", m);
+  }
+  {
+    m = holder();
+    size_t tag = m.add({0, 0});
+    m.list(6, tag, 7, 10);
+    m.w[tag] = ((uint64_t)(1 << 16 | 1) << 32) | (5 << 2);
+    readCase("elems-oob", m);
+  }
+  {
+    m = holder();
+    size_t tag = m.add({0, 7, 0});
+    m.list(6, tag, 7, 2);
+    m.w[tag] = ((uint64_t)(1 << 16 | 1) << 32) | (1 << 2);
+    m.list(tag + 2, m.w.size(), 2, 100);
+    readCase("elems-text-oob", m);
+  }
   return 0;
 }

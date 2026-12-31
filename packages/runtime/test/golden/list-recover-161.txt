@@ -223,3 +223,273 @@ elems-text-struct recover name: t64666c74
 elems-text-struct recover inner: 0:
 elems-text-struct recover elems: 1:(3,t), rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where text was expected.]
 elems-text-struct recover root-as-u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+case u32-far-missing 0000000000000600020000000300000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+u32-far-missing strict u32: err expected segment != nullptr [0 != nullptr]; Message contains far pointer to unknown segment.
+u32-far-missing strict u32d: 2:7,8,
+u32-far-missing strict texts: 0:
+u32-far-missing strict name: t64666c74
+u32-far-missing strict inner: 0:
+u32-far-missing strict elems: 0:
+u32-far-missing strict root-as-u32: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+u32-far-missing recover u32: 0: rec [expected segment != nullptr [0 != nullptr]; Message contains far pointer to unknown segment.]
+u32-far-missing recover u32d: 2:7,8,
+u32-far-missing recover texts: 0:
+u32-far-missing recover name: t64666c74
+u32-far-missing recover inner: 0:
+u32-far-missing recover elems: 0:
+u32-far-missing recover root-as-u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+case u32-far-oob 0000000000000600421f00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+u32-far-oob strict u32: err expected boundsCheck(segment, ptr, padWords); Message contains out-of-bounds far pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema.
+u32-far-oob strict u32d: 2:7,8,
+u32-far-oob strict texts: 0:
+u32-far-oob strict name: t64666c74
+u32-far-oob strict inner: 0:
+u32-far-oob strict elems: 0:
+u32-far-oob strict root-as-u32: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+u32-far-oob recover u32: 0: rec [expected boundsCheck(segment, ptr, padWords); Message contains out-of-bounds far pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema.]
+u32-far-oob recover u32d: 2:7,8,
+u32-far-oob recover texts: 0:
+u32-far-oob recover name: t64666c74
+u32-far-oob recover inner: 0:
+u32-far-oob recover elems: 0:
+u32-far-oob recover root-as-u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+case u32-dfar-missing 00000000000006003e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002000000090000000000000000000000
+u32-dfar-missing strict u32: err expected newSegment != nullptr [0 != nullptr]; Message contains double-far pointer to unknown segment.
+u32-dfar-missing strict u32d: 2:7,8,
+u32-dfar-missing strict texts: 0:
+u32-dfar-missing strict name: t64666c74
+u32-dfar-missing strict inner: 0:
+u32-dfar-missing strict elems: 0:
+u32-dfar-missing strict root-as-u32: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+u32-dfar-missing recover u32: 0: rec [expected newSegment != nullptr [0 != nullptr]; Message contains double-far pointer to unknown segment.]
+u32-dfar-missing recover u32d: 2:7,8,
+u32-dfar-missing recover texts: 0:
+u32-dfar-missing recover name: t64666c74
+u32-dfar-missing recover inner: 0:
+u32-dfar-missing recover elems: 0:
+u32-dfar-missing recover root-as-u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+case u32-dfar-pad 00000000000006003e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+u32-dfar-pad strict u32: err expected pad->kind() == WirePointer::FAR [0 == 2]; Second word of double-far pad must be far pointer.
+u32-dfar-pad strict u32d: 2:7,8,
+u32-dfar-pad strict texts: 0:
+u32-dfar-pad strict name: t64666c74
+u32-dfar-pad strict inner: 0:
+u32-dfar-pad strict elems: 0:
+u32-dfar-pad strict root-as-u32: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+u32-dfar-pad recover u32: 0: rec [expected pad->kind() == WirePointer::FAR [0 == 2]; Second word of double-far pad must be far pointer.]
+u32-dfar-pad recover u32d: 2:7,8,
+u32-dfar-pad recover texts: 0:
+u32-dfar-pad recover name: t64666c74
+u32-dfar-pad recover inner: 0:
+u32-dfar-pad recover elems: 0:
+u32-dfar-pad recover root-as-u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+case u32-oob-e1 0000000000000600150000002103000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+u32-oob-e1 strict u32: err expected boundsCheck(segment, ptr, wordCount); Message contains out-of-bounds list pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema.
+u32-oob-e1 strict u32d: 2:7,8,
+u32-oob-e1 strict texts: 0:
+u32-oob-e1 strict name: t64666c74
+u32-oob-e1 strict inner: 0:
+u32-oob-e1 strict elems: 0:
+u32-oob-e1 strict root-as-u32: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+u32-oob-e1 recover u32: 0: rec [expected boundsCheck(segment, ptr, wordCount); Message contains out-of-bounds list pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema.]
+u32-oob-e1 recover u32d: 2:7,8,
+u32-oob-e1 recover texts: 0:
+u32-oob-e1 recover name: t64666c74
+u32-oob-e1 recover inner: 0:
+u32-oob-e1 recover elems: 0:
+u32-oob-e1 recover root-as-u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+case u32-oob-e2 0000000000000600150000002203000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+u32-oob-e2 strict u32: err expected boundsCheck(segment, ptr, wordCount); Message contains out-of-bounds list pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema.
+u32-oob-e2 strict u32d: 2:7,8,
+u32-oob-e2 strict texts: 0:
+u32-oob-e2 strict name: t64666c74
+u32-oob-e2 strict inner: 0:
+u32-oob-e2 strict elems: 0:
+u32-oob-e2 strict root-as-u32: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+u32-oob-e2 recover u32: 0: rec [expected boundsCheck(segment, ptr, wordCount); Message contains out-of-bounds list pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema.]
+u32-oob-e2 recover u32d: 2:7,8,
+u32-oob-e2 recover texts: 0:
+u32-oob-e2 recover name: t64666c74
+u32-oob-e2 recover inner: 0:
+u32-oob-e2 recover elems: 0:
+u32-oob-e2 recover root-as-u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+case u32-oob-e4 0000000000000600150000002403000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+u32-oob-e4 strict u32: err expected boundsCheck(segment, ptr, wordCount); Message contains out-of-bounds list pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema.
+u32-oob-e4 strict u32d: 2:7,8,
+u32-oob-e4 strict texts: 0:
+u32-oob-e4 strict name: t64666c74
+u32-oob-e4 strict inner: 0:
+u32-oob-e4 strict elems: 0:
+u32-oob-e4 strict root-as-u32: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+u32-oob-e4 recover u32: 0: rec [expected boundsCheck(segment, ptr, wordCount); Message contains out-of-bounds list pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema.]
+u32-oob-e4 recover u32d: 2:7,8,
+u32-oob-e4 recover texts: 0:
+u32-oob-e4 recover name: t64666c74
+u32-oob-e4 recover inner: 0:
+u32-oob-e4 recover elems: 0:
+u32-oob-e4 recover root-as-u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+case u32-oob-e5 0000000000000600150000002503000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+u32-oob-e5 strict u32: err expected boundsCheck(segment, ptr, wordCount); Message contains out-of-bounds list pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema.
+u32-oob-e5 strict u32d: 2:7,8,
+u32-oob-e5 strict texts: 0:
+u32-oob-e5 strict name: t64666c74
+u32-oob-e5 strict inner: 0:
+u32-oob-e5 strict elems: 0:
+u32-oob-e5 strict root-as-u32: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+u32-oob-e5 recover u32: 0: rec [expected boundsCheck(segment, ptr, wordCount); Message contains out-of-bounds list pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema.]
+u32-oob-e5 recover u32d: 2:7,8,
+u32-oob-e5 recover texts: 0:
+u32-oob-e5 recover name: t64666c74
+u32-oob-e5 recover inner: 0:
+u32-oob-e5 recover elems: 0:
+u32-oob-e5 recover root-as-u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+case u32-oob-e6 0000000000000600150000002603000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+u32-oob-e6 strict u32: err expected boundsCheck(segment, ptr, wordCount); Message contains out-of-bounds list pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema.
+u32-oob-e6 strict u32d: 2:7,8,
+u32-oob-e6 strict texts: 0:
+u32-oob-e6 strict name: t64666c74
+u32-oob-e6 strict inner: 0:
+u32-oob-e6 strict elems: 0:
+u32-oob-e6 strict root-as-u32: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+u32-oob-e6 recover u32: 0: rec [expected boundsCheck(segment, ptr, wordCount); Message contains out-of-bounds list pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema.]
+u32-oob-e6 recover u32d: 2:7,8,
+u32-oob-e6 recover texts: 0:
+u32-oob-e6 recover name: t64666c74
+u32-oob-e6 recover inner: 0:
+u32-oob-e6 recover elems: 0:
+u32-oob-e6 recover root-as-u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+case u32-oob-e7 0000000000000600150000002703000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+u32-oob-e7 strict u32: err expected boundsCheck(segment, ptr, wordCount + POINTER_SIZE_IN_WORDS); Message contains out-of-bounds list pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema.
+u32-oob-e7 strict u32d: 2:7,8,
+u32-oob-e7 strict texts: 0:
+u32-oob-e7 strict name: t64666c74
+u32-oob-e7 strict inner: 0:
+u32-oob-e7 strict elems: 0:
+u32-oob-e7 strict root-as-u32: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+u32-oob-e7 recover u32: 0: rec [expected boundsCheck(segment, ptr, wordCount + POINTER_SIZE_IN_WORDS); Message contains out-of-bounds list pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema.]
+u32-oob-e7 recover u32d: 2:7,8,
+u32-oob-e7 recover texts: 0:
+u32-oob-e7 recover name: t64666c74
+u32-oob-e7 recover inner: 0:
+u32-oob-e7 recover elems: 0:
+u32-oob-e7 recover root-as-u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+case u32d-oob 0000000000000600000000000000000011000000240300000000000000000000000000000000000000000000000000000000000000000000
+u32d-oob strict u32: 0:
+u32d-oob strict u32d: err expected boundsCheck(segment, ptr, wordCount); Message contains out-of-bounds list pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema.
+u32d-oob strict texts: 0:
+u32d-oob strict name: t64666c74
+u32d-oob strict inner: 0:
+u32d-oob strict elems: 0:
+u32d-oob strict root-as-u32: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+u32d-oob recover u32: 0:
+u32d-oob recover u32d: 2:7,8, rec [expected boundsCheck(segment, ptr, wordCount); Message contains out-of-bounds list pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema.]
+u32d-oob recover texts: 0:
+u32d-oob recover name: t64666c74
+u32d-oob recover inner: 0:
+u32d-oob recover elems: 0:
+u32d-oob recover root-as-u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+case texts-oob 0000000000000600000000000000000000000000000000000d00000026030000000000000000000000000000000000000000000000000000
+texts-oob strict u32: 0:
+texts-oob strict u32d: 2:7,8,
+texts-oob strict texts: err expected boundsCheck(segment, ptr, wordCount); Message contains out-of-bounds list pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema.
+texts-oob strict name: t64666c74
+texts-oob strict inner: 0:
+texts-oob strict elems: 0:
+texts-oob strict root-as-u32: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+texts-oob recover u32: 0:
+texts-oob recover u32d: 2:7,8,
+texts-oob recover texts: 0: rec [expected boundsCheck(segment, ptr, wordCount); Message contains out-of-bounds list pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema.]
+texts-oob recover name: t64666c74
+texts-oob recover inner: 0:
+texts-oob recover elems: 0:
+texts-oob recover root-as-u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+case name-oob 0000000000000600000000000000000000000000000000000000000000000000090000002203000000000000000000000000000000000000
+name-oob strict u32: 0:
+name-oob strict u32d: 2:7,8,
+name-oob strict texts: 0:
+name-oob strict name: err expected boundsCheck(segment, ptr, roundBytesUpToWords(size)); Message contained out-of-bounds text pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema.
+name-oob strict inner: 0:
+name-oob strict elems: 0:
+name-oob strict root-as-u32: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+name-oob recover u32: 0:
+name-oob recover u32d: 2:7,8,
+name-oob recover texts: 0:
+name-oob recover name: t64666c74 rec [expected boundsCheck(segment, ptr, roundBytesUpToWords(size)); Message contained out-of-bounds text pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema.]
+name-oob recover inner: 0:
+name-oob recover elems: 0:
+name-oob recover root-as-u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+case inner-elem-oob 00000000000006000000000000000000000000000000000000000000000000000000000000000000050000000e00000000000000000000000100000022030000
+inner-elem-oob strict u32: 0:
+inner-elem-oob strict u32d: 2:7,8,
+inner-elem-oob strict texts: 0:
+inner-elem-oob strict name: t64666c74
+inner-elem-oob strict inner: err expected boundsCheck(segment, ptr, wordCount); Message contains out-of-bounds list pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema.
+inner-elem-oob strict elems: 0:
+inner-elem-oob strict root-as-u32: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+inner-elem-oob recover u32: 0:
+inner-elem-oob recover u32d: 2:7,8,
+inner-elem-oob recover texts: 0:
+inner-elem-oob recover name: t64666c74
+inner-elem-oob recover inner: 1:[], rec [expected boundsCheck(segment, ptr, wordCount); Message contains out-of-bounds list pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema.]
+inner-elem-oob recover elems: 0:
+inner-elem-oob recover root-as-u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+case elems-overrun 0000000000000600000000000000000000000000000000000000000000000000000000000000000000000000000000000100000017000000140000000100010000000000000000000000000000000000
+elems-overrun strict u32: 0:
+elems-overrun strict u32d: 2:7,8,
+elems-overrun strict texts: 0:
+elems-overrun strict name: t64666c74
+elems-overrun strict inner: 0:
+elems-overrun strict elems: err expected upgradeBound<uint64_t>(size) * wordsPerElement <= wordCount [10 <= 2]; INLINE_COMPOSITE list's elements overrun its word count.
+elems-overrun strict root-as-u32: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+elems-overrun recover u32: 0:
+elems-overrun recover u32d: 2:7,8,
+elems-overrun recover texts: 0:
+elems-overrun recover name: t64666c74
+elems-overrun recover inner: 0:
+elems-overrun recover elems: 0: rec [expected upgradeBound<uint64_t>(size) * wordsPerElement <= wordCount [10 <= 2]; INLINE_COMPOSITE list's elements overrun its word count.]
+elems-overrun recover root-as-u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+case elems-tag-list 0000000000000600000000000000000000000000000000000000000000000000000000000000000000000000000000000100000017000000010000001200000000000000000000000000000000000000
+elems-tag-list strict u32: 0:
+elems-tag-list strict u32d: 2:7,8,
+elems-tag-list strict texts: 0:
+elems-tag-list strict name: t64666c74
+elems-tag-list strict inner: 0:
+elems-tag-list strict elems: err expected tag->kind() == WirePointer::STRUCT [1 == 0]; INLINE_COMPOSITE lists of non-STRUCT type are not supported.
+elems-tag-list strict root-as-u32: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+elems-tag-list recover u32: 0:
+elems-tag-list recover u32d: 2:7,8,
+elems-tag-list recover texts: 0:
+elems-tag-list recover name: t64666c74
+elems-tag-list recover inner: 0:
+elems-tag-list recover elems: 0: rec [expected tag->kind() == WirePointer::STRUCT [1 == 0]; INLINE_COMPOSITE lists of non-STRUCT type are not supported.]
+elems-tag-list recover root-as-u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+case elems-oob 000000000000060000000000000000000000000000000000000000000000000000000000000000000000000000000000010000005700000014000000010001000000000000000000
+elems-oob strict u32: 0:
+elems-oob strict u32d: 2:7,8,
+elems-oob strict texts: 0:
+elems-oob strict name: t64666c74
+elems-oob strict inner: 0:
+elems-oob strict elems: err expected boundsCheck(segment, ptr, wordCount + POINTER_SIZE_IN_WORDS); Message contains out-of-bounds list pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema.
+elems-oob strict root-as-u32: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+elems-oob recover u32: 0:
+elems-oob recover u32d: 2:7,8,
+elems-oob recover texts: 0:
+elems-oob recover name: t64666c74
+elems-oob recover inner: 0:
+elems-oob recover elems: 0: rec [expected boundsCheck(segment, ptr, wordCount + POINTER_SIZE_IN_WORDS); Message contains out-of-bounds list pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema.]
+elems-oob recover root-as-u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
+case elems-text-oob 0000000000000600000000000000000000000000000000000000000000000000000000000000000000000000000000000100000017000000040000000100010007000000000000000100000022030000
+elems-text-oob strict u32: 0:
+elems-text-oob strict u32d: 2:7,8,
+elems-text-oob strict texts: 0:
+elems-text-oob strict name: t64666c74
+elems-text-oob strict inner: 0:
+elems-text-oob strict elems: err expected boundsCheck(segment, ptr, roundBytesUpToWords(size)); Message contained out-of-bounds text pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema.
+elems-text-oob strict root-as-u32: err expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.
+elems-text-oob recover u32: 0:
+elems-text-oob recover u32d: 2:7,8,
+elems-text-oob recover texts: 0:
+elems-text-oob recover name: t64666c74
+elems-text-oob recover inner: 0:
+elems-text-oob recover elems: 1:(7,t), rec [expected boundsCheck(segment, ptr, roundBytesUpToWords(size)); Message contained out-of-bounds text pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema.]
+elems-text-oob recover root-as-u32: 0: rec [expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where list pointer was expected.]
