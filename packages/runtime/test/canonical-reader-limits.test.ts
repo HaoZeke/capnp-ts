@@ -28,6 +28,12 @@ function run(seg: string, traversalWords: number, depthLimit: number, steps: str
 
 // Root struct of 1 data word and 1 pointer to a 3 byte list.
 const SMALL = "00000000010001008877665544332211010000001a0000000102030000000000";
+// Root struct of 1 data word and 1 pointer to a 5 element List(Void).
+const VOID_LIST = "000000000100010088776655443322110100000028000000";
+// Root struct of 1 data word and 1 pointer to a 536870911 element List(Void).
+const HUGE_VOID_LIST = "0000000001000100887766554433221101000000f8ffffff";
+// Root struct of 1 data word and 1 pointer to a 5 element composite list of 0d0p structs.
+const ZERO_COMP_LIST = "0000000001000100887766554433221101000000070000001400000000000000";
 // Root struct whose only pointer is a struct list of 1 element holding a bit list.
 const BIT_LIST = "0000000000000100010000000f000000040000000000010001000000990000000700000000000000";
 const TRAVERSAL = "error Exceeded message traversal limit.  See capnp::ReaderOptions.";
@@ -46,6 +52,50 @@ describe("canonicalize charges the message's traversal budget", () => {
     [11, "canon canon canon", ["canon 4", "canon 4", "canon 4"]],
   ] as const)("budget %d, steps %s", (budget, steps, expected) => {
     expect(run(SMALL, budget, 64, steps.split(" "))).toEqual([...expected]);
+  });
+});
+
+describe("canonicalize refunds the root struct before it charges deferred words", () => {
+  const SHAPES = {
+    "void list": VOID_LIST,
+    "huge void list": HUGE_VOID_LIST,
+    "zero-size structs": ZERO_COMP_LIST,
+  };
+  test.each([
+    ["void list", 5, "canon root", ["canon " + TRAVERSAL, "root " + TRAVERSAL]],
+    ["void list", 6, "canon root", ["canon " + TRAVERSAL, "root 1"]],
+    ["void list", 7, "canon root", ["canon 3", "root " + TRAVERSAL]],
+    [
+      "void list",
+      6,
+      "canon root root root",
+      ["canon " + TRAVERSAL, "root 1", "root " + TRAVERSAL, "root " + TRAVERSAL],
+    ],
+    ["zero-size structs", 6, "canon root", ["canon " + TRAVERSAL, "root " + TRAVERSAL]],
+    ["zero-size structs", 7, "canon root", ["canon " + TRAVERSAL, "root 1"]],
+    ["zero-size structs", 8, "canon root", ["canon 4", "root " + TRAVERSAL]],
+    ["huge void list", 6, "canon root root", ["canon " + TRAVERSAL, "root 1", "root " + TRAVERSAL]],
+    [
+      "huge void list",
+      8,
+      "canon canon root root",
+      ["canon " + TRAVERSAL, "canon " + TRAVERSAL, "root 1", "root " + TRAVERSAL],
+    ],
+  ] as const)("%s, budget %d, steps %s", (shape, budget, steps, expected) => {
+    expect(run(SHAPES[shape], budget, 64, steps.split(" "))).toEqual([...expected]);
+  });
+
+  test("a failing canonicalize repeated on one message never raises its budget", () => {
+    const msg = Message.fromSegments([bytes(HUGE_VOID_LIST)]);
+    const start = msg.remainingTraversal();
+    let prev = start;
+    for (let i = 0; i < 10_000; i++) {
+      expect(() => canonicalize(msg)).toThrow("Exceeded message traversal limit");
+      const left = msg.remainingTraversal();
+      expect(left).toBeLessThanOrEqual(prev);
+      prev = left;
+    }
+    expect(prev).toBeLessThan(start);
   });
 });
 

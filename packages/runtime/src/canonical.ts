@@ -347,11 +347,10 @@ function canonicalizeFresh(fresh: Message): Uint8Array {
   fresh.deferredCopyWords = 0;
   copyPtrToWord(b, rootWord, root, 0);
   // totalSize refunds the root struct before copyPointer charges the deferred
-  // words. The refund stays when the deferred words are fewer, as C++ `unread`
-  // gives back words that totalSize never charged.
-  const deferred = fresh.deferredCopyWords - root.dwords - root.pwords;
-  if (deferred > 0) fresh.charge(deferred);
-  else fresh.traversalLeft -= deferred;
+  // words, so the refund stays when that charge throws. C++ `unread` gives the
+  // words back even when the deferred words are fewer.
+  fresh.traversalLeft += root.dwords + root.pwords;
+  if (fresh.deferredCopyWords > 0) fresh.charge(fresh.deferredCopyWords);
   return b.finish();
 }
 
