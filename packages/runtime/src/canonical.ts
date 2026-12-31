@@ -22,7 +22,7 @@ import {
   WORD_BYTES,
   WireKind,
 } from "./kinds.ts";
-import { Message, nonStructPointerMessage, pointerFieldIsNull, type Ptr } from "./message.ts";
+import { Message, Ptr, nonStructPointerMessage, pointerFieldIsNull } from "./message.ts";
 import {
   wpCompositeElementCount,
   wpKind,
@@ -61,11 +61,34 @@ function trimmedPwords(p: Ptr): number {
   return np;
 }
 
+const TOTAL_SIZE_DEPTH = "expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested.";
+
+function hasElementPointer(list: Ptr): boolean {
+  if (list.pwords === 0) return false;
+  for (let i = 0; i < list.count; i++) {
+    const at = list.word + i * list.stepWords + list.dwords;
+    for (let k = 0; k < list.pwords; k++) {
+      if (list.msg.readWord(list.seg, at + k) !== 0n) return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Uniform trimmed element sizes for a composite list: max over all elements
  * (canonical lists share one tag).
  */
 function compositeTrim(list: Ptr): { nd: number; np: number } {
+  // capnp-C++ canonicalize runs totalSize before the copy. totalSize reaches a
+  // non-null element pointer with the list's limit and reports it with its own
+  // text, before getStructElement checks the element.
+  if (
+    list.depth >= 0 &&
+    list.depth + 1 >= list.msg.depthLimit &&
+    hasElementPointer(list)
+  ) {
+    throw new CapnpError("DEPTH", TOTAL_SIZE_DEPTH);
+  }
   let nd = 0;
   let np = 0;
   if (list.stepWords === 0) {
@@ -188,6 +211,22 @@ function copyPtrToWord(
   throw new CapnpError("KIND", "unhandled pointer kind in canonical copy");
 }
 
+/**
+ * Composite element `i` as C++ `copyPointer` and `totalSize` see it: its
+ * pointers are read with the list's own nesting limit, without the level and
+ * the check that `getStructElement` adds.
+ */
+function copyElement(list: Ptr, i: number): Ptr {
+  return Ptr.struct(
+    list.msg,
+    list.seg,
+    list.word + i * list.stepWords,
+    list.dwords,
+    list.pwords,
+    list.depth,
+  );
+}
+
 function writeListToSlot(
   b: CanonBuilder,
   slotWord: number,
@@ -211,7 +250,7 @@ function writeListToSlot(
     // Zero-sized elements contribute no words. Walking `n` would amplify.
     if (step > 0) {
       for (let i = 0; i < n; i++) {
-        const el = list.listGetStruct(i);
+        const el = copyElement(list, i);
         writeStructBodyData(b, first + i * step, nd, el);
         for (let k = 0; k < np; k++) {
           const cslot = first + i * step + nd + k;

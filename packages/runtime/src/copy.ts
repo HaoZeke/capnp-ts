@@ -19,7 +19,7 @@ import {
   listStepBits,
   primitiveBodySize,
 } from "./kinds.ts";
-import type { Ptr } from "./message.ts";
+import { Ptr } from "./message.ts";
 import {
   BuilderPointer,
   MessageBuilder,
@@ -157,6 +157,22 @@ function copyStruct(
   }
 }
 
+/**
+ * Composite element `i` as C++ `copyPointer` and `totalSize` see it: its
+ * pointers are read with the list's own nesting limit, without the level and
+ * the check that `getStructElement` adds.
+ */
+function copyElement(list: Ptr, i: number): Ptr {
+  return Ptr.struct(
+    list.msg,
+    list.seg,
+    list.word + i * list.stepWords,
+    list.dwords,
+    list.pwords,
+    list.depth,
+  );
+}
+
 function copyList(
   builder: MessageBuilder,
   slot: BuilderPointer,
@@ -185,7 +201,7 @@ function copyList(
     // Zero-sized elements have no body. C++ totalSize does not walk them.
     if (step > 0) {
       for (let i = 0; i < n; i++) {
-        const el = list.listGetStruct(i);
+        const el = copyElement(list, i);
         const elWord = tagWord + 1 + i * step;
         copyStructData(builder, tagSeg, elWord, el, nd);
         for (let k = 0; k < np; k++) {
