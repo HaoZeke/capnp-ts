@@ -993,9 +993,17 @@ function readCapabilityField(
   if (ptr.kind !== PtrKind.Struct || !(index >= 0 && index < ptr.pwords)) {
     return new DynamicCapabilityClient(schema, null);
   }
-  const m = ptr.msg;
-  const data = m.segs[ptr.seg]!.data;
-  const word = ptr.word + ptr.dwords + index;
+  return readCapabilityWord(ptr.msg, ptr.seg, ptr.word + ptr.dwords + index, schema);
+}
+
+/** `readCapabilityField` for the pointer word at `seg`/`word`. */
+function readCapabilityWord(
+  m: Message,
+  seg: number,
+  word: number,
+  schema: InterfaceSchema,
+): DynamicCapabilityClient {
+  const data = m.segs[seg]!.data;
   const lo = loOf(data, word);
   const hi = hiOf(data, word);
   if ((lo | hi) === 0) return new DynamicCapabilityClient(schema, null);
@@ -2550,15 +2558,11 @@ export class DynamicListReader implements Iterable<DynamicValueReader> {
         );
       }
       case TypeKind.Interface: {
-        const p = this.ptr.listGetPointerElement(index);
-        if (p.isNull) {
-          return DynamicValueReader.fromCapability(
-            new DynamicCapabilityClient(elemType.asInterface(), null),
-          );
-        }
-        assertCapnp(p.kind === PtrKind.Cap, "KIND", NOT_A_CAPABILITY);
+        // The constructor accepts a pointer list or a struct list with a pointer.
+        const p = this.ptr;
+        const word = isComposite ? p.word + index * p.stepWords + p.dwords : p.word + index;
         return DynamicValueReader.fromCapability(
-          new DynamicCapabilityClient(elemType.asInterface(), p.count),
+          readCapabilityWord(p.msg, p.seg, word, elemType.asInterface()),
         );
       }
       case TypeKind.AnyPointer: {
