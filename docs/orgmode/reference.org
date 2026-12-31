@@ -800,6 +800,11 @@ adoptDefault(fallback: Ptr): Ptr
 isNullP(ptrIndex: number): boolean
 #+end_src
 
+***** capnp.Ptr.pointerTypeP
+#+begin_src text
+pointerTypeP(ptrIndex: number): number
+#+end_src
+
 ***** capnp.Ptr.getp
 #+begin_src text
 getp(ptrIndex: number): Ptr
@@ -1093,6 +1098,11 @@ adoptDefault(fallback: Ptr): Ptr
 ***** capnp.CapnpPointer.isNullP
 #+begin_src text
 isNullP(ptrIndex: number): boolean
+#+end_src
+
+***** capnp.CapnpPointer.pointerTypeP
+#+begin_src text
+pointerTypeP(ptrIndex: number): number
 #+end_src
 
 ***** capnp.CapnpPointer.getp
@@ -4410,6 +4420,11 @@ static fromCapability(v: DynamicCapabilityClient): DynamicValueReader
 static fromAnyPointer(v: Ptr): DynamicValueReader
 #+end_src
 
+***** capnp.DynamicValueReader.fromAnyPointerField
+#+begin_src text
+static fromAnyPointerField(parent: Ptr, index: number): DynamicValueReader
+#+end_src
+
 ***** capnp.DynamicValueReader.fromConst
 #+begin_src text
 static fromConst(constant: ConstSchema): DynamicValueReader
@@ -4543,6 +4558,11 @@ asList(): DynamicListReader
 ***** capnp.DynamicValueReader.asCapability
 #+begin_src text
 asCapability(): DynamicCapabilityClient
+#+end_src
+
+***** capnp.DynamicValueReader.getPointerType
+#+begin_src text
+getPointerType(): number
 #+end_src
 
 ***** capnp.DynamicValueReader.asAnyPointer

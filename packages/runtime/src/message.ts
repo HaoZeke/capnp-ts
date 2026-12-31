@@ -470,24 +470,24 @@ const OUT_OF_BOUNDS_DETAIL =
   "with. Note that this error is NOT due to a schema mismatch; the input is invalid " +
   "regardless of schema.";
 
-function recoverNull(m: Message, description: string, line: number): true {
+function recoverNull(m: Message, description: string, line: number): number {
   m.recover(description, `capnp/layout.c++:${line}`);
-  return true;
+  return PtrKind.Null;
 }
 
 /**
- * Whether the pointer word at `seg`/`word` reads as null, like C++
+ * The `PtrKind` of the pointer word at `seg`/`word`, like C++
  * `PointerReader::getPointerType`: far pointers are followed but the target
  * is not bounds-checked, and malformed pointers count as null once the error
  * is reported.
  */
-function pointerWordIsNull(m: Message, seg: number, word: number): boolean {
+function pointerWordType(m: Message, seg: number, word: number): number {
   const s = m.segs[seg];
   assertCapnp(!!s, "SEGMENT");
   assertCapnp(word >= 0 && word < s.words, "BOUNDS");
   let lo = loOf(s.data, word);
   const hi = hiOf(s.data, word);
-  if ((lo | hi) === 0) return true;
+  if ((lo | hi) === 0) return PtrKind.Null;
   if (kindOf(lo) === WireKind.Far) {
     const tseg = idOf(hi);
     const toff = padOf(lo);
@@ -530,12 +530,13 @@ function pointerWordIsNull(m: Message, seg: number, word: number): boolean {
   }
   switch (kindOf(lo)) {
     case WireKind.Struct:
+      return PtrKind.Struct;
     case WireKind.List:
-      return false;
+      return PtrKind.List;
     case WireKind.Far:
       return recoverNull(m, "far pointer not followed?", 2773);
     default:
-      if (lo === 3) return false;
+      if (lo === 3) return PtrKind.Cap;
       return recoverNull(m, "expected ptr->isCapability(); unknown pointer type", 2779);
   }
 }
@@ -1788,8 +1789,17 @@ export class Ptr {
    * The target object is not resolved or bounds-checked.
    */
   isNullP(ptrIndex: number): boolean {
-    if (this.kind !== PtrKind.Struct || !(ptrIndex >= 0 && ptrIndex < this.pwords)) return true;
-    return pointerWordIsNull(this.msg, this.seg, this.word + this.dwords + ptrIndex);
+    return this.pointerTypeP(ptrIndex) === PtrKind.Null;
+  }
+
+  /**
+   * The `PtrKind` of pointer slot `ptrIndex`, like C++
+   * `PointerReader::getPointerType`. Far pointers are followed, but the
+   * target object is not resolved or bounds-checked.
+   */
+  pointerTypeP(ptrIndex: number): number {
+    if (this.kind !== PtrKind.Struct || !(ptrIndex >= 0 && ptrIndex < this.pwords)) return PtrKind.Null;
+    return pointerWordType(this.msg, this.seg, this.word + this.dwords + ptrIndex);
   }
 
   /** Alias for getP (canonical / C-style naming). */

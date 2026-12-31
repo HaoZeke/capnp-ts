@@ -479,6 +479,16 @@ export class DynamicValueReader {
     return new DynamicValueReader(DynamicValueType.ANY_POINTER, v);
   }
 
+  /**
+   * AnyPointer field `index` of `parent`, which is not followed until it is
+   * read, like the C++ `AnyPointer::Reader` that `DynamicStruct::Reader::get`
+   * returns.
+   * @internal
+   */
+  static fromAnyPointerField(parent: Ptr, index: number): DynamicValueReader {
+    return new DynamicValueReader(DynamicValueType.ANY_POINTER, new AnyPointerField(parent, index));
+  }
+
   static fromConst(constant: ConstSchema): DynamicValueReader {
     return schemaValueToDynamic(constant.rawValue, constant.getType());
   }
@@ -668,9 +678,30 @@ export class DynamicValueReader {
     return this.payload as DynamicCapabilityClient;
   }
 
+  /**
+   * The `PtrKind` of an AnyPointer value, like C++
+   * `AnyPointer::Reader::getPointerType`. Far pointers are followed, but the
+   * target object is not read, so a pointer past the end of its segment
+   * still gives its kind. Throws `KIND` for a value of another type.
+   */
+  getPointerType(): number {
+    assertCapnp(
+      this.type === DynamicValueType.ANY_POINTER,
+      "KIND",
+      `expected anyPointer, got ${this.type}`,
+    );
+    const v = this.payload as Ptr | AnyPointerField;
+    return v instanceof AnyPointerField ? v.parent.pointerTypeP(v.index) : v.kind;
+  }
+
+  /**
+   * The pointer of an AnyPointer, struct or list value. An AnyPointer field
+   * is followed here, so a pointer that fails a check throws now.
+   */
   asAnyPointer(): Ptr {
     if (this.type === DynamicValueType.ANY_POINTER) {
-      return this.payload as Ptr;
+      const v = this.payload as Ptr | AnyPointerField;
+      return v instanceof AnyPointerField ? v.resolve() : v;
     }
     if (this.type === DynamicValueType.STRUCT) {
       return (this.payload as DynamicStructReader).ptr;
@@ -679,6 +710,23 @@ export class DynamicValueReader {
       return (this.payload as DynamicListReader).ptr;
     }
     throw new CapnpError("KIND", `expected pointer value, got ${this.type}`);
+  }
+}
+
+/** An AnyPointer field slot, followed on the first `resolve`. */
+class AnyPointerField {
+  readonly parent: Ptr;
+  readonly index: number;
+  private resolved: Ptr | null = null;
+
+  constructor(parent: Ptr, index: number) {
+    this.parent = parent;
+    this.index = index;
+  }
+
+  resolve(): Ptr {
+    this.resolved ??= this.parent.getAnyPointer(this.index);
+    return this.resolved;
   }
 }
 
@@ -1390,13 +1438,11 @@ export class DynamicStructReader {
         return DynamicValueReader.fromCapability(
           readCapabilityField(this.ptr, field.offset, t.asInterface()),
         );
-      case TypeKind.AnyPointer: {
-        const p = this.ptr.getAnyPointer(field.offset);
-        if (p.isNull && dval.which === "anyPointer" && !dval.ptr.isNull) {
+      case TypeKind.AnyPointer:
+        if (dval.which === "anyPointer" && !dval.ptr.isNull && this.ptr.isNullP(field.offset)) {
           return DynamicValueReader.fromAnyPointer(dval.ptr);
         }
-        return DynamicValueReader.fromAnyPointer(p);
-      }
+        return DynamicValueReader.fromAnyPointerField(this.ptr, field.offset);
       default:
         return DynamicValueReader.UNKNOWN;
     }
