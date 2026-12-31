@@ -1,12 +1,15 @@
 /**
- * How `capnp convert` 1.6.1 reads binary and packed input from stdin, with
- * the errors it recovers from: `kj::BufferedInputStreamWrapper` over the file
- * descriptor, `capnp::_::PackedInputStream` on top for packed input, and
- * `InputStreamMessageReader` for each message.
+ * How `capnp convert` 1.6.1 reads stdin. Binary and packed input is read
+ * with the errors capnp recovers from: `kj::BufferedInputStreamWrapper` over
+ * the file descriptor, `capnp::_::PackedInputStream` on top for packed input,
+ * and `InputStreamMessageReader` for each message. Text and JSON input is
+ * split into messages as `readOneText` and `readOneJson` split it. The input
+ * is read in pieces, so memory holds one message and a bounded read buffer.
  *
  * Internal to the CLI.
  */
 
+import { readSync } from "node:fs";
 import { loadU32 } from "./endian.ts";
 import { CapnpError, WORD_BYTES, assertCapnp } from "./kinds.ts";
 import { Message, type SegmentView } from "./message.ts";
@@ -16,6 +19,213 @@ type Report = (description: string, location: string) => void;
 
 /** `BufferedInputStreamWrapper` allocates this many bytes when given no buffer. */
 const BUFFER_BYTES = 8192;
+
+/** Input that is read in pieces. */
+export interface ByteSource {
+  /** Copy up to `maxBytes` into `dst` at `at`. Fewer bytes mean the input has ended. */
+  read(dst: Uint8Array, at: number, maxBytes: number): number;
+}
+
+/** A source over bytes already in memory. */
+export class ArraySource implements ByteSource {
+  private pos = 0;
+  private readonly bytes: Uint8Array;
+
+  constructor(bytes: Uint8Array) {
+    this.bytes = bytes;
+  }
+
+  read(dst: Uint8Array, at: number, maxBytes: number): number {
+    const n = Math.min(maxBytes, this.bytes.byteLength - this.pos);
+    dst.set(this.bytes.subarray(this.pos, this.pos + n), at);
+    this.pos += n;
+    return n;
+  }
+
+  /** The last `back` bytes read and the bytes not read yet, without a copy. */
+  rest(back: number): Uint8Array {
+    const rest = this.bytes.subarray(this.pos - back);
+    this.pos = this.bytes.byteLength;
+    return rest;
+  }
+}
+
+/** `readSync` refuses lengths of 2 GiB and more. */
+const MAX_READ_CALL_BYTES = 1 << 30;
+
+let sleepCell: Int32Array | undefined;
+
+/** Wait 1 ms for a descriptor in non-blocking mode. */
+function pause(): void {
+  sleepCell ??= new Int32Array(new SharedArrayBuffer(4));
+  Atomics.wait(sleepCell, 0, 0, 1);
+}
+
+/**
+ * A file descriptor read with blocking reads. A read waits until it has every
+ * byte asked for or the input ends, so the bytes each read returns do not
+ * depend on how the writer of a pipe splits its writes.
+ */
+export class FdSource implements ByteSource {
+  private readonly fd: number;
+  private ended = false;
+
+  constructor(fd: number) {
+    this.fd = fd;
+  }
+
+  read(dst: Uint8Array, at: number, maxBytes: number): number {
+    let got = 0;
+    while (got < maxBytes && !this.ended) {
+      let n: number;
+      try {
+        n = readSync(this.fd, dst, at + got, Math.min(maxBytes - got, MAX_READ_CALL_BYTES), null);
+      } catch (err) {
+        const code = (err as { code?: unknown }).code;
+        if (code === "EAGAIN") {
+          pause();
+          continue;
+        }
+        if (code === "EOF") n = 0;
+        else throw err;
+      }
+      if (n === 0) this.ended = true;
+      got += n;
+    }
+    return got;
+  }
+}
+
+/** Pieces for skipping and for reading the whole input start at this size. */
+const PIECE_MIN_BYTES = 64 * 1024;
+/** Largest piece kept in memory by one read. */
+const PIECE_MAX_BYTES = 64 * 1024 * 1024;
+
+/**
+ * A `ByteSource` that can look ahead: it answers whether the input holds at
+ * least some number of bytes by reading up to that many and keeping them for
+ * later reads.
+ */
+export class InputQueue implements ByteSource {
+  private readonly source: ByteSource;
+  private ahead: Uint8Array[] = [];
+  private aheadBytes = 0;
+  private ended = false;
+
+  constructor(source: ByteSource) {
+    this.source = source;
+  }
+
+  read(dst: Uint8Array, at: number, maxBytes: number): number {
+    let got = 0;
+    while (got < maxBytes && this.ahead.length > 0) {
+      const head = this.ahead[0]!;
+      const n = Math.min(head.byteLength, maxBytes - got);
+      dst.set(head.subarray(0, n), at + got);
+      got += n;
+      this.aheadBytes -= n;
+      if (n === head.byteLength) this.ahead.shift();
+      else this.ahead[0] = head.subarray(n);
+    }
+    if (got < maxBytes && !this.ended) {
+      const want = maxBytes - got;
+      const n = this.source.read(dst, at + got, want);
+      if (n < want) this.ended = true;
+      got += n;
+    }
+    return got;
+  }
+
+  /** Whether at least `bytes` more bytes can be read. */
+  hasAtLeast(bytes: number): boolean {
+    while (this.aheadBytes < bytes && !this.ended) {
+      const size = Math.min(bytes - this.aheadBytes, PIECE_MAX_BYTES);
+      const chunk = new Uint8Array(size);
+      const n = this.source.read(chunk, 0, size);
+      if (n < size) this.ended = true;
+      if (n > 0) {
+        this.ahead.push(n === size ? chunk : chunk.slice(0, n));
+        this.aheadBytes += n;
+      }
+    }
+    return this.aheadBytes >= bytes;
+  }
+
+  /** The number of bytes left, or `limit` when there are at least that many. */
+  remainingUpTo(limit: number): number {
+    this.hasAtLeast(limit);
+    return Math.min(this.aheadBytes, limit);
+  }
+
+  /** The first `bytes` bytes left, or all of them when there are fewer, without consuming them. */
+  peek(bytes: number): Uint8Array {
+    this.hasAtLeast(bytes);
+    const out = new Uint8Array(Math.min(bytes, this.aheadBytes));
+    let at = 0;
+    for (const chunk of this.ahead) {
+      if (at === out.byteLength) break;
+      const n = Math.min(chunk.byteLength, out.byteLength - at);
+      out.set(chunk.subarray(0, n), at);
+      at += n;
+    }
+    return out;
+  }
+
+  /** Discard up to `bytes` bytes and return how many there were. */
+  skip(bytes: number): number {
+    let done = 0;
+    while (done < bytes && this.ahead.length > 0) {
+      const head = this.ahead[0]!;
+      const n = Math.min(head.byteLength, bytes - done);
+      done += n;
+      this.aheadBytes -= n;
+      if (n === head.byteLength) this.ahead.shift();
+      else this.ahead[0] = head.subarray(n);
+    }
+    if (done < bytes && !this.ended) {
+      const scratch = new Uint8Array(Math.min(bytes - done, PIECE_MIN_BYTES));
+      while (done < bytes) {
+        const want = Math.min(bytes - done, scratch.byteLength);
+        const n = this.read(scratch, 0, want);
+        done += n;
+        if (n < want) break;
+      }
+    }
+    return done;
+  }
+
+  /** Read everything left. */
+  readAll(): Uint8Array {
+    if (this.source instanceof ArraySource) {
+      const rest = this.source.rest(this.aheadBytes);
+      this.ahead = [];
+      this.aheadBytes = 0;
+      this.ended = true;
+      return rest;
+    }
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    let size = PIECE_MIN_BYTES;
+    for (;;) {
+      const chunk = new Uint8Array(size);
+      const n = this.read(chunk, 0, size);
+      if (n > 0) {
+        chunks.push(chunk.subarray(0, n));
+        total += n;
+      }
+      if (n < size) break;
+      size = Math.min(size * 2, PIECE_MAX_BYTES);
+    }
+    if (chunks.length === 1) return chunks[0]!;
+    const out = new Uint8Array(total);
+    let at = 0;
+    for (const chunk of chunks) {
+      out.set(chunk, at);
+      at += chunk.byteLength;
+    }
+    return out;
+  }
+}
 
 /**
  * A packed byte yields at most 1024 bytes: `00 ff` is 256 zero words.
@@ -47,46 +257,58 @@ function readAtLeast(
 /**
  * `kj::BufferedInputStreamWrapper` over `kj::FdInputStream`. A read of the
  * descriptor returns all the bytes asked for that the input still has, as
- * for a file or a pipe whose writer has finished. The buffer always holds a
- * slice of the input, so it is kept as the range `start..end`.
+ * for a file or a pipe whose writer has finished. `bufferAvailable` is the
+ * range `start..end` of `buffer`.
  */
 export class BufferedInput implements ByteStream {
   report: Report = () => {};
   /** Bytes of the input the descriptor has returned. */
   private pos = 0;
-  /** `bufferAvailable`. */
+  /** Input offset of `buffer[0]`. */
+  private base = 0;
   start = 0;
   end = 0;
 
-  readonly bytes: Uint8Array;
+  readonly buffer = new Uint8Array(BUFFER_BYTES);
+  private readonly source: InputQueue;
 
-  constructor(bytes: Uint8Array) {
-    this.bytes = bytes;
+  constructor(source: InputQueue) {
+    this.source = source;
   }
 
   /** Position of the reader, which with the input decides every later read. */
   state(): string {
-    return `${this.pos}:${this.start}:${this.end}`;
+    return `${this.pos}:${this.base + this.start}:${this.base + this.end}`;
   }
 
-  /** Bytes the input can still give, in the buffer or after it. */
-  remaining(): number {
-    return this.end - this.start + this.bytes.byteLength - this.pos;
+  /** Whether the whole input, from its first byte, is at least `bytes` long. */
+  lengthAtLeast(bytes: number): boolean {
+    return bytes <= this.pos || this.source.hasAtLeast(bytes - this.pos);
   }
 
-  private fdTryRead(maxBytes: number): number {
-    const n = Math.min(maxBytes, this.bytes.byteLength - this.pos);
+  /** Bytes the input can still give, in the buffer or after it, or `limit` when there are more. */
+  remainingUpTo(limit: number): number {
+    const buffered = this.end - this.start;
+    return buffered >= limit ? limit : buffered + this.source.remainingUpTo(limit - buffered);
+  }
+
+  private fdTryRead(dst: Uint8Array, at: number, maxBytes: number): number {
+    const n = this.source.read(dst, at, maxBytes);
     this.pos += n;
     return n;
+  }
+
+  /** Fill the empty buffer with one read. */
+  private refill(): number {
+    this.base = this.pos;
+    return this.fdTryRead(this.buffer, 0, BUFFER_BYTES);
   }
 
   /** `tryGetReadBuffer`; true when the buffer is not empty. */
   tryGetReadBuffer(): boolean {
     if (this.start === this.end) {
-      const from = this.pos;
-      const n = this.fdTryRead(BUFFER_BYTES);
-      this.start = from;
-      this.end = from + n;
+      this.end = this.refill();
+      this.start = 0;
     }
     return this.start < this.end;
   }
@@ -105,27 +327,24 @@ export class BufferedInput implements ByteStream {
     const available = this.end - this.start;
     if (minBytes <= available) {
       const n = Math.min(available, maxBytes);
-      dst.set(this.bytes.subarray(this.start, this.start + n), at);
+      dst.set(this.buffer.subarray(this.start, this.start + n), at);
       this.start += n;
       return n;
     }
-    dst.set(this.bytes.subarray(this.start, this.end), at);
+    dst.set(this.buffer.subarray(this.start, this.end), at);
     const fromFirst = available;
     at += fromFirst;
     maxBytes -= fromFirst;
     this.start = this.end;
-    const from = this.pos;
     if (maxBytes <= BUFFER_BYTES) {
-      const n = this.fdTryRead(BUFFER_BYTES);
+      const n = this.refill();
       const fromSecond = Math.min(n, maxBytes);
-      dst.set(this.bytes.subarray(from, from + fromSecond), at);
-      this.start = from + fromSecond;
-      this.end = from + n;
+      dst.set(this.buffer.subarray(0, fromSecond), at);
+      this.start = fromSecond;
+      this.end = n;
       return fromFirst + fromSecond;
     }
-    const n = this.fdTryRead(maxBytes);
-    dst.set(this.bytes.subarray(from, from + n), at);
-    return fromFirst + n;
+    return fromFirst + this.fdTryRead(dst, at, maxBytes);
   }
 
   skip(bytes: number): void {
@@ -136,32 +355,28 @@ export class BufferedInput implements ByteStream {
     }
     bytes -= available;
     this.start = this.end;
-    const from = this.pos;
-    const left = this.bytes.byteLength - from;
     if (bytes <= BUFFER_BYTES) {
       // `inner.read(buffer, bytes, 8192)`, then the buffer past `bytes`.
-      const n = this.fdTryRead(BUFFER_BYTES);
+      const n = this.refill();
       if (n < bytes) {
         this.report(`expected n >= minBytes [${n} >= ${bytes}]; Premature EOF`, "kj/io.c++:54");
-        this.start = this.end = from + n;
+        this.start = this.end = n;
       } else {
-        this.start = from + bytes;
-        this.end = from + n;
+        this.start = bytes;
+        this.end = n;
       }
       return;
     }
     // `kj::InputStream::skip` reads 8192 bytes at a time.
-    if (bytes <= left) {
-      this.pos += bytes;
-      return;
-    }
+    const left = this.source.skip(bytes);
+    this.pos += left;
+    if (left === bytes) return;
     const fullChunks = Math.floor(left / BUFFER_BYTES);
     const amount = Math.min(BUFFER_BYTES, bytes - fullChunks * BUFFER_BYTES);
     this.report(
       `expected n >= minBytes [${left % BUFFER_BYTES} >= ${amount}]; Premature EOF`,
       "kj/io.c++:54",
     );
-    this.pos = this.bytes.byteLength;
   }
 }
 
@@ -183,7 +398,7 @@ class PackedInput implements ByteStream {
   tryRead(dst: Uint8Array, at: number, minBytes: number, maxBytes: number): number {
     if (maxBytes === 0) return 0;
     const inner = this.inner;
-    const src = inner.bytes;
+    const src = inner.buffer;
     let out = at;
     const outEnd = at + maxBytes;
     const outMin = at + minBytes;
@@ -282,7 +497,7 @@ class PackedInput implements ByteStream {
   skip(bytes: number): void {
     if (bytes === 0) return;
     const inner = this.inner;
-    const src = inner.bytes;
+    const src = inner.buffer;
     inner.getReadBuffer();
     let bufStart = inner.start;
     let bufEnd = inner.end;
@@ -432,7 +647,7 @@ function readStreamMessage(
     ends.push(offset);
   }
   const allowance = (bytes: number): boolean =>
-    bytes - input.bytes.byteLength * expansion <= maxFillBytes;
+    bytes <= maxFillBytes || input.lengthAtLeast(Math.ceil((bytes - maxFillBytes) / expansion));
   // A frame larger than the input can fill is kept as the chunks the reads
   // give, and a segment is allocated only when a pointer reaches it.
   const scratch =
@@ -442,7 +657,8 @@ function readStreamMessage(
   const chunks: { at: number; data: Uint8Array }[] = [];
   const readInto = (rep: Report, at: number, minBytes: number, maxBytes: number): number => {
     if (scratch !== null) return readAtLeast(stream, rep, scratch, at, minBytes, maxBytes);
-    const room = Math.min(maxBytes, input.remaining() * expansion + WORD_BYTES);
+    const needed = Math.max(0, Math.ceil((maxBytes - WORD_BYTES) / expansion));
+    const room = Math.min(maxBytes, input.remainingUpTo(needed) * expansion + WORD_BYTES);
     const buf = new Uint8Array(room);
     const n = readAtLeast(stream, rep, buf, 0, minBytes, maxBytes);
     chunks.push({ at, data: buf.subarray(0, Math.min(n, room)) });
@@ -549,11 +765,11 @@ function readStreamMessage(
  * without end; this stops with a FRAMING error after that message.
  */
 export function* readRecoveringStream(
-  bytes: Uint8Array,
+  source: InputQueue,
   packed: boolean,
   maxFillBytes: number,
 ): Generator<RecoveredStreamMessage> {
-  const input = new BufferedInput(bytes);
+  const input = new BufferedInput(source);
   const stream: ByteStream = packed ? new PackedInput(input) : input;
   const expansion = packed ? PACKED_EXPANSION : 1;
   while (input.tryGetReadBuffer()) {
@@ -568,4 +784,98 @@ export function* readRecoveringStream(
       );
     }
   }
+}
+
+/** `readOneText` and `readOneJson` consume one `tryGetReadBuffer` at a time. */
+const TEXT_PIECE_BYTES = 8192;
+
+/** The input as strings of one character per byte, one piece at a time. */
+function* latin1Pieces(source: InputQueue): Generator<string> {
+  const buf = new Uint8Array(TEXT_PIECE_BYTES);
+  for (;;) {
+    const n = source.read(buf, 0, TEXT_PIECE_BYTES);
+    if (n > 0) yield String.fromCharCode.apply(null, buf.subarray(0, n) as unknown as number[]);
+    if (n < TEXT_PIECE_BYTES) return;
+  }
+}
+
+/**
+ * `splitTextMessages` over input read in pieces: each message is yielded
+ * once the `(` of the next one or the end of the input is read.
+ */
+export function* readTextMessages(source: InputQueue): Generator<string> {
+  let comment = false;
+  let depth = 0;
+  let sawClose = false;
+  let parts: string[] = [];
+  for (const piece of latin1Pieces(source)) {
+    let start = 0;
+    for (let i = 0; i < piece.length; i++) {
+      const c = piece[i]!;
+      if (comment) {
+        if (c === "\n") comment = false;
+      } else if (c === "#") {
+        comment = true;
+      } else if (c === "(") {
+        if (depth === 0 && sawClose) {
+          parts.push(piece.slice(start, i));
+          yield parts.join("");
+          parts = [];
+          start = i;
+          sawClose = false;
+        }
+        depth++;
+      } else if (c === ")" && depth > 0) {
+        depth--;
+        if (depth === 0) sawClose = true;
+      }
+    }
+    if (start < piece.length) parts.push(piece.slice(start));
+  }
+  if (parts.length > 0) yield parts.join("");
+}
+
+/**
+ * `splitJsonMessages` over input read in pieces: each message is yielded
+ * once the `{` of the next one or the end of the input is read.
+ */
+export function* readJsonMessages(source: InputQueue): Generator<string> {
+  let state: "normal" | "slash" | "comment" = "normal";
+  let depth = 0;
+  let sawClose = false;
+  let parts: string[] = [];
+  for (const piece of latin1Pieces(source)) {
+    let start = 0;
+    for (let i = 0; i < piece.length; i++) {
+      const c = piece[i]!;
+      if (state === "comment") {
+        if (c === "\n") state = "normal";
+        continue;
+      }
+      if (state === "slash" && c === "/") {
+        state = "comment";
+        continue;
+      }
+      if (c === "#") {
+        state = "comment";
+      } else if (c === "/") {
+        state = "slash";
+      } else if (c === "{") {
+        if (depth === 0 && sawClose) {
+          parts.push(piece.slice(start, i));
+          yield parts.join("");
+          parts = [];
+          start = i;
+          state = "normal";
+          sawClose = false;
+        }
+        depth++;
+      } else if (c === "}" && depth > 0) {
+        depth--;
+        if (depth === 0) sawClose = true;
+      }
+    }
+    if (start < piece.length) parts.push(piece.slice(start));
+  }
+  if (parts.length > 0) yield parts.join("");
 }

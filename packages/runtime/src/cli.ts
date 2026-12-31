@@ -20,7 +20,14 @@ import { tmpdir } from "node:os";
 import { basename, dirname, relative, resolve, sep } from "node:path";
 import { MessageBuilder } from "./builder.ts";
 import { canonicalize, isCanonical, messageFromRawSegment } from "./canonical.ts";
-import { readRecoveringStream } from "./cli-stream.ts";
+import {
+  ArraySource,
+  FdSource,
+  InputQueue,
+  readJsonMessages,
+  readRecoveringStream,
+  readTextMessages,
+} from "./cli-stream.ts";
 import { deepCopyPtrToSlot } from "./copy.ts";
 import { readFlatPackedWords } from "./flat-packed.ts";
 import {
@@ -38,7 +45,6 @@ import {
   decodeJson,
   encodeJsonBytes,
   type JsonAnnotationMode,
-  splitJsonMessages,
 } from "./json.ts";
 import { Message, Ptr, type RecoverableReadError } from "./message.ts";
 import { copyPointerError } from "./recover.ts";
@@ -46,7 +52,6 @@ import { pack, readPackedFrame } from "./packed.ts";
 import { SchemaLoader, StructSchema, Type } from "./schema.ts";
 import {
   encodeTextBytes,
-  splitTextMessages,
   TextCodec,
   TextFatalError,
   type TextInputError,
@@ -455,7 +460,10 @@ export function readMessagesInFormat(
   rootSchema?: StructSchema,
   opts?: ReadFormatOptions,
 ): Message[] {
-  return Array.from(iterateMessagesInFormat(input, from, rootSchema, opts), (m) => m.message);
+  return Array.from(
+    iterateMessagesInFormat(new InputQueue(new ArraySource(input)), from, rootSchema, opts),
+    (m) => m.message,
+  );
 }
 
 /**
@@ -475,17 +483,19 @@ interface StreamMessage {
 
 /**
  * Read messages one at a time, as `capnp` converts each before it reads the
- * next. Errors capnp recovers from are thrown unless `recover` is set.
+ * next. Binary, packed, text and JSON input is read in pieces; flat,
+ * flat-packed and canonical input is read whole, as capnp reads it.
+ * Errors capnp recovers from are thrown unless `recover` is set.
  */
 function* iterateMessagesInFormat(
-  input: Uint8Array,
+  source: InputQueue,
   from: WireFormat,
   rootSchema?: StructSchema,
   opts?: ReadFormatOptions & { recover?: boolean },
 ): Generator<StreamMessage> {
-  if (input.byteLength === 0) return;
+  if (!source.hasAtLeast(1)) return;
   if (opts?.quiet !== true) {
-    checkPlausibility(from, input.subarray(0, SNIFF_BYTES), rootSchema, opts?.warn ?? (() => {}));
+    checkPlausibility(from, source.peek(SNIFF_BYTES), rootSchema, opts?.warn ?? (() => {}));
   }
   const wrap = function* (messages: Iterable<Message>): Generator<StreamMessage> {
     for (const message of messages) yield { message };
@@ -493,12 +503,13 @@ function* iterateMessagesInFormat(
 
   switch (from) {
     case "binary":
-      if (opts?.recover) return yield* readRecoveringStream(input, false, CLI_MAX_ZERO_FILL_BYTES);
-      return yield* wrap(iterateFramedMessages(input));
+      if (opts?.recover) return yield* readRecoveringStream(source, false, CLI_MAX_ZERO_FILL_BYTES);
+      return yield* wrap(iterateFramedMessages(source.readAll()));
     case "packed":
-      if (opts?.recover) return yield* readRecoveringStream(input, true, CLI_MAX_ZERO_FILL_BYTES);
-      return yield* wrap(iteratePackedMessages(input));
+      if (opts?.recover) return yield* readRecoveringStream(source, true, CLI_MAX_ZERO_FILL_BYTES);
+      return yield* wrap(iteratePackedMessages(source.readAll()));
     case "flat": {
+      const input = source.readAll();
       const wordBytes = (input.byteLength >>> 3) * WORD_BYTES;
       if (wordBytes === 0 && opts?.recover) {
         // capnp reads input shorter than one word as a message with no root;
@@ -516,11 +527,12 @@ function* iterateMessagesInFormat(
       return;
     }
     case "flat-packed": {
-      const raw = readFlatPackedWords(input, CLI_MAX_PACKED_WORDS);
+      const raw = readFlatPackedWords(source.readAll(), CLI_MAX_PACKED_WORDS);
       yield { message: messageFromRawSegment(raw, CLI_READ_LIMITS) };
       return;
     }
     case "canonical": {
+      const input = source.readAll();
       const wordBytes = (input.byteLength >>> 3) * WORD_BYTES;
       assertCapnp(
         wordBytes > 0 && wordBytes === input.byteLength,
@@ -542,8 +554,7 @@ function* iterateMessagesInFormat(
         "ARG",
         "text format requires <schema> and <type>",
       );
-      const source = Array.from(input, (byte) => String.fromCharCode(byte)).join("");
-      for (const slice of splitTextMessages(source)) {
+      for (const slice of readTextMessages(source)) {
         const builder = new MessageBuilder();
         const root = initDynamicRoot(builder, rootSchema);
         let error: TextInputError | undefined;
@@ -562,8 +573,7 @@ function* iterateMessagesInFormat(
         "ARG",
         "json format requires <schema> and <type>",
       );
-      const source = Array.from(input, (byte) => String.fromCharCode(byte)).join("");
-      for (const slice of splitJsonMessages(source)) {
+      for (const slice of readJsonMessages(source)) {
         // `decodeJson` builds with a fresh reader, so library defaults (8Mi
         // words, depth 64) would apply. `capnp` reads the built message with
         // the lifted limits from capnp.c++ (builder arena is unlimited).
@@ -737,7 +747,7 @@ function rootReader(msg: Message, rootSchema: StructSchema): DynamicStructReader
  * messages before them were written.
  */
 function writeConvertedStream(
-  input: Uint8Array,
+  input: InputQueue,
   from: WireFormat,
   to: WireFormat,
   rootSchema: StructSchema | undefined,
@@ -2065,16 +2075,17 @@ function deprecatedFormat(flags: ParsedCliFlags, fallback: WireFormat): WireForm
   return fallback;
 }
 
-function readStdinSync(): Uint8Array {
-  return new Uint8Array(readFileSync(0));
+/** Standard input, or `io.stdin` when given, read in pieces. */
+function openStdin(io: CliIo | undefined): InputQueue {
+  return new InputQueue(io?.stdin !== undefined ? new ArraySource(io.stdin) : new FdSource(0));
 }
 
 /**
  * `capnp` calls `BufferedInputStream::getReadBuffer()` before converting.
  * An empty stream throws "Premature EOF" unless `--quiet` skipped that check.
  */
-function assertStdinPresent(input: Uint8Array, quiet: boolean): void {
-  if (input.byteLength === 0 && !quiet) {
+function assertStdinPresent(input: InputQueue, quiet: boolean): void {
+  if (!quiet && !input.hasAtLeast(1)) {
     throw new CapnpError("FRAMING", "Premature EOF");
   }
 }
@@ -2118,7 +2129,7 @@ export async function runCli(
       const to = deprecatedFormat(flags, "binary");
       const { loader, fileId } = loadSchema(args[0]!, flags, lazyFor(args[1]!));
       const rootSchema = resolveRootStruct(loader, args[1]!, fileId, args[0]!);
-      const input = io?.stdin ?? readStdinSync();
+      const input = openStdin(io);
       assertStdinPresent(input, false);
       return withCompileStatus(writeConvertedStream(
         input,
@@ -2135,7 +2146,7 @@ export async function runCli(
       const from = deprecatedFormat(flags, "binary");
       const { loader, fileId } = loadSchema(args[0]!, flags, lazyFor(args[1]!));
       const rootSchema = resolveRootStruct(loader, args[1]!, fileId, args[0]!);
-      const input = io?.stdin ?? readStdinSync();
+      const input = openStdin(io);
       assertStdinPresent(input, flags.quiet);
       return withCompileStatus(writeConvertedStream(
         input,
@@ -2180,7 +2191,7 @@ export async function runCli(
         rootSchema = resolveRootStruct(loader, args[2]!, fileId, args[1]!);
       }
 
-      const input = io?.stdin ?? readStdinSync();
+      const input = openStdin(io);
       assertStdinPresent(input, flags.quiet);
       return withCompileStatus(writeConvertedStream(
         input,
