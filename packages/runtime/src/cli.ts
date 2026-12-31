@@ -830,7 +830,7 @@ function joinPath(...parts: string[]): string {
 }
 
 type CompileResult =
-  | { ok: true; stdout: Buffer }
+  | { ok: true; stdout: Buffer; stderr: string }
   | { ok: false; stderr: string };
 
 function runCapnpCompile(args: readonly string[]): CompileResult {
@@ -843,14 +843,14 @@ function runCapnpCompile(args: readonly string[]): CompileResult {
       `failed to execute 'capnp compile': ${proc.error.message}`,
     );
   }
+  const errText = proc.stderr ? proc.stderr.toString("utf-8").trim() : "";
   if (proc.status !== 0) {
-    const errText = proc.stderr ? proc.stderr.toString("utf-8").trim() : "";
     return {
       ok: false,
       stderr: errText || `capnp compile exited with status ${proc.status}`,
     };
   }
-  return { ok: true, stdout: proc.stdout };
+  return { ok: true, stdout: proc.stdout, stderr: errText };
 }
 
 const DUPLICATE_ID_LINE = /^(.+?):\d+:\d+: error: Duplicate ID (@0x[0-9a-f]+)\.$/;
@@ -907,6 +907,8 @@ function sharedTreeRoot(
   }
   return null;
 }
+
+const SAME_FILE_WARNING = /: warning: Found exactly the same source file mapped at two different paths\./;
 
 const MISSING_FILE_ID_LINE =
   /^(.+?):1:1: error: File does not declare an ID\.  I've generated one for you\.  Add this line to your file: (@0x[0-9a-f]+);$/;
@@ -1087,6 +1089,86 @@ function blankSpans(source: string, spans: Iterable<Span>): string {
   return out;
 }
 
+const ANNOTATION_TOKEN = /\s*(?:(import\s*"(?:[^"\\\n]|\\.)*")|([A-Za-z_]\w*)|(\.)|(\())/y;
+
+/** The end of the parenthesised group that opens at `start`, skipping strings and comments. */
+function groupEnd(source: string, start: number): number {
+  let depth = 0;
+  for (let i = start; i < source.length; i++) {
+    const ch = source[i];
+    if (ch === "#") {
+      const eol = source.indexOf("\n", i);
+      i = eol < 0 ? source.length : eol;
+    } else if (ch === '"') {
+      for (i++; i < source.length && source[i] !== '"' && source[i] !== "\n"; i++) {
+        if (source[i] === "\\") i++;
+      }
+    } else if (ch === "(" || ch === "[") {
+      depth++;
+    } else if (ch === ")" || ch === "]") {
+      if (--depth === 0) return i + 1;
+    }
+  }
+  return source.length;
+}
+
+/**
+ * `source` with its annotation applications blanked, as `capnp encode`,
+ * `decode` and `convert` to and from text and binary formats skip them.
+ * An application that is a statement of its own loses its `;` too.
+ */
+function blankAnnotations(source: string): string {
+  const spans: Span[] = [];
+  let statementStart = true;
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i]!;
+    if (ch === "#") {
+      const eol = source.indexOf("\n", i);
+      i = eol < 0 ? source.length : eol;
+      continue;
+    }
+    if (/\s/.test(ch)) continue;
+    if (ch === '"') {
+      for (i++; i < source.length && source[i] !== '"' && source[i] !== "\n"; i++) {
+        if (source[i] === "\\") i++;
+      }
+      statementStart = false;
+      continue;
+    }
+    if (ch !== "$") {
+      statementStart = ch === ";" || ch === "{" || ch === "}";
+      continue;
+    }
+    let end = i + 1;
+    let wantName = true;
+    for (;;) {
+      ANNOTATION_TOKEN.lastIndex = end;
+      const m = ANNOTATION_TOKEN.exec(source);
+      if (m === null) break;
+      if (m[4] !== undefined) {
+        end = groupEnd(source, end + m[0].length - 1);
+        wantName = false;
+      } else if (m[3] !== undefined) {
+        end += m[0].length;
+        wantName = true;
+      } else if (wantName) {
+        end += m[0].length;
+        wantName = false;
+      } else {
+        break;
+      }
+    }
+    if (statementStart) {
+      const semi = /\s*;/y;
+      semi.lastIndex = end;
+      if (semi.exec(source) !== null) end = semi.lastIndex;
+    }
+    spans.push({ start: i, end });
+    i = end - 1;
+  }
+  return blankSpans(source, spans);
+}
+
 /**
  * Copies of schema files for `capnp compile`, which requires file IDs and
  * stops at a parse error, where `capnp eval`, `encode`, `decode` and
@@ -1101,7 +1183,15 @@ class SchemaCopies {
   readonly sources = new Map<string, string>();
   /** Rewrites the text of `top` each time the copies are written. */
   topText: ((source: string) => string) | null = null;
+  /** Rewrites the text of every file; all files are copied when it is set. */
+  allText: ((source: string) => string) | null = null;
+  /**
+   * Copies a file once for each directory its imports start from, as
+   * `capnp` loads it once for each path it is imported by.
+   */
+  splitBases = false;
   private readonly copies = new Map<string, string>();
+  private readonly copied = new Set<string>();
   private readonly originals = new Map<string, string>();
   private readonly dropped = new Set<string>();
   private graph = new Map<string, readonly ImportRef[]>();
@@ -1122,7 +1212,8 @@ class SchemaCopies {
 
   private source(file: string): string {
     const text = this.baseSource(file);
-    return file === this.top && this.topText !== null ? this.topText(text) : text;
+    const own = file === this.top && this.topText !== null ? this.topText(text) : text;
+    return this.allText === null ? own : this.allText(own);
   }
 
   /**
@@ -1131,11 +1222,12 @@ class SchemaCopies {
    * files that are not copied become absolute, found through `-I/`.
    */
   write(entry: string, base: string): string | null {
-    const files = new Map<string, { source: string; imports: ImportRef[] }>();
+    const key = (file: string, fileBase: string): string => (this.splitBases ? `${file}\n${fileBase}` : file);
+    const files = new Map<string, { file: string; source: string; imports: ImportRef[] }>();
     const pending: [string, string][] = [[entry, base]];
     while (pending.length > 0) {
       const [file, fileBase] = pending.pop()!;
-      if (files.has(file)) continue;
+      if (files.has(key(file, fileBase))) continue;
       let source: string;
       try {
         source = this.source(file);
@@ -1143,35 +1235,41 @@ class SchemaCopies {
         continue;
       }
       const imports = scanImports(source, file, fileBase, this.includes);
-      files.set(file, { source, imports });
+      files.set(key(file, fileBase), { file, source, imports });
       for (const ref of imports) {
         if (ref.target !== null && ref.keyword.startsWith("import")) pending.push([ref.target, ref.base]);
       }
     }
-    this.graph = new Map([...files].map(([file, { imports }]) => [file, imports]));
+    this.graph = new Map([...files.values()].map(({ file, imports }) => [file, imports]));
     const imported = (ref: ImportRef): string | null =>
-      ref.keyword.startsWith("import") ? ref.target : null;
+      ref.keyword.startsWith("import") && ref.target !== null ? key(ref.target, ref.base) : null;
     const copied = new Set(
-      [...files.keys()].filter(
-        (f) => this.ids.has(f) || this.sources.has(f) || (f === this.top && this.topText !== null),
-      ),
+      [...files].filter(
+        ([, { file: f }]) =>
+          this.allText !== null ||
+          this.ids.has(f) ||
+          this.sources.has(f) ||
+          (f === this.top && this.topText !== null),
+      ).map(([k]) => k),
     );
     for (let grew = true; grew; ) {
       grew = false;
-      for (const [file, { imports }] of files) {
-        if (copied.has(file) || !imports.some((ref) => copied.has(imported(ref) ?? ""))) continue;
-        copied.add(file);
+      for (const [k, { imports }] of files) {
+        if (copied.has(k) || !imports.some((ref) => copied.has(imported(ref) ?? ""))) continue;
+        copied.add(k);
         grew = true;
       }
     }
-    for (const file of copied) {
-      if (this.copies.has(file)) continue;
+    for (const k of copied) {
+      if (this.copies.has(k)) continue;
+      const file = files.get(k)!.file;
       const copy = joinPath(this.tmp, `${this.copies.size}-${basename(file)}`);
-      this.copies.set(file, copy);
+      this.copies.set(k, copy);
+      this.copied.add(file);
       this.originals.set(copy, file);
     }
-    for (const file of copied) {
-      const { source, imports } = files.get(file)!;
+    for (const k of copied) {
+      const { file, source, imports } = files.get(k)!;
       let text = "";
       let at = 0;
       for (const ref of imports) {
@@ -1188,9 +1286,9 @@ class SchemaCopies {
       }
       text += source.slice(at);
       const id = this.ids.get(file);
-      writeFileSync(this.copies.get(file)!, id === undefined ? text : `${id}; ${text}`, "latin1");
+      writeFileSync(this.copies.get(k)!, id === undefined ? text : `${id}; ${text}`, "latin1");
     }
-    return this.copies.get(entry) ?? entry;
+    return this.copies.get(key(entry, base)) ?? entry;
   }
 
   /**
@@ -1213,7 +1311,7 @@ class SchemaCopies {
 
   /** Whether `file` was compiled from a copy with an ID in front of line 1. */
   private shifted(file: string, ids: ReadonlyMap<string, string>): number {
-    return this.copies.has(file) ? (ids.get(file)?.length ?? -2) + 2 : 0;
+    return this.copied.has(file) ? (ids.get(file)?.length ?? -2) + 2 : 0;
   }
 
   /** A line and column `capnp` printed for `file`, in the original text. */
@@ -1630,11 +1728,18 @@ export function loadSchemaFromFile(
 interface LazyCompile {
   readonly name: string;
   readonly reportMissingIds: boolean;
+  /** Whether the command compiles annotations, as conversions to or from JSON do. */
+  readonly annotations: boolean;
   readonly onErrors: (lines: string) => void;
+  readonly onWarnings: (lines: string) => void;
 }
 
 interface SchemaCompile {
   readonly result: CompileResult;
+  /** The lines of the first compile about a file it met twice, at two paths or under two IDs. */
+  readonly twice: readonly string[];
+  /** The import path the first compile used. */
+  readonly importPath: readonly string[];
   readonly includes: readonly string[];
   readonly compile: (file: string, lastIncludes?: readonly string[]) => CompileResult;
 }
@@ -1659,6 +1764,10 @@ function compileSchema(schemaPath: string, opts: SchemaLoadOptions | undefined):
   };
 
   let result = compile(schemaPath);
+  const twice = result.stderr
+    .split("\n")
+    .filter((line) => DUPLICATE_ID_LINE.test(line) || ORIGINAL_ID_LINE.test(line) || SAME_FILE_WARNING.test(line));
+  const importPath = includes;
   if (!result.ok) {
     const roots = duplicateIdRoots(result.stderr, includes);
     if (roots.length > 0) {
@@ -1674,7 +1783,7 @@ function compileSchema(schemaPath: string, opts: SchemaLoadOptions | undefined):
       }
     }
   }
-  return { result, includes, compile };
+  return { result, twice, importPath, includes, compile };
 }
 
 function isCgrPath(schemaPath: string, opts: SchemaLoadOptions | undefined): boolean {
@@ -1790,6 +1899,109 @@ function rootWrapper(typeName: string, top: string, topNames: ReadonlySet<string
   };
 }
 
+/** `source` with each ID moved to another, as `capnp` does for the second of two nodes with one ID. */
+function movedIds(source: string): string {
+  return source.replace(/"(?:[^"\\\n]|\\.)*"|#[^\n]*|@0x([0-9a-fA-F]{1,16})\b/g, (match, hex: string | undefined) => {
+    if (hex === undefined) return match;
+    const id = (BigInt(`0x${hex}`) ^ 0x2b6f3c1d9e4a7f05n) | (1n << 63n);
+    return `@0x${id.toString(16)}`;
+  });
+}
+
+/** The files that `capnp` output reports under one ID at two of their split copies. */
+function sameFileTwice(copies: SchemaCopies, stderr: string): Set<string> {
+  const first = new Map<string, string>();
+  const second = new Map<string, string>();
+  for (const line of stderr.split("\n")) {
+    const dup = DUPLICATE_ID_LINE.exec(line);
+    const orig = ORIGINAL_ID_LINE.exec(line);
+    const m = dup ?? orig;
+    const file = m === null ? null : copies.fileOf(m[1]!);
+    if (file !== null) (dup !== null ? second : first).set(m![2]!, file);
+  }
+  const files = new Set<string>();
+  for (const [id, file] of second) if (first.get(id) === file) files.add(file);
+  return files;
+}
+
+/**
+ * Reports what `capnp` reports when the root type reaches two copies of one
+ * file: the duplicate IDs when it reaches both, through types or, for JSON,
+ * annotations; and for JSON the warning about one file at two paths.
+ * Returns the root type as `capnp` loads it then, where the nodes of the
+ * second copy have other IDs, or null when it reaches only one copy.
+ */
+function reportTwice(
+  top: string,
+  typeName: string,
+  compiled: SchemaCompile,
+  lazy: LazyCompile,
+): StructSchema | null {
+  let topSource: string;
+  try {
+    topSource = readFileSync(top, "latin1");
+  } catch {
+    return null;
+  }
+  const topNames = new Set(topLevelDeclarations(topSource).map((d) => d.name ?? ""));
+  const wrapper = rootWrapper(typeName, top, topNames);
+  if (wrapper === null) return null;
+  const tmp = mkdtempSync(joinPath(tmpdir(), "capnp-ts-root-"));
+  try {
+    const entry = joinPath(dirname(top), `capnp-ts-root-${randomBytes(4).toString("hex")}.capnp`);
+    const closure = importClosureSize(top, compiled.importPath);
+    const copiesIn = (dir: string): SchemaCopies => {
+      mkdirSync(dir);
+      const copies = new SchemaCopies(dir, compiled.importPath, top);
+      copies.sources.set(entry, wrapper.source);
+      copies.allText = lazy.annotations ? (source) => source : blankAnnotations;
+      return copies;
+    };
+    const warnings = compiled.twice.filter((line) => SAME_FILE_WARNING.test(line));
+    if (warnings.length > 0) {
+      const split = copiesIn(joinPath(tmp, "paths"));
+      split.splitBases = true;
+      const checked = compileThroughCopies(split, entry, compiled.compile, closure + 2);
+      const twice = checked === null || checked.result.ok ? new Set<string>() : sameFileTwice(split, checked.result.stderr);
+      const reached = warnings.filter((line) =>
+        [...line.matchAll(/\bpath = ([^;]+)/g)].some((m) =>
+          [process.cwd(), ...compiled.importPath].some((dir) => twice.has(resolve(dir, m[1]!.trim()))),
+        ),
+      );
+      if (reached.length > 0) lazy.onWarnings(reached.join("\n"));
+    }
+    if (!compiled.twice.some((line) => DUPLICATE_ID_LINE.test(line))) return null;
+    const copies = copiesIn(joinPath(tmp, "ids"));
+    const reported: string[] = [];
+    for (let round = 0; round <= closure; round++) {
+      const checked = compileThroughCopies(copies, entry, compiled.compile, closure + 2);
+      if (checked === null) return null;
+      if (checked.result.ok) {
+        if (reported.length === 0) return null;
+        lazy.onErrors(reported.join("\n"));
+        const loader = SchemaLoader.fromCgr(new Uint8Array(checked.result.stdout));
+        const fileId = loader.requestedFiles()[0]?.id;
+        const wrapId = fileId === undefined ? null : loader.lookupChild(fileId, "CapnpWrap");
+        const type = wrapId === null ? undefined : loader.get(wrapId).asStruct().findFieldByName("root")?.getType();
+        return type !== undefined && type.isStruct() ? type.asStruct() : null;
+      }
+      const lines = checked.result.stderr.split("\n");
+      const seconds = new Set<string>();
+      for (const line of lines) {
+        const dup = DUPLICATE_ID_LINE.exec(line);
+        const file = dup === null ? null : copies.fileOf(dup[1]!);
+        if (file !== null && !copies.sources.has(file)) seconds.add(file);
+      }
+      if (seconds.size === 0) return null;
+      reported.push(...lines.filter((line) => DUPLICATE_ID_LINE.test(line) || ORIGINAL_ID_LINE.test(line)));
+      for (const file of seconds) copies.sources.set(file, movedIds(copies.baseSource(file)));
+    }
+    return null;
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
 /**
  * The struct `typeName` names in `schemaPath`, loaded as `capnp encode`,
  * `decode` and `convert` load it. A name that is not a plain path to a struct
@@ -1807,7 +2019,20 @@ function loadRootSchema(
     const { loader, fileId } = loadSchema(schemaPath, opts);
     return loader.resolveStruct(typeName, fileId);
   }
-  const { result, includes, compile } = compileSchema(schemaPath, opts);
+  const compiled = compileSchema(schemaPath, opts);
+  const schema = rootSchemaOf(schemaPath, typeName, compiled, lazy, program);
+  if (compiled.twice.length === 0) return schema;
+  return reportTwice(resolve(schemaPath), typeName, compiled, lazy) ?? schema;
+}
+
+function rootSchemaOf(
+  schemaPath: string,
+  typeName: string,
+  compiled: SchemaCompile,
+  lazy: LazyCompile,
+  program: string,
+): StructSchema {
+  const { result, includes, compile } = compiled;
   let fallback: StructSchema | undefined;
   if (result.ok) {
     const loader = SchemaLoader.fromCgr(new Uint8Array(result.stdout));
@@ -2445,13 +2670,15 @@ export async function runCli(
     const cmd = flags.command;
     const args = flags.positionals;
     let compileErrors = false;
-    const lazyFor = (name: string, reportMissingIds = true): LazyCompile => ({
+    const lazyFor = (name: string, reportMissingIds = true, annotations = false): LazyCompile => ({
       name,
       reportMissingIds,
+      annotations,
       onErrors: (lines) => {
         compileErrors = true;
         writeErr(lines);
       },
+      onWarnings: (lines) => writeErr(lines),
     });
     const withCompileStatus = (code: number) => (compileErrors ? 1 : code);
 
@@ -2506,15 +2733,16 @@ export async function runCli(
       assertCapnp(to !== null, "ARG", `unknown format '${spec.slice(colon + 1)}'`);
 
       let rootSchema: StructSchema | undefined;
+      const json = from === "json" || to === "json";
       if (formatNeedsSchema(from) || formatNeedsSchema(to)) {
         assertCapnp(
           args.length === 3,
           "ARG",
           `conversion '${spec}' requires <schema-file> and <type>`,
         );
-        rootSchema = loadRootSchema(args[1]!, args[2]!, flags, lazyFor(args[2]!), `capnp-ts ${cmd}`);
+        rootSchema = loadRootSchema(args[1]!, args[2]!, flags, lazyFor(args[2]!, true, json), `capnp-ts ${cmd}`);
       } else if (args.length === 3) {
-        rootSchema = loadRootSchema(args[1]!, args[2]!, flags, lazyFor(args[2]!), `capnp-ts ${cmd}`);
+        rootSchema = loadRootSchema(args[1]!, args[2]!, flags, lazyFor(args[2]!, true, json), `capnp-ts ${cmd}`);
       }
 
       const input = openStdin(io);

@@ -2214,6 +2214,51 @@ describe("root types and imports like capnp 1.6.1", () => {
     }),
   );
 
+  test.skipIf(!hasCapnp || capnpInclude === null)(
+    "a root that reaches a shipped and the installed schema.capnp reports the duplicate ID",
+    () =>
+      inTree(
+        {
+          "capnp/schema.capnp": readFileSync(join(capnpInclude!, "capnp", "schema.capnp"), "utf-8"),
+          "capnp/types.capnp":
+            '@0xd1e2f3a4b5c6d7f3;\nusing S1 = import "schema.capnp";\nusing S2 = import "/capnp/schema.capnp";\n' +
+            "struct Root { a @0 :UInt32; n @1 :S1.Node; m @2 :S2.Node; }\n" +
+            "struct Root2 { a @0 :UInt32; n @1 :S1.Node; }\n",
+        },
+        async (root) => {
+          const schema = join(root, "capnp", "types.capnp");
+          const both = await execCliInMemory(["convert", "text:text", schema, "Root"], enc("(a = 5)"));
+          expect([both.code, dec(both.stdout)]).toEqual([1, "(a = 5)\n"]);
+          expect(both.stderr).toContain("schema.capnp:1:1: error: Duplicate ID @0xa93fc509624c72d9.");
+          const one = await execCliInMemory(["convert", "text:text", schema, "Root2"], enc("(a = 5)"));
+          expect([one.code, dec(one.stdout), one.stderr]).toEqual([0, "(a = 5)\n", ""]);
+        },
+      ),
+  );
+
+  test.skipIf(!hasCapnp || capnpInclude === null)(
+    "JSON skips the annotations of the second copy of json.capnp",
+    () =>
+      inTree(
+        {
+          "capnp/c++.capnp": readFileSync(join(capnpInclude!, "capnp", "c++.capnp"), "utf-8"),
+          "capnp/compat/json.capnp": readFileSync(join(capnpInclude!, "capnp", "compat", "json.capnp"), "utf-8"),
+          "capnp/annot.capnp":
+            '@0xd1e2f3a4b5c6d7f4;\nusing Json = import "compat/json.capnp";\n' +
+            'using Json2 = import "/capnp/compat/json.capnp";\n' +
+            'struct Root { a @0 :UInt32 $Json.name("aa"); b @1 :Text $Json2.name("bb"); }\n',
+        },
+        async (root) => {
+          const schema = join(root, "capnp", "annot.capnp");
+          const json = await execCliInMemory(["convert", "json:text", schema, "Root"], enc('{"aa": 5, "bb": "x"}'));
+          expect([json.code, dec(json.stdout)]).toEqual([1, "(a = 5)\n"]);
+          expect(json.stderr).toContain("json.capnp:1:1: error: Duplicate ID @0x8ef99297a43a5e34.");
+          const text = await execCliInMemory(["convert", "text:text", schema, "Root"], enc('(a = 5, b = "x")'));
+          expect([text.code, dec(text.stdout), text.stderr]).toEqual([0, '(a = 5, b = "x")\n', ""]);
+        },
+      ),
+  );
+
   test.skipIf(!hasCapnp)("errors in imported declarations the root does not use are not reported", () =>
     inTree(
       {
