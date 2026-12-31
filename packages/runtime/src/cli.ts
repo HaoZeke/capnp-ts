@@ -12,6 +12,7 @@ import {
   existsSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -1055,6 +1056,40 @@ function braceDepthAt(source: string, line: number, column: number): number {
   return depth;
 }
 
+/** A line `capnp compile` prints that does not make it fail. */
+const WARNING_LINE = /: warning: /;
+
+/**
+ * The number of `.capnp` files `schemaPath` imports, directly or through
+ * other files, and itself, each counted once by its real path. An import
+ * from the import path counts every directory that may hold it.
+ */
+function importClosureSize(schemaPath: string, includes: readonly string[]): number {
+  const seen = new Set<string>();
+  const pending = [resolve(schemaPath)];
+  while (pending.length > 0) {
+    const file = pending.pop()!;
+    let source: string;
+    try {
+      const real = realpathSync(file);
+      if (seen.has(real)) continue;
+      seen.add(real);
+      source = readFileSync(real, "latin1");
+    } catch {
+      continue;
+    }
+    for (const [, keyword, path] of source.matchAll(IMPORT_OR_STRING)) {
+      if (keyword === undefined || path === undefined || !keyword.startsWith("import")) continue;
+      if (path.startsWith("/")) {
+        for (const dir of includes) pending.push(joinPath(dir, path.slice(1)));
+      } else {
+        pending.push(resolve(dirname(file), path));
+      }
+    }
+  }
+  return seen.size;
+}
+
 /**
  * Compile for `capnp eval`, which neither requires file IDs nor reports errors
  * in declarations the evaluated name does not use. `capnp compile` has
@@ -1062,13 +1097,18 @@ function braceDepthAt(source: string, line: number, column: number): number {
  * capnp suggests on line 1, so that line numbers match, and the declarations
  * of the evaluated file that hold errors are blanked. Relative imports in the
  * copies become absolute paths found through `-I/`.
- * When the retry fails, a blanked declaration was needed and the first errors
- * stand. After a parse error `capnp` stops, so there is no retry.
+ * `capnp compile` reports a missing ID in an imported file only once the file
+ * importing it has one, so each round copies the files it newly reports.
+ * New errors in the evaluated file mean a blanked declaration was needed;
+ * they are blanked too until the evaluated declaration holds one. Any other
+ * failure is shown with the paths and columns of the original files.
+ * After a parse error `capnp` stops, so there is no retry.
  */
 function compileForEval(
   stderr: string,
   schemaPath: string,
   target: string,
+  includes: readonly string[],
   compile: (file: string, lastIncludes: readonly string[]) => CompileResult,
 ): CompileResult | null {
   if (/: error: Parse error[.:]/.test(stderr)) return null;
@@ -1076,7 +1116,6 @@ function compileForEval(
   const ids = new Map<string, string>();
   const shownPaths = new Map<string, string>([[top, schemaPath]]);
   const topErrors: [number, number][] = [];
-  let otherErrors = false;
   for (const line of stderr.split("\n")) {
     const m = MISSING_FILE_ID_LINE.exec(line);
     if (m) {
@@ -1084,15 +1123,14 @@ function compileForEval(
       shownPaths.set(resolve(m[1]!), m[1]!);
       continue;
     }
+    // Errors in other files stay after blanking unless only a blanked
+    // declaration used them, so the rounds below show them.
     const e = ERROR_LINE.exec(line);
     if (e && resolve(e[1]!) === top) {
       shownPaths.set(top, e[1]!);
       topErrors.push([Number(e[2]), Number(e[3])]);
-    } else if (line.trim() !== "") {
-      otherErrors = true;
     }
   }
-  if (otherErrors) topErrors.length = 0;
   const keep = target.split(/[.([]/)[0]!;
   const topSource = readFileSync(top, "latin1");
   const topId = ids.get(top);
@@ -1117,13 +1155,23 @@ function compileForEval(
       writeFileSync(copies.get(original)!, id === undefined ? rewritten : `${id}; ${rewritten}`, "latin1");
       return true;
     };
-    for (const original of ids.keys()) {
-      if (original !== top && !write(original, readFileSync(original, "latin1"))) return null;
-    }
     const copyTop = copies.get(top)!;
     const shownFailure = (result: CompileResult & { ok: false }): CompileResult => {
       let text = result.stderr;
       for (const [original, copy] of copies) {
+        // The ID written in front of line 1 moves its columns.
+        const id = ids.get(original);
+        if (id !== undefined) {
+          const shift = id.length + 2;
+          const paths = [copy, relative(process.cwd(), copy)];
+          const unshift = (line: string): string => {
+            const m = /^(.+?):1:(\d+)(?:-(\d+))?:/.exec(line);
+            if (m === null || !paths.includes(m[1]!)) return line;
+            const to = m[3] === undefined ? "" : `-${Number(m[3]) - shift}`;
+            return `${m[1]}:1:${Number(m[2]) - shift}${to}:${line.slice(m[0].length)}`;
+          };
+          text = text.split("\n").map(unshift).join("\n");
+        }
         const shown = shownPaths.get(original)!;
         text = text.split(copy).join(shown);
         text = text.split(relative(process.cwd(), copy)).join(shown);
@@ -1131,24 +1179,49 @@ function compileForEval(
       return { ok: false, stderr: text };
     };
 
-    // Each round blanks at least 1 more declaration, so the rounds end.
-    for (;;) {
+    // Each round but the last copies 1 more file or blanks 1 more top-level
+    // declaration. `maxRounds` also stops the rounds when capnp names files
+    // outside the import closure counted here.
+    const maxRounds = importClosureSize(top, includes) + topLevelDeclarations(topSource).length + 2;
+    let result: CompileResult = { ok: false, stderr };
+    for (let round = 0; round < maxRounds; round++) {
       const blanked =
         topErrors.length > 0 ? blankFailedDeclarations(topSource, topErrors, keep) : null;
       if (blanked === null && ids.size === 0) return null;
-      if (!write(top, blanked ?? topSource)) return null;
-      const result = compile(copyTop, ["/"]);
-      if (result.ok) return result;
-      if (blanked === null) return shownFailure(result);
-      const before = topErrors.length;
-      for (const line of result.stderr.split("\n")) {
-        const e = ERROR_LINE.exec(line);
-        if (!e || resolve(e[1]!) !== copyTop) return null;
-        const row = Number(e[2]);
-        topErrors.push([row, Number(e[3]) - (row === 1 ? prefix.length : 0)]);
+      for (const original of ids.keys()) {
+        if (original !== top && !write(original, readFileSync(original, "latin1"))) return null;
       }
-      if (topErrors.length === before) return null;
+      if (!write(top, blanked ?? topSource)) return null;
+      result = compile(copyTop, ["/"]);
+      if (result.ok) return result;
+      const rows: [number, number][] = [];
+      let newIds = false;
+      let other = false;
+      for (const line of result.stderr.split("\n")) {
+        if (line.trim() === "" || WARNING_LINE.test(line)) continue;
+        const m = MISSING_FILE_ID_LINE.exec(line);
+        const missing = m === null ? null : resolve(m[1]!);
+        if (missing !== null && !copies.has(missing) && existsSync(missing)) {
+          ids.set(missing, m![2]!);
+          shownPaths.set(missing, m![1]!);
+          copies.set(missing, joinPath(tmp, `${index++}-${basename(missing)}`));
+          newIds = true;
+          continue;
+        }
+        const e = ERROR_LINE.exec(line);
+        if (e && resolve(e[1]!) === copyTop) {
+          const row = Number(e[2]);
+          rows.push([row, Number(e[3]) - (row === 1 ? prefix.length : 0)]);
+        } else {
+          other = true;
+        }
+      }
+      if (newIds) continue;
+      // Blanking more of the evaluated file is only for its own errors.
+      if (blanked === null || other || rows.length === 0) return shownFailure(result);
+      topErrors.push(...rows);
     }
+    return result.ok ? result : shownFailure(result);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -1213,12 +1286,17 @@ function loadSchema(
       const plain = includes;
       includes = [...roots, ...includes];
       const retry = compile(schemaPath);
-      if (retry.ok) result = retry;
-      else includes = plain;
+      // The roots stay when they settle every duplicate, also when the retry
+      // fails for another reason, such as a missing file ID.
+      if (retry.ok || !retry.stderr.split("\n").some((line) => DUPLICATE_ID_LINE.test(line))) {
+        result = retry;
+      } else {
+        includes = plain;
+      }
     }
   }
   if (!result.ok && lazy !== undefined) {
-    const retry = compileForEval(result.stderr, schemaPath, lazy.name, compile);
+    const retry = compileForEval(result.stderr, schemaPath, lazy.name, includes, compile);
     if (retry !== null) {
       const eager = eagerErrorLines(result.stderr, schemaPath);
       const reported = result.stderr

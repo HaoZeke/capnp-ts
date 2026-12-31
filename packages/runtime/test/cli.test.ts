@@ -1981,6 +1981,141 @@ describe("schema loading like capnp 1.6.1", () => {
         expect([ts.code, out, ts.stderr]).toEqual([0, expected, ""]);
       },
     ));
+
+  // `capnp compile` reports the missing ID of an imported file only once the
+  // file importing it has one. Expected output is what capnp 1.6.1 writes.
+  const noIdImports = {
+    "chain/a.capnp": 'using B = import "b.capnp";\nconst av :UInt32 = B.bv;\n',
+    "chain/b.capnp": 'using C = import "c.capnp";\nconst bv :UInt32 = C.cv;\n',
+    "chain/c.capnp": "const cv :UInt32 = 777;\n",
+    "cyc/a.capnp": 'using B = import "b.capnp";\nconst x :UInt32 = 5;\nconst av :UInt32 = B.bv;\n',
+    "cyc/b.capnp": 'using A = import "a.capnp";\nconst bv :UInt32 = A.x;\n',
+    "cyc3/a.capnp": 'using B = import "b.capnp";\nconst av :UInt32 = B.bv;\nconst ax :UInt32 = 1;\n',
+    "cyc3/b.capnp": 'using C = import "c.capnp";\nconst bv :UInt32 = C.cv;\n',
+    "cyc3/c.capnp": 'using A = import "a.capnp";\nconst cv :UInt32 = A.ax;\n',
+    "self/s.capnp": 'using S = import "s.capnp";\nconst x :UInt32 = 3;\nconst y :UInt32 = S.x;\n',
+    "deep/a.capnp": 'using B = import "b.capnp";\nconst av :UInt32 = B.bv;\nstruct Bad { x @0 :Nope; }\n',
+    "deep/b.capnp": 'using C = import "c.capnp";\nconst bv :UInt32 = C.cv;\n',
+    "deep/c.capnp": 'using D = import "d.capnp";\nconst cv :UInt32 = D.dv;\n',
+    "deep/d.capnp": "const dv :UInt32 = 9;\n",
+    "struct/a.capnp": 'using B = import "b.capnp";\nstruct S { b @0 :B.T; }\nconst s :S = (b = (v = 3));\n',
+    "struct/b.capnp": "struct T { v @0 :UInt32; }\n",
+    "err/imported/a.capnp": 'using B = import "b.capnp"; const av :UInt32 = B.bv;\n',
+    "err/imported/b.capnp": "const bv :UInt32 = 300000000000;\n",
+    "err/mixed/a.capnp": 'using B = import "b.capnp";\nconst av :UInt32 = B.bv;\nstruct Unused { x @0 :Nope; }\n',
+    "err/mixed/b.capnp": "const bv :UInt32 = .missing;\n",
+    "err/cyc/a.capnp": 'using B = import "b.capnp";\nconst x :UInt32 = 5;\nconst av :UInt32 = B.bv;\n',
+    "err/cyc/b.capnp": 'using A = import "a.capnp";\nconst bv :UInt32 = A.nope;\n',
+    "err/self/s.capnp": 'using S = import "s.capnp";\nconst y :UInt32 = S.nope;\nconst z :UInt32 = 1;\n',
+  };
+
+  test.skipIf(!hasCapnp).each([
+    ["chain/a.capnp", "av", "777\n"],
+    ["cyc/a.capnp", "av", "5\n"],
+    ["cyc/b.capnp", "bv", "5\n"],
+    ["cyc3/a.capnp", "av", "1\n"],
+    ["self/s.capnp", "y", "3\n"],
+    ["deep/a.capnp", "av", "9\n"],
+    ["struct/a.capnp", "s", "(b = (v = 3))\n"],
+  ])("eval of %s %s reads imports without a file ID", (file, name, expected) =>
+    withTree(noIdImports, async (root) => {
+      const ts = await execCliInMemory(["eval", join(root, file), name]);
+      expect([ts.code, new TextDecoder().decode(ts.stdout), ts.stderr]).toEqual([0, expected, ""]);
+    }));
+
+  // capnp 1.6.1 also prints the value it recovers to on stdout; see parity.org.
+  test.skipIf(!hasCapnp).each([
+    ["err/imported/a.capnp", "av", "err/imported/b.capnp:1:20-32: error: Integer value out of range."],
+    ["err/mixed/a.capnp", "av", "err/mixed/b.capnp:1:21-28: error: Not defined: missing"],
+    ["err/cyc/a.capnp", "av", "err/cyc/b.capnp:2:22-26: error: 'A' has no member named 'nope'"],
+    ["err/self/s.capnp", "y", "err/self/s.capnp:2:21-25: error: 'S' has no member named 'nope'"],
+  ])("eval of %s %s reports the error in the file without an ID that it uses", (file, name, error) =>
+    withTree(noIdImports, async (root) => {
+      const ts = await execCliInMemory(["eval", join(root, file), name]);
+      expect([ts.code, ts.stderr.replace(/^capnp-ts: /, "").trimEnd()]).toEqual([1, join(root, error)]);
+    }));
+
+  test.skipIf(!hasCapnp)("encode reads imports without a file ID and reports only the top file", () =>
+    withTree(noIdImports, async (root) => {
+      const path = join(root, "struct/a.capnp");
+      const ts = await execCliInMemory(["encode", path, "S"], new TextEncoder().encode("(b = (v = 1))"));
+      expect([ts.code, Buffer.from(ts.stdout).toString("hex")]).toEqual([
+        1,
+        "0000000003000000000000000000010000000000010000000100000000000000",
+      ]);
+      expect(ts.stderr).toMatch(
+        new RegExp(
+          `^${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:1:1: error: File does not declare an ID\\.  I've generated one for you\\.  Add this line to your file: @0x[0-9a-f]{16};$`,
+        ),
+      );
+    }));
+
+  const shippedNoId = () => ({
+    "ship/capnp/c++.capnp": readFileSync(join(capnpInclude!, "capnp", "c++.capnp"), "utf-8"),
+    "ship/app.capnp":
+      'using Cxx = import "/capnp/c++.capnp";\nusing CxxRel = import "capnp/c++.capnp";\n' +
+      'using D = import "dep.capnp";\n$Cxx.namespace("demo");\nstruct Msg { n @0 :UInt32; }\n' +
+      "const m :Msg = (n = D.dv);\nstruct UnusedBad { bad @0 :NoSuch; }\n",
+    "ship/dep.capnp": "const dv :UInt32 = 42;\n",
+  });
+
+  test.skipIf(!hasCapnp || capnpInclude === null)(
+    "eval reads a tree that ships capnp/c++.capnp with files without an ID and unused errors",
+    () =>
+      withTree(shippedNoId(), async (root) => {
+        const ts = await execCliInMemory(["eval", join(root, "ship/app.capnp"), "m"]);
+        expect([ts.code, new TextDecoder().decode(ts.stdout), ts.stderr]).toEqual([0, "(n = 42)\n", ""]);
+      }),
+  );
+
+  test.skipIf(!hasCapnp || capnpInclude === null)(
+    "encode reads a tree that ships capnp/c++.capnp with files without an ID and unused errors",
+    () =>
+      withTree(shippedNoId(), async (root) => {
+        const path = join(root, "ship/app.capnp");
+        const ts = await execCliInMemory(["encode", path, "Msg"], new TextEncoder().encode("(n = 1)"));
+        expect([ts.code, Buffer.from(ts.stdout).toString("hex")]).toEqual([
+          1,
+          "000000000200000000000000010000000100000000000000",
+        ]);
+        expect(ts.stderr).toMatch(
+          new RegExp(
+            `^${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:1:1: error: File does not declare an ID\\.  I've generated one for you\\.  Add this line to your file: @0x[0-9a-f]{16};$`,
+          ),
+        );
+      }),
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "eval stops retrying when every compile reports another file without an ID",
+    async () => {
+      // A stand-in `capnp` that never succeeds and names a new file each time.
+      const root = mkdtempSync(join(tmpdir(), "capnp-ts-noid-bound-"));
+      const path = process.env.PATH;
+      try {
+        mkdirSync(join(root, "bin"));
+        writeFileSync(
+          join(root, "bin", "capnp"),
+          '#!/bin/sh\nd=$(dirname "$0")\nn=$(($(cat "$d/count" 2>/dev/null || echo 0) + 1))\n' +
+            'echo $n > "$d/count"\n: > "$d/f$n.capnp"\n' +
+            "echo \"$d/f$n.capnp:1:1: error: File does not declare an ID.  I've generated one for you.  " +
+            'Add this line to your file: @0x8000000000000001;" >&2\nexit 1\n',
+          { mode: 0o755 },
+        );
+        writeFileSync(join(root, "top.capnp"), "const k :UInt8 = 1;\n");
+        process.env.PATH = `${join(root, "bin")}:${path}`;
+        const ts = await execCliInMemory(["eval", join(root, "top.capnp"), "k"]);
+        expect(ts.code).toBe(1);
+        expect(ts.stderr).toContain("File does not declare an ID.");
+        // 1 compile, then at most 1 round per file of the import closure and
+        // per top-level declaration, and 2 more.
+        expect(Number(readFileSync(join(root, "bin", "count"), "utf-8"))).toBeLessThanOrEqual(5);
+      } finally {
+        process.env.PATH = path;
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 describe("eval output flags like capnp 1.6.1", () => {
