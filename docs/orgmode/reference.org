@@ -1433,7 +1433,7 @@ serializeToFlat(msg: Message): Uint8Array
 
 ** capnp packed.ts
 
-Packed codec. =pack= encodes the bytes it is given. =compactFramed: true= copies reachable objects into one segment and then packs that frame. A one-segment frame with a 16000-byte Data field stays 16024 bytes and 1 segment. Cap'n Proto 1.6.1 =capnp convert binary:packed= uses a 1024-word first segment, so that blob spills. The tool writes 16040 bytes and 2 segments. =unpack(pack(x))= keeps the input bytes when that option is omitted.
+Packed codec. =pack= encodes the bytes it is given. =compactFramed: true= copies reachable objects into one segment and then packs that frame. A one-segment frame with a 16000-byte Data field stays 16024 bytes and 1 segment. Cap'n Proto 1.6.1 =capnp convert binary:packed= uses a 1024-word first segment, so that blob spills. The tool writes 16040 bytes and 2 segments. =unpack(pack(x))= keeps the input bytes when that option is omitted. =unpack= decodes words and does not check the frame. =readPackedFrame= and =readPackedMessage= read one packed message the way Cap'n Proto 1.6.1 =PackedMessageReader= does, with its segment count and traversal limits.
 
 **** capnp.MAX_UNPACKED_WORDS
 #+begin_src text
