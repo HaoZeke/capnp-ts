@@ -2283,6 +2283,24 @@ describe("root types and imports like capnp 1.6.1", () => {
       },
     ));
 
+  test.skipIf(!hasCapnp)("errors in field declarations are reported and the fields kept", () =>
+    inTree(
+      {
+        "re.capnp":
+          "@0xd1e2f3a4b5c6d7fa;\nstruct R {\n  a @0 :UInt32;\n  x @1 :Nope;\n  c @2 :UInt32 = \"s\";\n  d @3 :Dep;\n}\n" +
+          "struct Dep { b @0 :Missing; }\n",
+      },
+      async (root) => {
+        const ts = await execCliInMemory(["convert", "text:binary", join(root, "re.capnp"), "R"], enc("(a = 1, c = 2)"));
+        expect([ts.code, Buffer.from(ts.stdout).toString("hex")]).toEqual([
+          1,
+          "0000000003000000000000000100010001000000020000000000000000000000",
+        ]);
+        expect(ts.stderr).toContain("re.capnp:4:9-13: error: Not defined: Nope");
+        expect(ts.stderr).toContain("re.capnp:5:18-21: error: Type mismatch; expected UInt32.");
+      },
+    ));
+
   test.skipIf(!hasCapnp)("eval reads a file without an ID that a file with an ID imports", () =>
     inTree(
       {

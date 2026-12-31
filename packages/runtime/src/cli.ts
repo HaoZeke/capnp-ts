@@ -1635,6 +1635,88 @@ function blankFailedDeclarations(
   };
 }
 
+interface Edit extends Span {
+  readonly text: string;
+}
+
+/**
+ * Edits that let `capnp compile` take field declarations of the top file
+ * with errors that `capnp encode`, `decode` and `convert` report and then
+ * pass over: a field type that does not resolve becomes Void, and a default
+ * value that does not fit its type is dropped. Records the edits in `edits`
+ * and the errors as `capnp` shows them in `shown`; returns the other errors.
+ */
+function editFailedFields(
+  copies: SchemaCopies,
+  edits: Map<string, Edit>,
+  shown: string[],
+): (errors: readonly TopError[]) => { rest: TopError[]; progress: boolean } {
+  return (errors) => {
+    const source = copies.baseSource(copies.top);
+    const statements = lexStatements(source) ?? [];
+    const starts = lineStarts(source);
+    const rest: TopError[] = [];
+    let progress = false;
+    for (const error of errors) {
+      const offset = (starts[error.row - 1] ?? Infinity) + error.column - 1;
+      let innermost: Span | undefined;
+      for (const st of statements) {
+        if (st.start <= offset && offset < st.end && (innermost === undefined || st.start >= innermost.start)) {
+          innermost = st;
+        }
+      }
+      const field =
+        innermost === undefined ? null : /^\s*[A-Za-z_]\w*\s*@\d+\s*:/.exec(source.slice(innermost.start, innermost.end));
+      if (innermost === undefined || field === null) {
+        rest.push(error);
+        continue;
+      }
+      const typeStart = innermost.start + field[0].length;
+      let depth = 0;
+      let typeEnd = typeStart;
+      for (; typeEnd < innermost.end; typeEnd++) {
+        const ch = source[typeEnd]!;
+        if (ch === "(" || ch === "[") depth++;
+        else if (ch === ")" || ch === "]") depth--;
+        else if (depth === 0 && (ch === "=" || ch === "$" || ch === ";")) break;
+      }
+      let edit: Edit | null = null;
+      if (offset >= typeStart && offset < typeEnd) {
+        edit = { start: typeStart, end: typeEnd, text: " Void " };
+      } else if (source[typeEnd] === "=" && offset > typeEnd) {
+        let end = typeEnd + 1;
+        for (depth = 0; end < innermost.end; end++) {
+          const ch = source[end]!;
+          if (ch === '"') {
+            for (end++; end < innermost.end && source[end] !== '"'; end++) if (source[end] === "\\") end++;
+          } else if (ch === "(" || ch === "[") depth++;
+          else if (ch === ")" || ch === "]") depth--;
+          else if (depth === 0 && (ch === "$" || ch === ";")) break;
+        }
+        if (offset < end) edit = { start: typeEnd, end, text: " ".repeat(end - typeEnd) };
+      }
+      const key = `${edit?.start}:${edit?.text}`;
+      if (edit === null || edits.has(key)) {
+        rest.push(error);
+        continue;
+      }
+      edits.set(key, edit);
+      shown.push(copies.shown(error.line));
+      progress = true;
+    }
+    return { rest, progress };
+  };
+}
+
+/** `source` with `edits`, which do not overlap. */
+function applyEdits(source: string, edits: Iterable<Edit>): string {
+  let out = source;
+  for (const e of [...edits].sort((a, b) => b.start - a.start)) {
+    out = out.slice(0, e.start) + e.text + out.slice(e.end);
+  }
+  return out;
+}
+
 /**
  * Drops the statements of the top file that hold the parse errors `capnp`
  * reported for it, and returns those errors as `capnp` shows them. Null when
@@ -2083,18 +2165,28 @@ function rootSchemaOf(
       "",
       (line) => EAGER_ERROR.test(line) || FILE_SCOPE_ERROR.test(line),
     );
+    const edits = new Map<string, Edit>();
+    const fieldErrors: string[] = [];
+    const editFields = editFailedFields(copies, edits, fieldErrors);
     const compiled = compileThroughCopies(
       copies,
       entry,
       compile,
       importClosureSize(top, includes) + topNames.size + 2,
       (errors) => {
-        copies.topText = (source) =>
-          blankSpans(
-            source,
-            topLevelDeclarations(source).filter((d) => d.name !== null && failed.has(d.name)),
+        copies.topText = (source) => {
+          const edited = applyEdits(source, edits.values());
+          return blankSpans(
+            edited,
+            topLevelDeclarations(edited).filter((d) => d.name !== null && failed.has(d.name)),
           );
-        return blankFailed(errors);
+        };
+        // `capnp` keeps the declarations blanked here, so the fields that
+        // name them compile there.
+        if (failed.size > 0) return blankFailed(errors);
+        const { rest, progress } = editFields(errors);
+        if (rest.length === 0) return progress;
+        return blankFailed(rest);
       },
     );
     if (compiled === null) return unresolved();
@@ -2103,6 +2195,7 @@ function rootSchemaOf(
     const reported = [
       ...lazyResult.parseErrors,
       ...(result.ok ? [] : result.stderr.split("\n").filter((line) => eager.has(line))),
+      ...fieldErrors,
       ...(lazy.reportMissingIds ? lazyResult.missingIds : []),
     ];
     if (lazyResult.result.ok) {
