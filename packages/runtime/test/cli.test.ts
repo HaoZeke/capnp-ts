@@ -2426,6 +2426,28 @@ describe("root types and imports like capnp 1.6.1", () => {
       expect(ts.stderr).toContain("b.capnp:4:14-17: error: Non-type names must begin with a lower-case letter.");
     }));
 
+  test.skipIf(!hasCapnp)("an alias of a lower-case type name is kept with the type", () =>
+    inTree(
+      {
+        "depparse.capnp":
+          "@0xd1d2c3e4f5a6b7c8;\nstruct Root { a @0 :UInt32; d @1 :Dep; }\nconst k :UInt32 = 7;\n" +
+          "struct dep { b @0 :UInt32; }\nusing Dep = dep;\n",
+      },
+      async (root) => {
+        const ts = await execCliInMemory(["encode", join(root, "depparse.capnp"), "Root"], enc("(a = 3)"));
+        expect([ts.code, Buffer.from(ts.stdout).toString("hex")]).toEqual([
+          1,
+          "0000000003000000000000000100010003000000000000000000000000000000",
+        ]);
+        expect(
+          ts.stderr.split("\n").filter((line) => line !== "").map((line) => line.replace(/^.*\/depparse/, "depparse")),
+        ).toEqual([
+          "depparse.capnp:4:8-11: error: Type names must begin with a capital letter.",
+          "depparse.capnp:5:7-10: error: Non-type names must begin with a lower-case letter.",
+        ]);
+      },
+    ));
+
   test.skipIf(!hasCapnp)("an alias whose import fails is not defined and the field reads as Void", () =>
     inTree(kept, async (root) => {
       const ts = await execCliInMemory(["convert", "text:text", join(root, "top.capnp"), "T"], enc("(a = 1)"));

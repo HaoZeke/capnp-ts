@@ -1687,9 +1687,9 @@ function ruleName(name: string, type: boolean, taken: ReadonlySet<string>): stri
  * `to`, with the references `capnp` resolves to it: for a type, the names
  * after `:` or `.`, in generic arguments, in an alias and before `.`; for
  * another declaration, the names after `$`, `.` or `=` and the field names
- * of struct values.
+ * of struct values; for an alias, every name but member names.
  */
-function renameEdits(source: string, start: number, name: string, to: string, type: boolean): Edit[] {
+function renameEdits(source: string, start: number, name: string, to: string, type: boolean, alias: boolean): Edit[] {
   const out: Edit[] = [];
   NAME_TOKEN.lastIndex = 0;
   for (let m = NAME_TOKEN.exec(source); m !== null; m = NAME_TOKEN.exec(source)) {
@@ -1698,7 +1698,9 @@ function renameEdits(source: string, start: number, name: string, to: string, ty
     const prev = before[before.length - 1] ?? "";
     const next = source.slice(m.index + name.length).trimStart()[0] ?? "";
     const valueField = (prev === "(" || prev === ",") && next === "=";
-    const reference = type
+    const reference = alias
+      ? next !== "@" && !valueField
+      : type
       ? prev === ":" ||
         prev === "." ||
         ((prev === "(" || prev === ",") && next !== "=") ||
@@ -1870,15 +1872,21 @@ function editFailedFields(
             if (scope === undefined || st.start >= scope.start) scope = st;
           }
         }
+        // A name already given another name breaks a rule only in the copy, as an alias of a renamed type does.
+        const again = NAME_RULE_ERROR.test(error.line) && [...fileEdits.values()].some((edit) => edit.start === offset);
         const more = errorEdits(source, statements, offset, innermost, scope, error.line, fileEdits, renames);
         if (more === null) {
           rest.push(error);
           continue;
         }
-        for (const edit of more) fileEdits.set(`${edit.start}:${edit.text}`, edit);
+        for (const edit of more) {
+          // A name renamed again for another naming rule replaces its first edit.
+          for (const [key, old] of fileEdits) if (old.start === edit.start && old.end === edit.end) fileEdits.delete(key);
+          fileEdits.set(`${edit.start}:${edit.text}`, edit);
+        }
         // `capnp` compiles an alias where a name resolves through it, not with the declaration that holds it.
         const alias = innermost !== undefined && /^\s*using\b/.test(source.slice(innermost.start, innermost.end));
-        shown.push({ line: copies.shown(error.line), file, scope: alias ? [] : scopes });
+        if (!again) shown.push({ line: copies.shown(error.line), file, scope: alias ? [] : scopes });
         if (more.length > 0) progress = true;
       }
     }
@@ -1917,7 +1925,8 @@ function errorEdits(
     const to = ruleName(name, rule[1] !== undefined, new Set([...identifiers(source), ...renames.keys()]));
     if (to !== null) {
       renames.set(to, name);
-      return renameEdits(source, offset, name, to, rule[1] !== undefined);
+      const alias = innermost !== undefined && /^\s*using\b/.test(source.slice(innermost.start, innermost.end));
+      return renameEdits(source, offset, name, to, rule[1] !== undefined, alias);
     }
   }
   if (INVALID_ID_ERROR.test(line) && /^0x[0-9a-fA-F]+$/.test(source.slice(offset, end))) {
