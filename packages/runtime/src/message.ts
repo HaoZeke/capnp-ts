@@ -351,11 +351,11 @@ export class Message {
     }
     for (let i = 0; i < nsegs; i++) {
       const segmentSize = sizes[i]!;
-      if (arrayWords < offset + segmentSize) {
+      if (arrayWords - offset < segmentSize) {
         const where = i === 0 ? "Message ends prematurely in first segment." : "Message ends prematurely.";
         throw new CapnpError(
           "FRAMING",
-          `expected array.size() >= offset + segmentSize [${arrayWords} >= ${offset + segmentSize}]; ${where}`,
+          `expected array.size() - offset >= segmentSize [${arrayWords - offset} >= ${segmentSize}]; ${where}`,
         );
       }
       offset += segmentSize;

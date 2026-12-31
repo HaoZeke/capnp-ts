@@ -33,6 +33,32 @@ describe("reader edges against capnp 1.4.0", () => {
     expect(() => Message.fromFlat(buf)).toThrow(/ends prematurely in first segment/);
   });
 
+  // Texts printed by segment-table-oracle.c++ linked against capnp 1.6.1.
+  test.each([
+    [
+      "00000000640000000000000000000000",
+      "expected array.size() - offset >= segmentSize [1 >= 100]; Message ends prematurely in first segment.",
+    ],
+    [
+      "0100000001000000050000000000000000000000000000ff",
+      "expected array.size() - offset >= segmentSize [0 >= 5]; Message ends prematurely.",
+    ],
+    [
+      "0000000040548900",
+      "expected array.size() - offset >= segmentSize [0 >= 9000000]; Message ends prematurely in first segment.",
+    ],
+  ])("a short segment %s reports the capnp 1.6.1 segment table text", (hex, text) => {
+    const buf = new Uint8Array(hex.length / 2);
+    for (let i = 0; i < buf.length; i++) buf[i] = parseInt(hex.slice(2 * i, 2 * i + 2), 16);
+    let err: unknown;
+    try {
+      Message.fromFlat(buf);
+    } catch (e) {
+      err = e;
+    }
+    expect((err as Error).message).toBe(text);
+  });
+
   test("an inline composite whose elements overrun reports that sentence", () => {
     const msg = Message.fromSegments([
       words(wpMakeList(0, ElemSize.Composite, 2), wpMakeStruct(9, 2, 0), 0n, 0n),
