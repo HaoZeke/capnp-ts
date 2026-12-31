@@ -23,6 +23,9 @@ const COPY_ERROR_LINES: readonly (readonly [string, string])[] = [
   ["traversal limit", "arena.c++:153"],
 ];
 
+/** The nesting limit of `getStructElement`, a check that only the copy makes, reported with its own text. */
+const COPY_ONLY_LINES: ReadonlySet<string> = new Set(["capnp/layout.c++:3165"]);
+
 /** The `totalSize` texts that `copyPointer` words differently, and the `copyPointer` text. */
 const COPY_POINTER_TEXT: readonly (readonly [RegExp, string])[] = [
   [
@@ -63,6 +66,7 @@ function copyErrorLocation(description: string): string {
  * `error`. Binary output copies without running `totalSize` first.
  */
 export function copyPointerError(error: RecoverableReadError): RecoverableReadError {
+  if (COPY_ONLY_LINES.has(error.location)) return error;
   let description = error.description;
   for (const [from, to] of COPY_POINTER_TEXT) {
     if (from.test(description)) {

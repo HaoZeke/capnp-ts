@@ -1,7 +1,8 @@
 /**
  * Recovering canonicalize where capnp 1.6.1 records an error and still copies:
- * a root it cannot read. Expected lines were printed by
- * message-size-oracle.c++ (step `canonhex`, REC=1) linked against capnp 1.6.1.
+ * a root it cannot read and struct list elements past the nesting limit.
+ * Expected lines were printed by message-size-oracle.c++ (step `canonhex`,
+ * REC=1) linked against capnp 1.6.1.
  */
 import { describe, expect, test } from "bun:test";
 import { Message, canonicalize } from "../src/index.ts";
@@ -42,6 +43,9 @@ const TRAVERSAL = "Exceeded message traversal limit.  See capnp::ReaderOptions. 
 const NO_ROOT =
   "expected segment != nullptr && segment->checkObject(segment->getStartPtr(), ONE * WORDS); Message did not contain a root pointer. @ capnp/message.c++:99";
 const ROOT_OOB = "expected WireHelpers::boundsCheck(segment, location, POINTER_SIZE_IN_WORDS); Root location out-of-bounds.";
+const NESTED = "expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested. @ capnp/layout.c++:786";
+const CYCLES = "expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.";
+const ELEMENT = `${CYCLES} @ capnp/layout.c++:3165`;
 const EMPTY = "fcffffff00000000";
 
 // Root struct of 1 data word and 1 pointer to a 3 byte list.
@@ -80,5 +84,43 @@ describe("canonicalize of a root it cannot read with onRecoverable like capnp 1.
 
   test.each(cases)("%s", (_name, mode, hex, traversalWords, depthLimit, expected) => {
     expect(run(mode, hex, traversalWords, depthLimit, expected.length)).toEqual(expected);
+  });
+});
+
+describe("canonicalize of struct list elements past the nesting limit with onRecoverable like capnp 1.6.1", () => {
+  const LIST_OF_EMPTY = "000000000000010001000000070000000400000000000000";
+  const cases: [string, string, number, number, string][] = [
+    [
+      "an element with only data",
+      "0000000000000100010000000f00000004000000010000000700000000000000",
+      5,
+      2,
+      `canonhex ${LIST_OF_EMPTY} [left 1] {${ELEMENT}}`,
+    ],
+    [
+      "an element with a text pointer",
+      "0000000000000100010000000f0000000400000000000100010000001a0000006869000000000000",
+      5,
+      2,
+      `canonhex ${LIST_OF_EMPTY} [left 1] {${NESTED} | ${ELEMENT}}`,
+    ],
+    [
+      "5 zero-size elements",
+      "0000000001000100887766554433221101000000070000001400000000000000",
+      8,
+      2,
+      `canonhex 0000000001000100887766554433221101000000070000001400000000000000 [left 0] {${Array(5).fill(ELEMENT).join(" | ")}}`,
+    ],
+  ];
+
+  test.each(cases)("%s", (_name, hex, traversalWords, depthLimit, expected) => {
+    expect(run("seg", hex, traversalWords, depthLimit, 1)).toEqual([expected]);
+  });
+
+  test("the elements of a strict canonicalize still throw", () => {
+    const msg = Message.fromSegments([bytes("0000000000000100010000000f00000004000000010000000700000000000000")], {
+      depthLimit: 2,
+    });
+    expect(() => canonicalize(msg)).toThrow(CYCLES);
   });
 });

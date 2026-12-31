@@ -66,6 +66,26 @@ function trimmedPwords(p: Ptr): number {
 }
 
 
+/**
+ * Report each non-null element pointer of a struct list whose elements are
+ * past the nesting limit, as C++ `totalSize` does. The copy reads none of
+ * them, so these reports are not repeated.
+ */
+function reportElementPointers(list: Ptr, text: string): void {
+  for (let i = 0; i < list.count; i++) {
+    const at = list.word + i * list.stepWords + list.dwords;
+    for (let k = 0; k < list.pwords; k++) {
+      if (list.msg.readWord(list.seg, at + k) === 0n) continue;
+      unrepeated = true;
+      try {
+        list.msg.recover(text, "capnp/layout.c++:786");
+      } finally {
+        unrepeated = false;
+      }
+    }
+  }
+}
+
 function hasElementPointer(list: Ptr): boolean {
   if (list.pwords === 0) return false;
   for (let i = 0; i < list.count; i++) {
@@ -81,24 +101,40 @@ function hasElementPointer(list: Ptr): boolean {
 let copyOnlyWalk = false;
 /** Set when the copy reads of a canonicalize with `onRecoverable` exceed the budget. */
 let copyOverran = false;
+/** Set when the copy of a canonicalize with `onRecoverable` reports what `totalSize` does not. */
+let copyReports = false;
+/** Set for one report of `totalSize` that the copy does not repeat. Read and cleared by the handler. */
+let unrepeated = false;
+
+const GET_STRUCT_ELEMENT_LINE = "capnp/layout.c++:3165";
 
 /**
  * Uniform trimmed element sizes for a composite list: max over all elements
  * (canonical lists share one tag).
  */
 function compositeTrim(list: Ptr): { nd: number; np: number } {
+  const m = list.msg;
+  const pastLimit = list.depth >= 0 && list.depth + 1 >= m.depthLimit;
   // capnp-C++ canonicalize runs totalSize before the copy. totalSize reaches a
   // non-null element pointer with the list's limit and reports it with its own
   // text, before getStructElement checks the element.
-  if (
-    !copyOnlyWalk &&
-    list.depth >= 0 &&
-    list.depth + 1 >= list.msg.depthLimit &&
-    hasElementPointer(list)
-  ) {
-    throw new CapnpError("DEPTH", nestingLimitMessage(list.msg.depthLimit - list.depth - 1, true));
+  if (!copyOnlyWalk && pastLimit && hasElementPointer(list)) {
+    const text = nestingLimitMessage(m.depthLimit - list.depth - 1, true);
+    if (m.onRecoverable === undefined) throw new CapnpError("DEPTH", text);
+    reportElementPointers(list, text);
   }
   if (list.count === 0) return { nd: 0, np: 0 };
+  if (pastLimit && m.onRecoverable !== undefined) {
+    // `getStructElement` reports each element and gives the copy an empty
+    // struct. Only the copy reads elements, so `cppCopy` reports them.
+    if (copyOnlyWalk) {
+      const text = nestingLimitMessage(m.depthLimit - list.depth - 1);
+      for (let i = 0; i < list.count; i++) m.recover(text, GET_STRUCT_ELEMENT_LINE);
+    } else {
+      copyReports = true;
+    }
+    return { nd: 0, np: 0 };
+  }
   // capnp-C++ checks the nesting limit on each element, even a zero-size one.
   let first: Ptr;
   try {
@@ -350,12 +386,13 @@ function writeListToSlot(
  * charged.
  *
  * With an `onRecoverable` handler on `message`, a pointer below the root that
- * capnp-C++ cannot copy is reported there and written as null, as capnp-C++
- * does. A missing root pointer, or a root word the traversal budget cannot
- * pay for, is reported and the root copies as the empty struct. When a null
- * pointer leaves the result out of canonical form, canonicalize throws
- * `CapnpError("CANONICAL")` with the text of the C++ assertion
- * `expected builder.isCanonical()` after the reports.
+ * capnp-C++ cannot copy is reported there and written as null, and the
+ * elements of a struct list past the nesting limit are copied as empty
+ * structs, as capnp-C++ does. A missing root pointer, or a root word the
+ * traversal budget cannot pay for, is reported and the root copies as the
+ * empty struct. When a null pointer leaves the result out of canonical form,
+ * canonicalize throws `CapnpError("CANONICAL")` with the text of the C++
+ * assertion `expected builder.isCanonical()` after the reports.
  */
 export function canonicalize(
   message: Message,
@@ -392,6 +429,13 @@ export function canonicalize(
   }
 }
 
+/** The canonical form of the empty struct: a root pointer with offset -1. */
+function emptyStructRoot(): Uint8Array {
+  const out = new Uint8Array(WORD_BYTES);
+  storeU64(out, 0, wpMakeStruct(-1, 0, 0));
+  return out;
+}
+
 /**
  * Call the caller's `onRecoverable` handler with the state of this walk set
  * aside, so that a canonicalize inside the handler starts from the defaults.
@@ -399,21 +443,17 @@ export function canonicalize(
 function callHandler(handler: (error: RecoverableReadError) => void, error: RecoverableReadError): void {
   const walk = copyOnlyWalk;
   const overran = copyOverran;
+  const reports = copyReports;
   copyOnlyWalk = false;
   copyOverran = false;
+  copyReports = false;
   try {
     handler(error);
   } finally {
     copyOnlyWalk = walk;
     copyOverran = overran;
+    copyReports = reports;
   }
-}
-
-/** The canonical form of the empty struct: a root pointer with offset -1. */
-function emptyStructRoot(): Uint8Array {
-  const out = new Uint8Array(WORD_BYTES);
-  storeU64(out, 0, wpMakeStruct(-1, 0, 0));
-  return out;
 }
 
 /**
@@ -430,23 +470,30 @@ function canonicalizeFresh(fresh: Message): Uint8Array {
   const pending = new Map<string, number>();
   fresh.onRecoverable = (error) => {
     recorded = true;
-    const text = copyPointerError(error).description;
-    pending.set(text, (pending.get(text) ?? 0) + 1);
+    if (!unrepeated) {
+      const text = copyPointerError(error).description;
+      pending.set(text, (pending.get(text) ?? 0) + 1);
+    }
+    unrepeated = false;
     callHandler(handler, error);
   };
   let out: Uint8Array;
   copyOverran = false;
+  copyReports = false;
   try {
     out = canonicalCopy(fresh);
   } finally {
     fresh.onRecoverable = handler;
   }
   const overran = copyOverran;
+  const replay = copyReports;
   copyOverran = false;
-  if (recorded || overran) {
+  copyReports = false;
+  if (recorded || overran || replay) {
     // The copy reads the pointers the first pass reported again; a copy
     // report whose text is still pending is that fault and is not repeated.
     const copied = cppCopy(fresh, startLeft, (error) => {
+      if (error.location === GET_STRUCT_ELEMENT_LINE) return callHandler(handler, error);
       const left = pending.get(error.description);
       if (left === undefined) return callHandler(handler, error);
       if (left === 1) pending.delete(error.description);
