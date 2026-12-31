@@ -32,6 +32,7 @@ import {
   ElemSize,
   PtrKind,
   WORD_BYTES,
+  WireKind,
   assertCapnp,
   assertDataBlobSize,
   assertListElementCount,
@@ -105,6 +106,8 @@ const UINT32_MAX = 4294967295n;
 const UINT64_MAX = 18446744073709551615n;
 
 const EMPTY_BYTES = new Uint8Array(0);
+const NOT_A_CAPABILITY =
+  "Schema mismatch: Message contains non-capability pointer where capability pointer was expected.";
 const ZERO_SEGMENT = new Uint8Array(8);
 
 function emptyMessageView(): Message {
@@ -1007,6 +1010,13 @@ export class DynamicOrphan {
           DynamicListReader.empty(this.listSchema),
         );
       }
+      if (this.type === DynamicValueType.TEXT) return DynamicValueReader.fromText("");
+      if (this.type === DynamicValueType.DATA) return DynamicValueReader.fromData(EMPTY_BYTES);
+      if (this.type === DynamicValueType.CAPABILITY && this.interfaceSchema) {
+        return DynamicValueReader.fromCapability(
+          new DynamicCapabilityClient(this.interfaceSchema, null),
+        );
+      }
       return DynamicValueReader.UNKNOWN;
     }
     const msg = builderMessageView(this.orphan.builder);
@@ -1324,11 +1334,7 @@ export class DynamicStructReader {
             new DynamicCapabilityClient(t.asInterface(), null),
           );
         }
-        assertCapnp(
-          p.kind === PtrKind.Cap,
-          "KIND",
-          `expected capability pointer for '${field.name}'`,
-        );
+        assertCapnp(p.kind === PtrKind.Cap, "KIND", NOT_A_CAPABILITY);
         return DynamicValueReader.fromCapability(
           new DynamicCapabilityClient(t.asInterface(), p.count),
         );
@@ -1477,7 +1483,7 @@ export class DynamicStructBuilder {
             new DynamicStructBuilder(subSchema, childSb),
           );
         }
-        assertCapnp(resolved.kind === PtrKind.Struct, "KIND", "slot is not a struct");
+        assertWritableStructKind(resolved);
         if (
           resolved.dwords < subSchema.dataWordCount ||
           resolved.pwords < subSchema.pointerCount
@@ -1568,14 +1574,20 @@ export class DynamicStructBuilder {
         );
       }
       case TypeKind.Text:
-        return new DynamicValueBuilder(
-          DynamicValueType.TEXT,
-          this.asReader().get(field).asText(),
+        return writableBlobValue(
+          this.sb.builder,
+          slot,
+          true,
+          dval.which === "text" ? readPtrAsTextBytes(dval.ptr) : EMPTY_BYTES,
+          resolved,
         );
       case TypeKind.Data:
-        return new DynamicValueBuilder(
-          DynamicValueType.DATA,
-          this.asReader().get(field).asData(),
+        return writableBlobValue(
+          this.sb.builder,
+          slot,
+          false,
+          dval.which === "data" ? dval.value : EMPTY_BYTES,
+          resolved,
         );
       case TypeKind.Interface:
         return new DynamicValueBuilder(
@@ -1965,9 +1977,9 @@ export class DynamicStructBuilder {
       });
     }
 
-    // C++ opens a list field for writing before it disowns it, which checks
-    // the pointer and upgrades an older struct list.
-    if (t.isList()) this.get(field);
+    // C++ opens a pointer field for writing before it disowns it, which checks
+    // the pointer kind, upgrades an older struct and copies a default.
+    this.get(field);
     const rawOrphan = this.sb.disown(field.offset);
     switch (t.whichCode) {
       case TypeKind.Struct:
@@ -2126,6 +2138,73 @@ function copyDynamicStructFields(
       dst.set(f, src.get(f));
     }
   }
+}
+
+function wireKindOf(resolved: Orphan): number {
+  if (resolved.kind === PtrKind.Struct) return WireKind.Struct;
+  return resolved.kind === PtrKind.List ? WireKind.List : WireKind.Cap;
+}
+
+/** C++ `getWritableStructPointer` refuses an existing pointer that is not a struct. */
+function assertWritableStructKind(resolved: Orphan): void {
+  if (resolved.kind === PtrKind.Struct) return;
+  throw new CapnpError(
+    "KIND",
+    `expected oldRef->kind() == WirePointer::STRUCT [${wireKindOf(resolved)} == 0]; Schema mismatch: Message contains non-struct pointer where struct pointer was expected.`,
+  );
+}
+
+/**
+ * C++ `getWritableTextPointer` and `getWritableDataPointer`. A null pointer
+ * takes a copy of a nonempty default. Any other pointer must be a list of
+ * bytes, and Text must end in NUL.
+ */
+function writableBlobValue(
+  builder: MessageBuilder,
+  slot: BuilderPointer,
+  isText: boolean,
+  dflt: Uint8Array,
+  resolved: Orphan = builder.resolveSlot(slot),
+): DynamicValueBuilder {
+  const what = isText ? "Text" : "Data";
+  let bytes: Uint8Array = EMPTY_BYTES;
+  if (resolved.isNull && dflt.length > 0) {
+    if (isText) writeTextBytes(slot, dflt);
+    else writeData(slot, dflt);
+    resolved = builder.resolveSlot(slot);
+  }
+  if (!resolved.isNull) {
+    if (resolved.kind !== PtrKind.List) {
+      throw new CapnpError(
+        "KIND",
+        `expected ref->kind() == WirePointer::LIST [${wireKindOf(resolved)} == 1]; Schema mismatch: Called get${what}{Field,Element}() but existing pointer is not a list.`,
+      );
+    }
+    if (resolved.esize !== ElemSize.Byte) {
+      throw new CapnpError(
+        "KIND",
+        `expected ref->listRef.elementSize() == ElementSize::BYTE [(can't stringify) == (can't stringify)]; Schema mismatch: Called get${what}{Field,Element}() but existing list pointer is not byte-sized.`,
+      );
+    }
+    const start = resolved.word * WORD_BYTES;
+    bytes = builder.segBytes(resolved.seg).subarray(start, start + resolved.count);
+    if (isText) {
+      if (resolved.count === 0) {
+        throw new CapnpError("TEXT", "zero-size blob can't be text (need NUL terminator)");
+      }
+      const last = bytes[resolved.count - 1]!;
+      if (last !== 0) {
+        throw new CapnpError(
+          "TEXT",
+          `expected *(bptr + *size) == '\\0' [${last} == ${String.fromCharCode(0)}]; Text blob missing NUL terminator.`,
+        );
+      }
+      bytes = bytes.subarray(0, resolved.count - 1);
+    }
+  }
+  return isText
+    ? new DynamicValueBuilder(DynamicValueType.TEXT, DynamicValueReader.fromTextBytes(bytes).asText())
+    : new DynamicValueBuilder(DynamicValueType.DATA, bytes);
 }
 
 /** C++ `getWritableListPointer` checks for an existing struct list opened as a list of `kind`. */
@@ -2372,7 +2451,7 @@ export class DynamicListReader implements Iterable<DynamicValueReader> {
             new DynamicCapabilityClient(elemType.asInterface(), null),
           );
         }
-        assertCapnp(p.kind === PtrKind.Cap, "KIND", "expected capability pointer");
+        assertCapnp(p.kind === PtrKind.Cap, "KIND", NOT_A_CAPABILITY);
         return DynamicValueReader.fromCapability(
           new DynamicCapabilityClient(elemType.asInterface(), p.count),
         );
@@ -2718,6 +2797,11 @@ export class DynamicListBuilder implements Iterable<DynamicValueBuilder> {
       );
     }
 
+    if (elemType.isText() || elemType.isData()) {
+      const slot = new BuilderPointer(this.builder, this.seg, this.pointerWord(index));
+      return writableBlobValue(this.builder, slot, elemType.isText(), EMPTY_BYTES);
+    }
+
     const r = this.asReader().get(index);
     return new DynamicValueBuilder(
       r.getType(),
@@ -3024,7 +3108,7 @@ export class DynamicListBuilder implements Iterable<DynamicValueBuilder> {
       return new DynamicOrphan({ type: r.getType(), scalarReader: r });
     }
 
-    if (elemType.isList()) this.get(index);
+    this.get(index);
     const slot = new BuilderPointer(this.builder, this.seg, this.pointerWord(index));
     const rawOrphan = this.builder.disown(slot);
     if (elemType.isList()) {
