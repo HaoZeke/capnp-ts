@@ -616,36 +616,71 @@ class RawJsonParser {
   }
 }
 
-function parseStrictBigIntString(raw: string, signed: boolean): bigint {
-  const s = raw.trim();
-  assertCapnp(s.length > 0 && s === raw, "JSON", `invalid integer string '${raw}'`);
+const INT64_MIN = -(1n << 63n);
+const INT64_MAX = (1n << 63n) - 1n;
+const UINT64_MAX = (1n << 64n) - 1n;
+
+/** Width of each integer field type, for narrowing a quoted value. */
+const INT_BITS: Partial<Record<number, number>> = {
+  [TypeKind.Int8]: 8,
+  [TypeKind.Int16]: 16,
+  [TypeKind.Int32]: 32,
+  [TypeKind.Int64]: 64,
+  [TypeKind.UInt8]: 8,
+  [TypeKind.UInt16]: 16,
+  [TypeKind.UInt32]: 32,
+  [TypeKind.UInt64]: 64,
+};
+
+/** Whitespace that `strtoll` skips in the C locale. */
+const C_SPACE = /^[ \t\n\v\f\r]*/;
+
+/**
+ * A quoted JSON integer, read like `kj::StringPtr::parseAs<int64_t>` or
+ * `parseAs<uint64_t>` in json.c++, or the error that C++ reports for it.
+ * Those call `strtoll` or `strtoull` with base 16 when the string starts with
+ * `0x`, `0X`, `-0x` or `-0X` and base 10 otherwise, and require the whole
+ * string to be read. So C-locale whitespace and one sign may come first,
+ * octal is not recognized, and whitespace before a hex prefix makes the
+ * string invalid. `strtoull` negates a value after a `-` modulo 2^64, and
+ * only a `-` as the first character is refused.
+ */
+function parseQuotedInteger(raw: string, signed: boolean): bigint | RecoverableReadError {
+  const line = signed ? [39, 43, 44] : [61, 65, 66];
+  const fail = (check: string, message: string, at: number): RecoverableReadError => ({
+    description: `expected ${check}; ${message}; s = ${raw}`,
+    location: `kj/string.c++:${at}`,
+  });
+  if (raw.length === 0) {
+    return fail("s != nullptr [ != nullptr]", "String does not contain valid number", line[0]!);
+  }
+  const afterMinus = raw.startsWith("-") ? 1 : 0;
+  const hex = raw[afterMinus] === "0" && (raw[afterMinus + 1] === "x" || raw[afterMinus + 1] === "X");
+  let at = C_SPACE.exec(raw)![0].length;
   let neg = false;
-  let body = s;
-  if (body.startsWith("-") || body.startsWith("+")) {
-    neg = body[0] === "-";
-    body = body.slice(1);
+  if (raw[at] === "-" || raw[at] === "+") {
+    neg = raw[at] === "-";
+    at++;
   }
-  if (!signed && neg) {
-    throw new CapnpError("JSON", `negative value '${raw}' for unsigned integer`);
+  if (hex && raw[at] === "0" && /^[xX][0-9a-fA-F]/.test(raw.slice(at + 1, at + 3))) at += 2;
+  const digits = (hex ? /^[0-9a-fA-F]*/ : /^[0-9]*/).exec(raw.slice(at))![0];
+  if (digits.length === 0 || at + digits.length !== raw.length) {
+    // `endPtr` is the start of the string when no digit was read. KJ prints it as a C string.
+    const rest = digits.length === 0 ? raw : raw.slice(at + digits.length);
+    const shown = rest.split("\0", 1)[0]!;
+    return fail(`endPtr == s.end() [${shown} == ]`, "String does not contain valid number", line[1]!);
   }
-  assertCapnp(body.length > 0, "JSON", `invalid integer string '${raw}'`);
-  let mag: bigint;
-  if (body.startsWith("0x") || body.startsWith("0X")) {
-    assertCapnp(
-      /^0[xX][0-9a-fA-F]+$/.test(body),
-      "JSON",
-      `invalid hex integer '${raw}'`,
-    );
-    mag = BigInt(body);
-  } else {
-    assertCapnp(
-      /^[0-9]+$/.test(body),
-      "JSON",
-      `invalid decimal integer '${raw}'`,
-    );
-    mag = BigInt(body);
+  const mag = BigInt(hex ? `0x${digits}` : digits);
+  const erange = fail("errno != ERANGE [34 != 34]", "Value out-of-range", line[2]!);
+  if (signed) {
+    const value = neg ? -mag : mag;
+    return value < INT64_MIN || value > INT64_MAX ? erange : value;
   }
-  return neg ? -mag : mag;
+  if (mag > UINT64_MAX) return erange;
+  if (raw.startsWith("-")) {
+    return fail("s[0] != '-' [- != -]", "Value out-of-range", 69);
+  }
+  return neg ? (UINT64_MAX + 1n - mag) & UINT64_MAX : mag;
 }
 
 const FLOAT64_BUF = new ArrayBuffer(8);
@@ -1400,6 +1435,35 @@ export class JsonCodec {
     return true;
   }
 
+  /**
+   * A quoted integer for a field of `bits` bits. `parseAs<int64_t>` or
+   * `parseAs<uint64_t>` reads the string, then `DynamicValue::Reader::as`
+   * narrows it. Under a catcher, a string that does not parse gives 0 and a
+   * value too wide for the field is wrapped to its low bits, as C++ does.
+   */
+  private quotedInteger(raw: string, signed: boolean, bits: number): DynamicValueReader {
+    const parsed = parseQuotedInteger(raw, signed);
+    let value: bigint;
+    if (typeof parsed === "bigint") {
+      value = parsed;
+    } else if (this.recoverDecode(parsed)) {
+      value = 0n;
+    } else {
+      throw new CapnpError("JSON", parsed.description);
+    }
+    const narrow = signed ? BigInt.asIntN(bits, value) : BigInt.asUintN(bits, value);
+    if (narrow !== value) {
+      const error = {
+        description:
+          `expected U(result) == value [${narrow} == ${value}]; ` +
+          `Value out-of-range for requested type.; value = ${value}`,
+        location: "capnp/dynamic.c++:1739",
+      };
+      if (!this.recoverDecode(error)) throw new CapnpError("JSON", error.description);
+    }
+    return signed ? DynamicValueReader.fromInt(narrow) : DynamicValueReader.fromUInt(narrow);
+  }
+
   setPrettyPrint(enabled: boolean): void {
     this.prettyPrint = enabled;
   }
@@ -1842,7 +1906,7 @@ export class JsonCodec {
         if (input.which === "number") {
           r = DynamicValueReader.fromFloat(input.value);
         } else if (input.which === "string") {
-          r = DynamicValueReader.fromInt(parseStrictBigIntString(input.value, true));
+          return this.quotedInteger(input.value, true, INT_BITS[type.whichCode]!);
         } else {
           throw new CapnpError("JSON", "expected integer value");
         }
@@ -1860,7 +1924,7 @@ export class JsonCodec {
         if (input.which === "number") {
           r = DynamicValueReader.fromFloat(input.value);
         } else if (input.which === "string") {
-          r = DynamicValueReader.fromUInt(parseStrictBigIntString(input.value, false));
+          return this.quotedInteger(input.value, false, INT_BITS[type.whichCode]!);
         } else {
           throw new CapnpError("JSON", "expected unsigned integer value");
         }
