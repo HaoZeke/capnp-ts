@@ -216,6 +216,8 @@ interface RawFieldRecord {
   readonly codeOrder: number;
   readonly discriminantValue: number;
   readonly kind: "slot" | "group";
+  /** A `which` past group, read as a slot; reload checks skip it as C++ does. */
+  readonly unknownKind: boolean;
   readonly offset: number;
   readonly typePtr: Ptr | null;
   readonly groupTypeId: bigint;
@@ -480,6 +482,7 @@ function decodeRawNode(n: Ptr): RawNodeRecord {
           codeOrder: f.getU16(0),
           discriminantValue,
           kind: "group",
+          unknownKind: false,
           offset: 0,
           typePtr: null,
           groupTypeId: f.getU64(16),
@@ -498,6 +501,7 @@ function decodeRawNode(n: Ptr): RawNodeRecord {
           codeOrder: f.getU16(0),
           discriminantValue,
           kind: "slot",
+          unknownKind: fWhich > 1,
           offset: f.getU32(4) >>> 0,
           typePtr: f.getP(2, expect),
           groupTypeId: 0n,
@@ -2758,6 +2762,7 @@ class SchemaCompat {
         `expected discriminant == replacementDiscriminant [${disc} == ${replacementDisc}]; Field discriminant changed.`,
       );
     }
+    if (field.unknownKind || replacement.unknownKind) return;
     if (field.kind === "slot") {
       if (replacement.kind === "slot") {
         this.checkType(field.typePtr, replacement.typePtr, false);

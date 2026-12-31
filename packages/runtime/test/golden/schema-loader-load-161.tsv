@@ -1,0 +1,6 @@
+unknown-kind-0-then-5	ok n=1	ok n=1	{a1a1a1a1a1a1a1a1:1:1/0}	
+unknown-kind-5-then-0	ok n=1	ok n=1	{a1a1a1a1a1a1a1a1:1:1/0}	
+unknown-kind-1-then-5	ok n=2	ok n=1	{a1a1a1a1a1a1a1a1:1:1/0,a2a2a2a2a2a2a2a2:1:1/0}	
+unknown-kind-5-then-1	ok n=1	ok n=2	{a1a1a1a1a1a1a1a1:1:1/0,a2a2a2a2a2a2a2a2:1:1/0}	
+unknown-kind-0-then-2	ok n=1	ok n=1	{a1a1a1a1a1a1a1a1:1:1/0}	
+unknown-kind-1-then-7	ok n=2	ok n=1	{a1a1a1a1a1a1a1a1:1:1/0,a2a2a2a2a2a2a2a2:1:1/0}	
