@@ -100,11 +100,20 @@ function copyChild(
   fromList: boolean,
   depth: number,
 ): void {
-  if (parent.msg.onRecoverable === undefined) {
+  const m = parent.msg;
+  if (m.onRecoverable === undefined) {
     deepCopyPtrToSlot(builder, slot, fromList ? parent.listGetP(index) : parent.getP(index), depth);
     return;
   }
-  deepCopyPtrToSlot(builder, slot, readCopyChild(parent, index, fromList), depth);
+  const prev = m.copyOnly;
+  m.copyOnly = true;
+  let child: Ptr;
+  try {
+    child = readCopyChild(parent, index, fromList);
+  } finally {
+    m.copyOnly = prev;
+  }
+  deepCopyPtrToSlot(builder, slot, child, depth);
 }
 
 function copyStructData(

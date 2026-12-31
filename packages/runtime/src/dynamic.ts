@@ -835,22 +835,17 @@ class AnyPointerField {
 
   /** The slot read as C++ `copyPointer` reads it, which checks the nesting limit for a byte list too. */
   forCopy(): Ptr {
-    const parent = this.parent;
-    const m = parent.msg;
+    const m = this.parent.msg;
     if (m.onRecoverable === undefined) return this.read();
-    const depth = parent.depth < 0 ? -1 : parent.depth + 1;
-    if (depth < 0 || depth < m.depthLimit) return recoveringCopyRead(() => this.read("copy"));
-    // `copyPointer` checks the limit after a far hop, with the reader's text, and not for a capability.
-    const type = parent.pointerTypeP(this.index);
-    if (type === PtrKind.Cap) return this.read("any");
-    if (type === PtrKind.Struct || type === PtrKind.List) {
-      m.recoverMismatch(
-        "DEPTH",
-        nestingLimitMessage(m.depthLimit - depth),
-        type === PtrKind.Struct ? 1979 : 2000,
-      );
+    // `copyPointer` follows a far pointer once (charging its pad once) before
+    // checking the nesting limit on structs and lists, and not on capabilities.
+    const prev = m.copyOnly;
+    m.copyOnly = true;
+    try {
+      return recoveringCopyRead(() => this.read("copy"));
+    } finally {
+      m.copyOnly = prev;
     }
-    return Ptr.nullPtr(m, parent.seg, 0, depth);
   }
 }
 
