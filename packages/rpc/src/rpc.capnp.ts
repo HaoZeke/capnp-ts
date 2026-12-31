@@ -261,8 +261,14 @@ export function Exception_getReason(ptr: Ptr): string {
   return ptr.getText(0);
 }
 
-export function Exception_setReason(ptr: StructBuilder, value: string): void {
-  ptr.setText(0, value);
+/** The bytes of the field without the NUL and not decoded, as C++ `Text::Reader` holds them. */
+export function Exception_getReasonBytes(ptr: Ptr): Uint8Array {
+  return ptr.getTextBytes(0);
+}
+
+export function Exception_setReason(ptr: StructBuilder, value: string | Uint8Array): void {
+  if (typeof value === "string") ptr.setText(0, value);
+  else ptr.setTextBytes(0, value);
 }
 
 export function Exception_getObsoleteIsCallersFault(ptr: Ptr, dflt = false): boolean {
@@ -293,8 +299,14 @@ export function Exception_getTrace(ptr: Ptr): string {
   return ptr.getText(1);
 }
 
-export function Exception_setTrace(ptr: StructBuilder, value: string): void {
-  ptr.setText(1, value);
+/** The bytes of the field without the NUL and not decoded, as C++ `Text::Reader` holds them. */
+export function Exception_getTraceBytes(ptr: Ptr): Uint8Array {
+  return ptr.getTextBytes(1);
+}
+
+export function Exception_setTrace(ptr: StructBuilder, value: string | Uint8Array): void {
+  if (typeof value === "string") ptr.setText(1, value);
+  else ptr.setTextBytes(1, value);
 }
 
 /** Struct rpc.capnp:Call. */

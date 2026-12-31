@@ -826,6 +826,7 @@ describe("list field builders", () => {
       "Root_getPtrsLen",
       "Root_getTexts",
       "Root_getTextsAt",
+      "Root_getTextsAtBytes",
       "Root_getTextsBuilder",
       "Root_getTextsLen",
       "Root_hasCaps",

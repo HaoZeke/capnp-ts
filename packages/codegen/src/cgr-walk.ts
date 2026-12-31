@@ -233,7 +233,13 @@ export type ValueAst =
     }
   | { which: "int64" | "uint64"; value: bigint }
   | { which: "float32" | "float64"; value: number }
-  | { which: "text"; value: string }
+  | {
+      which: "text";
+      /** Decoded as UTF-8, with U+FFFD for invalid sequences. */
+      value: string;
+      /** The bytes of the schema value without the NUL. */
+      bytes?: Uint8Array;
+    }
   | { which: "data"; value: Uint8Array }
   | {
       which:
@@ -626,7 +632,7 @@ function decodeValue(v: Ptr): ValueAst {
     case TYPE_FLOAT64:
       return { which: "float64", value: v.getF64(8) };
     case TYPE_TEXT:
-      return { which: "text", value: v.getText(0) };
+      return { which: "text", value: v.getText(0), bytes: v.getTextBytes(0).slice() };
     case TYPE_DATA:
       return { which: "data", value: v.getData(0) };
     case TYPE_ENUM:

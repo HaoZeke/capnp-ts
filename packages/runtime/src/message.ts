@@ -1261,6 +1261,29 @@ export function decodeWireText(list: Ptr, dflt = ""): string {
   return decodeUtf8(s.data, start, start + count - 1);
 }
 
+/**
+ * The bytes of a Text blob without its NUL, as a view of the segment.
+ * The checks are those of `decodeWireText`; the bytes are not decoded, so
+ * invalid UTF-8 comes back as it is on the wire.
+ */
+export function wireTextBytes(list: Ptr, dflt: Uint8Array = EMPTY_DATA): Uint8Array {
+  if (list.kind !== PtrKind.List) {
+    throw new CapnpError("KIND", nonListBlobMessage("text", resolvedWireKind(list)));
+  }
+  if (list.esize !== ElemSize.Byte) {
+    throw new CapnpError("KIND", nonBytesBlobMessage("text"));
+  }
+  const s = list.msg.segs[list.seg]!;
+  const start = list.word * WORD_BYTES;
+  const count = list.count;
+  const last = count === 0 ? 0 : s.data[start + count - 1]!;
+  if (count === 0 || last !== 0) {
+    list.msg.recoverMismatch("TEXT", textNotNulMessage(count, last), count === 0 ? 2480 : 2487);
+    return dflt;
+  }
+  return s.data.subarray(start, start + count - 1);
+}
+
 /** A list that a struct reader holds on to, with the pointer word that led to it. */
 interface KeptList {
   readonly index: number;
@@ -1671,6 +1694,18 @@ export class Ptr {
     return decodeWireText(list, dflt);
   }
 
+  /**
+   * Text field `ptrIndex` as the bytes on the wire, without the NUL, like the
+   * bytes of a C++ `Text::Reader`. `getText` decodes the same bytes as UTF-8
+   * and replaces invalid sequences with U+FFFD; this getter does not.
+   * The result is a view of the segment.
+   */
+  getTextBytes(ptrIndex: number, dflt: Uint8Array = EMPTY_DATA): Uint8Array {
+    const list = this.getP(ptrIndex, "text");
+    if (list.kind === PtrKind.Null) return dflt;
+    return wireTextBytes(list, dflt);
+  }
+
   getData(ptrIndex: number, dflt: Uint8Array = EMPTY_DATA): Uint8Array {
     const list = this.getP(ptrIndex, "data");
     if (list.kind === PtrKind.Null) return dflt;
@@ -1826,6 +1861,17 @@ export class Ptr {
     const elem = this.listGetPointerElement(index, "text");
     if (elem.kind === PtrKind.Null) return "";
     if (elem.kind === PtrKind.List && elem.esize === ElemSize.Byte) return decodeWireText(elem);
+    throw new CapnpError("KIND");
+  }
+
+  /** Element `index` of a `List(Text)` as the bytes on the wire, without the NUL. See `getTextBytes`. */
+  listGetTextBytes(index: number): Uint8Array {
+    assertCapnp(this.kind === PtrKind.List, "KIND");
+    assertCapnp(index >= 0, "BOUNDS");
+    if (!this.checkListCompat(0, 1)) return EMPTY_DATA;
+    const elem = this.listGetPointerElement(index, "text");
+    if (elem.kind === PtrKind.Null) return EMPTY_DATA;
+    if (elem.kind === PtrKind.List && elem.esize === ElemSize.Byte) return wireTextBytes(elem);
     throw new CapnpError("KIND");
   }
 

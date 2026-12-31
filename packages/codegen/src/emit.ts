@@ -830,7 +830,12 @@ function emitConst(node: NodeAst, lines: string[]): void {
     }
     case "text": {
       const expr = JSON.stringify(v.value);
-      lines.push(`export const ${name} = ${expr}${constAssertion(expr)};`, ``);
+      lines.push(
+        `export const ${name} = ${expr}${constAssertion(expr)};`,
+        `/** Bytes of ${name} as the schema gives them, without the NUL. ${name} decodes them as UTF-8. */`,
+        `export const ${upperSnake(name)}_BYTES = ${bytesLiteral(textValueBytes(v))};`,
+        ``,
+      );
       emitApplied(upperSnake(name), node.appliedAnnotations, lines);
       return;
     }
@@ -1010,8 +1015,14 @@ function emitFieldGetter(
         const dflt = `${upperSnake(typeName)}_${upperSnake(fname)}_DEFAULT`;
         lines.push(
           `const ${dflt} = ${JSON.stringify(dv.value)};`,
+          `const ${dflt}_BYTES = ${bytesLiteral(textValueBytes(dv))};`,
           `export function ${fn}${generic}(${recv}): string {`,
           `  return ptr.getText(${off}, ${dflt});`,
+          `}`,
+          ``,
+          `/** The bytes of the field without the NUL and not decoded, as C++ \`Text::Reader\` holds them. */`,
+          `export function ${fn}Bytes${generic}(${recv}): Uint8Array {`,
+          `  return ptr.getTextBytes(${off}, ${dflt}_BYTES);`,
           `}`,
           ``,
         );
@@ -1019,6 +1030,11 @@ function emitFieldGetter(
         lines.push(
           `export function ${fn}${generic}(${recv}): string {`,
           `  return ptr.getText(${off});`,
+          `}`,
+          ``,
+          `/** The bytes of the field without the NUL and not decoded, as C++ \`Text::Reader\` holds them. */`,
+          `export function ${fn}Bytes${generic}(${recv}): Uint8Array {`,
+          `  return ptr.getTextBytes(${off});`,
           `}`,
           ``,
         );
@@ -1135,6 +1151,10 @@ function emitFieldGetter(
             `  return ${fn}(ptr).listGetText(index);`,
             `}`,
             ``,
+            `export function ${fn}AtBytes${generic}(${recv}, index: number): Uint8Array {`,
+            `  return ${fn}(ptr).listGetTextBytes(index);`,
+            `}`,
+            ``,
           );
         }
       }
@@ -1143,6 +1163,15 @@ function emitFieldGetter(
     default:
       return;
   }
+}
+
+/** The bytes of a Text value without the NUL. */
+function textValueBytes(v: { value: string; bytes?: Uint8Array }): Uint8Array {
+  return v.bytes ?? new TextEncoder().encode(v.value);
+}
+
+function bytesLiteral(bytes: Uint8Array): string {
+  return `new Uint8Array([${Array.from(bytes).join(", ")}])`;
 }
 
 /** `ListShape` literal for list elements of type `elem`. */
@@ -1309,8 +1338,8 @@ function emitFieldSetter(
       return;
     case "text":
       emit(
-        `ptr: StructBuilder, value: string`,
-        `ptr.setText(${off}, value);`,
+        `ptr: StructBuilder, value: string | Uint8Array`,
+        `if (typeof value === "string") ptr.setText(${off}, value);\n  else ptr.setTextBytes(${off}, value);`,
       );
       return;
     case "data":

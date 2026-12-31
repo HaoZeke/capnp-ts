@@ -20,6 +20,7 @@ export class Ptr {
   getU32(_offset: number): number { return 0; }
   getU64(_offset: number): bigint { return 0n; }
   getText(_index: number): string { return ""; }
+  getTextBytes(_index: number, _dflt?: Uint8Array): Uint8Array { return new Uint8Array(); }
   getP(_index: number): Ptr { return this; }
   readStructPointer(_index: number, _fallback?: Ptr | null): Ptr { return this; }
   readListPointer(_index: number, _fallback?: Ptr | null): Ptr { return this; }
@@ -33,6 +34,7 @@ export class Ptr {
 export class StructBuilder {
   setP(_index: number, _value: Ptr): void {}
   setText(_index: number, _value: string): void {}
+  setTextBytes(_index: number, _value: Uint8Array): void {}
   initStruct(_index: number, _dwords: number, _pwords: number): StructBuilder {
     return this;
   }

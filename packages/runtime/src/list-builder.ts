@@ -364,6 +364,12 @@ export class ListBuilder {
     return this.asReader().listGetText(index);
   }
 
+  /** Text element `index` as the bytes on the wire, without the NUL and not decoded. */
+  getTextBytes(index: number): Uint8Array {
+    this.pointerSlot(index);
+    return this.asReader().listGetTextBytes(index);
+  }
+
   setText(index: number, value: string): void {
     writeText(this.pointerSlot(index), value);
   }

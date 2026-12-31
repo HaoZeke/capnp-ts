@@ -629,6 +629,11 @@ pointerFieldIsNull(m: Message, seg: number, word: number): boolean
 decodeWireText(list: Ptr, dflt?: string): string
 #+end_src
 
+**** capnp.wireTextBytes
+#+begin_src text
+wireTextBytes(list: Ptr, dflt?: Uint8Array): Uint8Array
+#+end_src
+
 **** capnp.Ptr
 #+begin_src text
 class Ptr
@@ -799,6 +804,11 @@ getp(ptrIndex: number): Ptr
 getText(ptrIndex: number, dflt?: string): string
 #+end_src
 
+***** capnp.Ptr.getTextBytes
+#+begin_src text
+getTextBytes(ptrIndex: number, dflt?: Uint8Array): Uint8Array
+#+end_src
+
 ***** capnp.Ptr.getData
 #+begin_src text
 getData(ptrIndex: number, dflt?: Uint8Array): Uint8Array
@@ -832,6 +842,11 @@ listGetStruct(index: number): Ptr
 ***** capnp.Ptr.listGetText
 #+begin_src text
 listGetText(index: number): string
+#+end_src
+
+***** capnp.Ptr.listGetTextBytes
+#+begin_src text
+listGetTextBytes(index: number): Uint8Array
 #+end_src
 
 ***** capnp.Ptr.assertListCompat
@@ -1084,6 +1099,11 @@ getp(ptrIndex: number): Ptr
 getText(ptrIndex: number, dflt?: string): string
 #+end_src
 
+***** capnp.CapnpPointer.getTextBytes
+#+begin_src text
+getTextBytes(ptrIndex: number, dflt?: Uint8Array): Uint8Array
+#+end_src
+
 ***** capnp.CapnpPointer.getData
 #+begin_src text
 getData(ptrIndex: number, dflt?: Uint8Array): Uint8Array
@@ -1117,6 +1137,11 @@ listGetStruct(index: number): Ptr
 ***** capnp.CapnpPointer.listGetText
 #+begin_src text
 listGetText(index: number): string
+#+end_src
+
+***** capnp.CapnpPointer.listGetTextBytes
+#+begin_src text
+listGetTextBytes(index: number): Uint8Array
 #+end_src
 
 ***** capnp.CapnpPointer.assertListCompat
@@ -5729,6 +5754,11 @@ getStruct(index: number): StructBuilder
 ***** capnp.ListBuilder.getText
 #+begin_src text
 getText(index: number): string
+#+end_src
+
+***** capnp.ListBuilder.getTextBytes
+#+begin_src text
+getTextBytes(index: number): Uint8Array
 #+end_src
 
 ***** capnp.ListBuilder.setText

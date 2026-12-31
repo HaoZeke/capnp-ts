@@ -141,6 +141,12 @@ Root_getIntsBuilder(root).setI32(0, 9);
 =getText= checks the NUL and returns a string.
 =setData= writes the bytes you pass.
 =getData= returns a view of the segment, so a write through that view changes the message.
+=setTextBytes= stores the bytes you pass plus the NUL, and =getTextBytes= returns the bytes without the NUL.
+=getText= decodes the bytes as UTF-8 and replaces each invalid sequence with U+FFFD, so a Text value that is not valid UTF-8 reads back the same only through =getTextBytes=.
+C++ =Text::Reader= holds the bytes, so =getTextBytes= gives what C++ gives.
+Generated code has both getters: =T_getName= returns the string and =T_getNameBytes= returns the bytes, also for a schema default.
+=T_getTagsAtBytes(ptr, i)= reads one element of a =List(Text)= field, and a Text const =c= has =C_BYTES= beside it.
+=T_setName= takes a string or a =Uint8Array=.
 
 #+begin_src console
 $ bun examples/guide/text-data.ts

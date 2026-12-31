@@ -46,16 +46,28 @@ export function Person_getName(ptr: Ptr): string {
   return ptr.getText(0);
 }
 
-export function Person_setName(ptr: StructBuilder, value: string): void {
-  ptr.setText(0, value);
+/** The bytes of the field without the NUL and not decoded, as C++ `Text::Reader` holds them. */
+export function Person_getNameBytes(ptr: Ptr): Uint8Array {
+  return ptr.getTextBytes(0);
+}
+
+export function Person_setName(ptr: StructBuilder, value: string | Uint8Array): void {
+  if (typeof value === "string") ptr.setText(0, value);
+  else ptr.setTextBytes(0, value);
 }
 
 export function Person_getEmail(ptr: Ptr): string {
   return ptr.getText(1);
 }
 
-export function Person_setEmail(ptr: StructBuilder, value: string): void {
-  ptr.setText(1, value);
+/** The bytes of the field without the NUL and not decoded, as C++ `Text::Reader` holds them. */
+export function Person_getEmailBytes(ptr: Ptr): Uint8Array {
+  return ptr.getTextBytes(1);
+}
+
+export function Person_setEmail(ptr: StructBuilder, value: string | Uint8Array): void {
+  if (typeof value === "string") ptr.setText(1, value);
+  else ptr.setTextBytes(1, value);
 }
 
 export function Person_getPhones(ptr: Ptr): Ptr {
@@ -135,18 +147,30 @@ export function Person_employment_getEmployer(ptr: Ptr): string {
   return ptr.getText(3);
 }
 
-export function Person_employment_setEmployer(ptr: StructBuilder, value: string): void {
+/** The bytes of the field without the NUL and not decoded, as C++ `Text::Reader` holds them. */
+export function Person_employment_getEmployerBytes(ptr: Ptr): Uint8Array {
+  return ptr.getTextBytes(3);
+}
+
+export function Person_employment_setEmployer(ptr: StructBuilder, value: string | Uint8Array): void {
   ptr.setU16(4, 1);
-  ptr.setText(3, value);
+  if (typeof value === "string") ptr.setText(3, value);
+  else ptr.setTextBytes(3, value);
 }
 
 export function Person_employment_getSchool(ptr: Ptr): string {
   return ptr.getText(3);
 }
 
-export function Person_employment_setSchool(ptr: StructBuilder, value: string): void {
+/** The bytes of the field without the NUL and not decoded, as C++ `Text::Reader` holds them. */
+export function Person_employment_getSchoolBytes(ptr: Ptr): Uint8Array {
+  return ptr.getTextBytes(3);
+}
+
+export function Person_employment_setSchool(ptr: StructBuilder, value: string | Uint8Array): void {
   ptr.setU16(4, 2);
-  ptr.setText(3, value);
+  if (typeof value === "string") ptr.setText(3, value);
+  else ptr.setTextBytes(3, value);
 }
 
 export function Person_employment_setSelfEmployed(ptr: StructBuilder): void {
@@ -164,8 +188,14 @@ export function Person_PhoneNumber_getNumber(ptr: Ptr): string {
   return ptr.getText(0);
 }
 
-export function Person_PhoneNumber_setNumber(ptr: StructBuilder, value: string): void {
-  ptr.setText(0, value);
+/** The bytes of the field without the NUL and not decoded, as C++ `Text::Reader` holds them. */
+export function Person_PhoneNumber_getNumberBytes(ptr: Ptr): Uint8Array {
+  return ptr.getTextBytes(0);
+}
+
+export function Person_PhoneNumber_setNumber(ptr: StructBuilder, value: string | Uint8Array): void {
+  if (typeof value === "string") ptr.setText(0, value);
+  else ptr.setTextBytes(0, value);
 }
 
 export function Person_PhoneNumber_getType(ptr: Ptr, dflt = 0): number {

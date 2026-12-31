@@ -34,8 +34,14 @@ export function VatId_getHost(ptr: Ptr): string {
   return ptr.getText(0);
 }
 
-export function VatId_setHost(ptr: StructBuilder, value: string): void {
-  ptr.setText(0, value);
+/** The bytes of the field without the NUL and not decoded, as C++ `Text::Reader` holds them. */
+export function VatId_getHostBytes(ptr: Ptr): Uint8Array {
+  return ptr.getTextBytes(0);
+}
+
+export function VatId_setHost(ptr: StructBuilder, value: string | Uint8Array): void {
+  if (typeof value === "string") ptr.setText(0, value);
+  else ptr.setTextBytes(0, value);
 }
 
 export function VatId_getPort(ptr: Ptr, dflt = 0): number {
