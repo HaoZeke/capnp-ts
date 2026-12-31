@@ -25,6 +25,7 @@ import {
   WireKind,
 } from "./kinds.ts";
 import { Message, Ptr, pointerFieldIsNull } from "./message.ts";
+import { countChildren } from "./size.ts";
 import {
   wpCompositeElementCount,
   wpKind,
@@ -359,7 +360,8 @@ function canonicalizeFresh(fresh: Message): Uint8Array {
 /**
  * Charge the copy reads of a canonicalize that exceeds the budget one at a
  * time, as C++ `copyPointer` does: the read that fails deducts nothing, and
- * the reads before it stay deducted. The copy is walked again to list them.
+ * the reads before it stay deducted. A size walk of the root lists them
+ * without copying bytes.
  */
 function chargeCopyReads(fresh: Message): void {
   const again = Message.fromSegments(fresh.segments, {
@@ -368,11 +370,11 @@ function chargeCopyReads(fresh: Message): void {
     segmentLimit: fresh.segments.length,
   });
   const reads: number[] = [];
+  const root = again.root("struct");
   again.deferredCopyWords = 0;
   copyReadLog.reads = reads;
   try {
-    const b = new CanonBuilder(Math.max(64, estimateWords(again)));
-    copyPtrToWord(b, b.alloc(1), again.root(), 0);
+    countChildren(root, { words: 0, caps: 0 });
   } finally {
     copyReadLog.reads = null;
   }

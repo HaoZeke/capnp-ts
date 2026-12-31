@@ -24,16 +24,17 @@ export interface MessageSize {
 }
 
 /** Running counts of one walk. */
-interface SizeCounter {
+export interface SizeCounter {
   words: number;
   caps: number;
 }
 
 /**
  * Count the objects below the read object `p` (not `p` itself) the way C++
- * `WireHelpers::totalSize` visits them.
+ * `WireHelpers::totalSize` visits them. The reads are the copy reads of a
+ * canonical copy of `p`, in the same order.
  */
-function countChildren(p: Ptr, counter: SizeCounter): void {
+export function countChildren(p: Ptr, counter: SizeCounter): void {
   if (p.kind === PtrKind.Struct) {
     for (let k = 0; k < p.pwords; k++) countTarget(p.getP(k, "copy"), counter);
     return;
