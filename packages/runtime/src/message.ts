@@ -8,6 +8,7 @@
  *   segment0 bytes ...
  */
 
+import { checkCountLimit, checkDepthLimit, nestingLimitMessage } from "./limits.ts";
 import {
   bitsToF32,
   bitsToF64,
@@ -125,10 +126,23 @@ export interface RecoverableReadError {
   readonly location: string;
 }
 
+/**
+ * Limits of a message read. `Infinity` turns a limit off. Any other value
+ * outside the range given for it throws `CapnpError("ARG")` before anything
+ * is read.
+ */
 export interface FlatOptions {
+  /**
+   * Words the reads may traverse, like `ReaderOptions::traversalLimitInWords`
+   * (default 8 Mi words). A whole number from 0 to `Number.MAX_SAFE_INTEGER`.
+   */
   traversalWords?: number;
+  /**
+   * Pointer depth the reads may reach, like `ReaderOptions::nestingLimit`
+   * (default 64). A C++ `int`: a whole number from -2147483648 to 2147483647.
+   */
   depthLimit?: number;
-  /** Most segments a frame may have. */
+  /** Most segments a frame may have. A whole number from 0 to `Number.MAX_SAFE_INTEGER`. */
   maxSegments?: number;
 }
 
@@ -231,11 +245,17 @@ export class Message {
   /**
    * Attach already-separated segments (no framing). Accepts raw Uint8Array
    * buffers or `{ data, words }` views. Buffers must outlive the Message.
+   * `traversalWords` and `depthLimit` are as in {@link FlatOptions}.
+   * `segmentLimit` (default 512) is the most segments allowed, a whole number
+   * from 0 to `Number.MAX_SAFE_INTEGER` or `Infinity`. Any other value throws
+   * `CapnpError("ARG")` before anything is read.
    */
   static fromSegments(
     segs: SegmentInput[],
     opts?: { traversalWords?: number; depthLimit?: number; segmentLimit?: number },
   ): Message {
+    checkReadLimits(opts);
+    checkCountLimit("segmentLimit", opts?.segmentLimit);
     const limit = opts?.segmentLimit ?? MAX_SEGMENTS;
     assertCapnp(segs.length > 0 && segs.length <= limit, "FRAMING");
     const views = segs.map(asView);
@@ -340,6 +360,8 @@ export class Message {
   }
 
   private static parseFlat(data: Uint8Array, copy: boolean, opts?: FlatOptions): Message {
+    checkReadLimits(opts);
+    checkCountLimit("maxSegments", opts?.maxSegments);
     // Fewer than one word is an empty message. `FlatArrayMessageReader` returns
     // without segments, and `isCanonical` is false.
     if (data.length < 8) {
@@ -412,6 +434,10 @@ export class Message {
   }
 }
 
+function checkReadLimits(opts?: { traversalWords?: number; depthLimit?: number }): void {
+  checkCountLimit("traversalWords", opts?.traversalWords);
+  checkDepthLimit(opts?.depthLimit);
+}
 
 const OUT_OF_BOUNDS_DETAIL =
   "This usually indicates that the input data was corrupted, used a different encoding " +
@@ -647,22 +673,11 @@ function farPadMessage(kind: number): string {
 function assertFarPad(kind: number): void {
   if (kind !== WireKind.Far) throw new CapnpError("KIND", farPadMessage(kind));
 }
-const DEPTH_MSG = kjExpected(
-  "nestingLimit > 0",
-  "Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.",
-  "0 > 0",
-);
-
 /** A struct or list spends one level. Text, data, and an already-open reader do not. */
 function enforceNesting(m: Message, depth: number, expected?: Expect): void {
   if (depth < 0 || expected === "text" || expected === "data") return;
   if (depth >= m.depthLimit) {
-    throw new CapnpError(
-      "DEPTH",
-      expected === "copy"
-        ? "expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested."
-        : DEPTH_MSG,
-    );
+    throw new CapnpError("DEPTH", nestingLimitMessage(m.depthLimit - depth, expected === "copy"));
   }
 }
 
@@ -864,7 +879,7 @@ function resolveWord(
     (kind !== WireKind.Cap || expected === "copy")
   ) {
     if (expected === "list") {
-      readFault(m, expected, "DEPTH", DEPTH_MSG, 2277);
+      readFault(m, expected, "DEPTH", nestingLimitMessage(m.depthLimit - depth), 2277);
       return Ptr.nullPtr(m, seg, word, depth);
     }
     enforceNesting(m, depth, expected);
@@ -1633,7 +1648,7 @@ export class Ptr {
     if (open) return Ptr.viewed(fallback, OPEN_DEPTH);
     const depth = this.depth + 1;
     if (expected === "list" && depth >= this.msg.depthLimit) {
-      readFault(this.msg, expected, "DEPTH", DEPTH_MSG, 2277);
+      readFault(this.msg, expected, "DEPTH", nestingLimitMessage(this.msg.depthLimit - depth), 2277);
       return Ptr.nullPtr(this.msg, this.seg, 0, OPEN_DEPTH);
     }
     enforceNesting(this.msg, depth);

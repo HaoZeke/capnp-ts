@@ -1,6 +1,8 @@
 // Reads one segment given as hex with traversal limit argv[2] and nesting limit argv[3], then runs
 // each step in argv[4..] on the same reader: "canon" (AnyStruct canonicalize, prints the word
-// count) or "root" (getRoot<AnyStruct>, prints its data words). Prints one line per step.
+// count), "iscanon" (isCanonical), "copy" (setRoot of the root into a MallocMessageBuilder),
+// "child" (root pointer 0 as a struct, prints its data words) or "root" (getRoot<AnyStruct>,
+// prints its data words). Prints one line per step.
 // g++ -std=c++17 canonical-reader-limits-oracle.c++ -I/opt/capnp/1.6.1/include \
 //   -L/opt/capnp/1.6.1/lib -Wl,-rpath,/opt/capnp/1.6.1/lib -lcapnp -lkj -o canonical-reader-limits-oracle
 #include <capnp/any.h>
@@ -29,6 +31,15 @@ int main(int argc, char** argv) {
     KJ_IF_MAYBE(e, kj::runCatchingExceptions([&]() {
       if (step == "canon") {
         printf("canon %zu\n", reader.getRoot<capnp::AnyStruct>().canonicalize().size());
+      } else if (step == "iscanon") {
+        printf("iscanon %d\n", (int)reader.isCanonical());
+      } else if (step == "copy") {
+        capnp::MallocMessageBuilder builder;
+        builder.setRoot(reader.getRoot<capnp::AnyStruct>());
+        printf("copy ok\n");
+      } else if (step == "child") {
+        auto child = reader.getRoot<capnp::AnyStruct>().getPointerSection()[0].getAs<capnp::AnyStruct>();
+        printf("child %zu\n", child.getDataSection().size() / 8);
       } else {
         printf("root %zu\n", reader.getRoot<capnp::AnyStruct>().getDataSection().size() / 8);
       }

@@ -15,6 +15,7 @@ import {
   MAX_SEGMENTS,
   WORD_BYTES,
 } from "./kinds.ts";
+import { checkCountLimit, checkDepthLimit } from "./limits.ts";
 import { Message } from "./message.ts";
 import { MessageBuilder } from "./builder.ts";
 import { deepCopyPtrToSlot } from "./copy.ts";
@@ -510,9 +511,10 @@ export interface PackedReadOptions {
    * Most words the segments may hold together, like
    * `ReaderOptions::traversalLimitInWords` (default 8 Mi words). A larger
    * frame throws before anything is allocated. {@link readPackedMessage}
-   * also uses it as the traversal budget of the message. A value that is not
-   * a whole number from 0 to `Number.MAX_SAFE_INTEGER` throws
-   * `CapnpError("ARG")` before anything is read.
+   * also uses it as the traversal budget of the message. `Infinity` is no
+   * limit. Any other value that is not a whole number from 0 to
+   * `Number.MAX_SAFE_INTEGER` throws `CapnpError("ARG")` before anything is
+   * read.
    */
   traversalWords?: number;
 }
@@ -541,10 +543,8 @@ export function readPackedFrame(input: Uint8Array, opts?: PackedReadOptions): Pa
   if (!Number.isInteger(start) || start < 0 || start > input.length) {
     throw new CapnpError("ARG", "offset must be a whole number inside the input");
   }
+  checkCountLimit("traversalWords", opts?.traversalWords);
   const maxWords = opts?.traversalWords ?? DEFAULT_TRAVERSAL_WORDS;
-  if (!Number.isSafeInteger(maxWords) || maxWords < 0) {
-    throw new CapnpError("ARG", "traversalWords must be a whole number, 0 or more");
-  }
   const { end, size } = measureFrame(input, maxWords, start, messageTooLarge);
   return { frame: expand(input, start, end, size), end };
 }
@@ -552,16 +552,15 @@ export function readPackedFrame(input: Uint8Array, opts?: PackedReadOptions): Pa
 /**
  * Read one packed message like C++ `PackedMessageReader`. See
  * {@link readPackedFrame} for what is accepted. `depthLimit` is the nesting
- * limit of the message, and a value that is not a whole number throws
+ * limit of the message, a C++ `int`. `Infinity` is no limit, and any other
+ * value that is not a whole number from -2147483648 to 2147483647 throws
  * `CapnpError("ARG")` before anything is read.
  */
 export function readPackedMessage(
   input: Uint8Array,
   opts?: PackedReadOptions & { depthLimit?: number },
 ): Message {
-  if (opts?.depthLimit != null && !Number.isSafeInteger(opts.depthLimit)) {
-    throw new CapnpError("ARG", "depthLimit must be a whole number");
-  }
+  checkDepthLimit(opts?.depthLimit);
   const { frame } = readPackedFrame(input, opts);
   return Message.viewFlat(frame, {
     traversalWords: opts?.traversalWords,
@@ -592,11 +591,14 @@ function hardPackedFrameError(err: unknown): err is CapnpError {
  * {@link readPackedFrame} or {@link readPackedMessage} to read a message.
  * @param opts.maxWords Cap on expanded words (default {@link MAX_UNPACKED_WORDS}).
  *   Exceeding the cap throws `CapnpError("PACKED")` before unbounded allocation.
+ *   `Infinity` is no cap. Any other value that is not a whole number from 0 to
+ *   `Number.MAX_SAFE_INTEGER` throws `CapnpError("ARG")` before anything is read.
  */
 export function unpack(
   input: Uint8Array,
   opts?: { maxWords?: number },
 ): Uint8Array {
+  checkCountLimit("maxWords", opts?.maxWords);
   const maxWords = opts?.maxWords ?? MAX_UNPACKED_WORDS;
   let frame: { end: number; size: number } | undefined;
   let frameError: unknown;

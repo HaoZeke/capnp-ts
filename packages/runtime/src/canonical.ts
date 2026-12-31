@@ -10,6 +10,7 @@
  * capnp_canonical.f90 (preorder copy into one segment).
  */
 
+import { nestingLimitMessage } from "./limits.ts";
 import { copyReadLog } from "./copy-reads.ts";
 import { storeU64 } from "./endian.ts";
 import {
@@ -62,9 +63,6 @@ function trimmedPwords(p: Ptr): number {
   return np;
 }
 
-const IS_CANONICAL_DEPTH =
-  "expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.";
-const TOTAL_SIZE_DEPTH = "expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested.";
 
 function hasElementPointer(list: Ptr): boolean {
   if (list.pwords === 0) return false;
@@ -90,7 +88,7 @@ function compositeTrim(list: Ptr): { nd: number; np: number } {
     list.depth + 1 >= list.msg.depthLimit &&
     hasElementPointer(list)
   ) {
-    throw new CapnpError("DEPTH", TOTAL_SIZE_DEPTH);
+    throw new CapnpError("DEPTH", nestingLimitMessage(list.msg.depthLimit - list.depth - 1, true));
   }
   let nd = 0;
   let np = 0;
@@ -469,7 +467,9 @@ function pointerCanonical(
   if (w === 0n) return true;
   const kind = wpKind(w);
   if (kind === WireKind.Far || kind === WireKind.Cap) return false;
-  if (depth >= m.depthLimit) throw new CapnpError("DEPTH", IS_CANONICAL_DEPTH);
+  if (depth >= m.depthLimit) {
+    throw new CapnpError("DEPTH", nestingLimitMessage(m.depthLimit - depth));
+  }
   const off = wpOffset(w);
   // `SegmentReader::checkOffset` lands an out-of-range offset on the segment
   // end, so a zero-sized object there still passes.
@@ -574,7 +574,9 @@ function listCanonical(
     let ptrAny = false;
     for (let i = 0; i < nelem; i++) {
       const elemDepth = depth + 1;
-      if (elemDepth >= m.depthLimit) throw new CapnpError("DEPTH", IS_CANONICAL_DEPTH);
+      if (elemDepth >= m.depthLimit) {
+        throw new CapnpError("DEPTH", nestingLimitMessage(m.depthLimit - elemDepth));
+      }
       const loc = read.at;
       const body = structCanonical(m, seg, loc, dw, pw, read, pointerHead, elemDepth);
       if (!body.ok) return false;

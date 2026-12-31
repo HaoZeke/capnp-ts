@@ -6,7 +6,7 @@
  * printed by canonical-reader-limits-oracle.c++ linked against capnp 1.6.1.
  */
 import { describe, expect, test } from "bun:test";
-import { Message, canonicalize } from "../src/index.ts";
+import { Message, MessageBuilder, canonicalize, deepCopyPtrToSlot, isCanonical } from "../src/index.ts";
 
 function bytes(hex: string): Uint8Array {
   const out = new Uint8Array(hex.length / 2);
@@ -147,5 +147,97 @@ describe("explicit limits", () => {
     expect(msg.remainingTraversal()).toBe(4);
     expect(() => canonicalize(msg, { depthLimit: 2 })).toThrow("too deeply-nested");
     expect(msg.remainingTraversal()).toBe(4);
+  });
+});
+
+// Root struct of 1 data word and 1 pointer to a struct of 1 data word.
+const CHILD = "00000000010001002a0000000000000000000000010000000700000000000000";
+const NESTING: [number, string[]][] = [
+  [
+    -2147483648,
+    [
+      "root error expected nestingLimit > 0 [-2147483648 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.",
+      "child error expected nestingLimit > 0 [-2147483648 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.",
+      "canon error expected nestingLimit > 0 [-2147483648 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.",
+      "iscanon error expected nestingLimit > 0 [-2147483648 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.",
+      "copy error expected nestingLimit > 0 [-2147483648 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.",
+    ],
+  ],
+  [
+    -5,
+    [
+      "root error expected nestingLimit > 0 [-5 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.",
+      "child error expected nestingLimit > 0 [-5 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.",
+      "canon error expected nestingLimit > 0 [-5 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.",
+      "iscanon error expected nestingLimit > 0 [-5 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.",
+      "copy error expected nestingLimit > 0 [-5 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.",
+    ],
+  ],
+  [
+    -1,
+    [
+      "root error expected nestingLimit > 0 [-1 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.",
+      "child error expected nestingLimit > 0 [-1 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.",
+      "canon error expected nestingLimit > 0 [-1 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.",
+      "iscanon error expected nestingLimit > 0 [-1 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.",
+      "copy error expected nestingLimit > 0 [-1 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.",
+    ],
+  ],
+  [
+    0,
+    [
+      "root error expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.",
+      "child error expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.",
+      "canon error expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.",
+      "iscanon error expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.",
+      "copy error expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.",
+    ],
+  ],
+  [
+    1,
+    [
+      "root 1",
+      "child error expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.",
+      "canon error expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested.",
+      "iscanon error expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.",
+      "copy error expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.",
+    ],
+  ],
+  [
+    2,
+    [
+      "root 1",
+      "child 1",
+      "canon 4",
+      "iscanon 1",
+      "copy ok",
+    ],
+  ],
+];
+
+function runEach(seg: string, depthLimit: number, steps: string[]): string[] {
+  return steps.map((step) => {
+    const msg = Message.fromSegments([bytes(seg)], { depthLimit });
+    try {
+      if (step === "canon") return `canon ${canonicalize(msg).byteLength / 8}`;
+      if (step === "iscanon") return `iscanon ${isCanonical(msg) ? 1 : 0}`;
+      if (step === "copy") {
+        const b = new MessageBuilder();
+        deepCopyPtrToSlot(b, b.rootSlot(), msg.root(), 0);
+        return "copy ok";
+      }
+      if (step === "child") return `child ${msg.root().readStructPointer(0).dwords}`;
+      return `root ${msg.root().dwords}`;
+    } catch (e) {
+      return `${step} error ${(e as Error).message}`;
+    }
+  });
+}
+
+describe("nesting limit of 0 or less", () => {
+  test("every read reports the limit as given, as a C++ int", () => {
+    for (const [limit, expected] of NESTING) {
+      expect(runEach(CHILD, limit, ["root", "child", "canon", "iscanon", "copy"])).toEqual(expected);
+    }
   });
 });

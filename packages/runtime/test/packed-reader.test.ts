@@ -157,22 +157,24 @@ describe("packed message reads that C++ 1.6.1 rejects", () => {
     throw new Error("expected the read to throw");
   }
 
-  test("a traversal limit that is not a whole number of 0 or more throws before reading", () => {
+  test("a traversal limit that is not Infinity or a whole number of 0 or more throws before reading", () => {
     const tooLarge = zeroSegment(8388609);
-    for (const traversalWords of [NaN, Infinity, -Infinity, -1, 1.5, 2 ** 53]) {
+    for (const traversalWords of [NaN, -Infinity, -1, 1.5, 2 ** 53]) {
       for (const read of [readPackedFrame, readPackedMessage]) {
         expect(argError(() => read(tooLarge, { traversalWords }))).toBe(
-          "ARG traversalWords must be a whole number, 0 or more",
+          "ARG traversalWords must be Infinity or a whole number, 0 or more",
         );
       }
     }
     expect(readPackedFrame(zeroSegment(0), { traversalWords: 0 }).frame.byteLength).toBe(8);
+    // Infinity is no limit.
+    expect(readPackedFrame(tooLarge, { traversalWords: Infinity }).frame.byteLength).toBe(8 + 8388609 * 8);
   });
 
-  test("a nesting limit that is not a whole number throws before reading", () => {
-    for (const depthLimit of [NaN, Infinity, -Infinity, 1.5]) {
+  test("a nesting limit that is not Infinity or a C++ int throws before reading", () => {
+    for (const depthLimit of [NaN, -Infinity, 1.5, 2 ** 31, -(2 ** 31) - 1]) {
       expect(argError(() => readPackedMessage(zeroSegment(8388609), { depthLimit }))).toBe(
-        "ARG depthLimit must be a whole number",
+        "ARG depthLimit must be Infinity or a whole number from -2147483648 to 2147483647",
       );
     }
     // capnp 1.6.1 getRoot with nestingLimit 0, from canonical-reader-limits-oracle.c++.
@@ -183,6 +185,11 @@ describe("packed message reads that C++ 1.6.1 rejects", () => {
       "DEPTH expected nestingLimit > 0 [0 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.",
     );
     expect(readPackedMessage(small, { depthLimit: 1 }).root().dwords).toBe(1);
+    expect(readPackedMessage(small, { depthLimit: Infinity }).root().dwords).toBe(1);
+    // A negative limit is a C++ int too: getRoot reports it as it is.
+    expect(argError(() => readPackedMessage(small, { depthLimit: -1 }).root())).toBe(
+      "DEPTH expected nestingLimit > 0 [-1 > 0]; Message is too deeply-nested or contains cycles.  See capnp::ReaderOptions.",
+    );
   });
 
   test("unpack still decodes the raw words of input the reader rejects", () => {
