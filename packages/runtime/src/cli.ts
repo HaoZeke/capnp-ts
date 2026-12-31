@@ -1639,12 +1639,58 @@ interface Edit extends Span {
   readonly text: string;
 }
 
+/** Errors after which `capnp` drops the generic arguments and uses the generic type unbranded. */
+const GENERIC_ARITY_ERROR =
+  /: error: (?:Not enough generic parameters|Too many generic parameters|Declaration does not accept generic parameters|Double-application of generic parameters)\.$/;
+const SKIPPED_ORDINAL_ERROR = /: error: Skipped ordinal @\d+\.  Ordinals must be sequential with no holes\.$/;
+const SCOPE_DECLARATION = /^\s*(?:struct|enum|interface)\s+([A-Za-z_]\w*)/;
+
+/** The `(...)` group that ends at `end` in `source`, or null. */
+function groupBefore(source: string, start: number, end: number): Span | null {
+  if (source[end - 1] !== ")") return null;
+  let depth = 0;
+  for (let i = end - 1; i >= start; i--) {
+    if (source[i] === ")") depth++;
+    else if (source[i] === "(" && --depth === 0) return { start: i, end };
+  }
+  return null;
+}
+
 /**
- * Edits that let `capnp compile` take field declarations of the top file
- * with errors that `capnp encode`, `decode` and `convert` report and then
- * pass over: a field type that does not resolve becomes Void, and a default
- * value that does not fit its type is dropped. Records the edits in `edits`
- * and the errors as `capnp` shows them in `shown`; returns the other errors.
+ * Edits that give the ordinals of the struct, enum or interface `scope` the
+ * numbers 0 to n - 1 in their order, with the same length, as `capnp` lays
+ * out members by the order of their ordinals after it reports a hole.
+ * Members of nested declarations keep theirs. Empty when 2 members share an ordinal.
+ */
+function renumberOrdinals(source: string, statements: readonly Span[], scope: Span): Edit[] {
+  const nested = statements.filter(
+    (st) => st.start > scope.start && st.end <= scope.end && SCOPE_DECLARATION.test(source.slice(st.start, st.end)),
+  );
+  const bodyStart = source.indexOf("{", scope.start);
+  if (bodyStart < 0) return [];
+  const ordinals: { start: number; end: number; value: number }[] = [];
+  const pattern = /#[^\n]*|"(?:[^"\\\n]|\\.)*"|\b[A-Za-z_]\w*\s*@(\d+)\b/g;
+  pattern.lastIndex = bodyStart;
+  for (let m = pattern.exec(source); m !== null && m.index < scope.end; m = pattern.exec(source)) {
+    if (m[1] === undefined || nested.some((st) => st.start <= m!.index && m!.index < st.end)) continue;
+    const end = m.index + m[0].length;
+    ordinals.push({ start: end - m[1].length, end, value: Number(m[1]) });
+  }
+  const values = [...new Set(ordinals.map((o) => o.value))].sort((a, b) => a - b);
+  if (values.length !== ordinals.length) return [];
+  return ordinals
+    .filter((o) => values.indexOf(o.value) !== o.value)
+    .map((o) => ({ start: o.start, end: o.end, text: String(values.indexOf(o.value)).padEnd(o.end - o.start) }));
+}
+
+/**
+ * Edits that let `capnp compile` take declarations of the top file with
+ * errors that `capnp encode`, `decode` and `convert` report and then pass
+ * over: a field type that does not resolve becomes Void, a default value
+ * that does not fit its type is dropped, generic arguments of the wrong
+ * number are dropped, and ordinals with a hole are numbered again. Records
+ * the edits in `edits` and the errors as `capnp` shows them in `shown`;
+ * returns the other errors.
  */
 function editFailedFields(
   copies: SchemaCopies,
@@ -1657,12 +1703,36 @@ function editFailedFields(
     const starts = lineStarts(source);
     const rest: TopError[] = [];
     let progress = false;
+    const add = (error: TopError, more: readonly Edit[]): void => {
+      for (const edit of more) edits.set(`${edit.start}:${edit.text}`, edit);
+      shown.push(copies.shown(error.line));
+      progress = true;
+    };
     for (const error of errors) {
       const offset = (starts[error.row - 1] ?? Infinity) + error.column - 1;
       let innermost: Span | undefined;
+      let scope: Span | undefined;
       for (const st of statements) {
-        if (st.start <= offset && offset < st.end && (innermost === undefined || st.start >= innermost.start)) {
-          innermost = st;
+        if (st.start > offset || offset >= st.end) continue;
+        if (innermost === undefined || st.start >= innermost.start) innermost = st;
+        if (SCOPE_DECLARATION.test(source.slice(st.start, st.end)) && (scope === undefined || st.start >= scope.start)) {
+          scope = st;
+        }
+      }
+      if (GENERIC_ARITY_ERROR.test(error.line)) {
+        const e = ERROR_LINE.exec(error.line)!;
+        const end = offset + (e[4] === undefined ? 1 : Number(e[4]) - Number(e[3]));
+        const group = groupBefore(source, offset, end);
+        if (group !== null && !edits.has(`${group.start}:${" ".repeat(group.end - group.start)}`)) {
+          add(error, [{ ...group, text: " ".repeat(group.end - group.start) }]);
+          continue;
+        }
+      }
+      if (SKIPPED_ORDINAL_ERROR.test(error.line) && scope !== undefined) {
+        const renumbered = renumberOrdinals(source, statements, scope);
+        if (renumbered.length > 0) {
+          add(error, renumbered.filter((edit) => !edits.has(`${edit.start}:${edit.text}`)));
+          continue;
         }
       }
       const field =
@@ -1695,14 +1765,11 @@ function editFailedFields(
         }
         if (offset < end) edit = { start: typeEnd, end, text: " ".repeat(end - typeEnd) };
       }
-      const key = `${edit?.start}:${edit?.text}`;
-      if (edit === null || edits.has(key)) {
+      if (edit === null || edits.has(`${edit.start}:${edit.text}`)) {
         rest.push(error);
         continue;
       }
-      edits.set(key, edit);
-      shown.push(copies.shown(error.line));
-      progress = true;
+      add(error, [edit]);
     }
     return { rest, progress };
   };

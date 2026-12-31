@@ -2341,6 +2341,43 @@ describe("root types and imports like capnp 1.6.1", () => {
       },
     ));
 
+  const passedOver = {
+    "g.capnp":
+      "@0xd1e2f3a4b5c6d7fb;\nstruct Gen(T, U) { t @0 :T; u @1 :U; n @2 :UInt32; }\n" +
+      "struct R { a @0 :UInt32; g @1 :Gen(Text); b @2 :UInt32; }\nusing GP = Gen(Text);\n" +
+      "struct H { using GP2 = Gen(Text, Text, Text); }\nstruct Q { a @0 :UInt32; c @3 :UInt32; t @4 :Text; }\n",
+    "body.capnp": "@0xd1e2f3a4b5c6d7fa;\nstruct S {\n  a @0 :UInt8;\n  b @1 UInt8;\n  c @2 :Text;\n}\n",
+  };
+
+  test.skipIf(!hasCapnp).each([
+    ["R", "(a = 1, b = 2)", "(a = 1, b = 2)\n", "g.capnp:3:32-41: error: Not enough generic parameters."],
+    ["GP", "(n = 3)", "(n = 3)\n", "g.capnp:4:12-21: error: Not enough generic parameters."],
+    ["H.GP2", "(n = 3)", "(n = 3)\n", "g.capnp:5:24-45: error: Too many generic parameters."],
+    [
+      "Q",
+      '(a = 1, c = 2, t = "x")',
+      '(a = 1, c = 2, t = "x")\n',
+      "g.capnp:6:29-30: error: Skipped ordinal @1.  Ordinals must be sequential with no holes.",
+    ],
+  ])("the root type %s converts past the generic arguments or ordinals it reports", (name, input, output, error) =>
+    inTree(passedOver, async (root) => {
+      const ts = await execCliInMemory(["convert", "text:text", join(root, "g.capnp"), name], enc(input));
+      expect([ts.code, dec(ts.stdout)]).toEqual([1, output]);
+      expect(ts.stderr).toContain(error);
+    }),
+  );
+
+  test.skipIf(!hasCapnp)("a parse error drops the member and the struct keeps the order of its ordinals", () =>
+    inTree(passedOver, async (root) => {
+      const ts = await execCliInMemory(["encode", join(root, "body.capnp"), "S"], enc('(a = 1, c = "q")'));
+      expect(ts.code).toBe(1);
+      expect(Buffer.from(ts.stdout).toString("hex")).toBe(
+        "00000000040000000000000001000100010000000000000001000000120000007100000000000000",
+      );
+      expect(ts.stderr).toContain("body.capnp:4:13: error: Parse error.");
+      expect(ts.stderr).toContain("body.capnp:5:6-7: error: Skipped ordinal @1.  Ordinals must be sequential with no holes.");
+    }));
+
   test.skipIf(!hasCapnp)("eval reports only the error of the evaluated constant", () =>
     inTree({ "top.capnp": 'const bad :UInt32 = "x";\nconst k :UInt32 = "y";\n' }, async (root) => {
       const ts = await execCliInMemory(["eval", join(root, "top.capnp"), "k"]);
