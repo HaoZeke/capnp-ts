@@ -991,6 +991,62 @@ function blankFailedDeclarations(
 }
 
 /**
+ * Errors `capnp` reports for a file however little of it a command compiles:
+ * IDs the parser rejects, and the name and ID checks of the file scope.
+ */
+const EAGER_ERROR = /: error: Invalid ID\.  /;
+const FILE_SCOPE_ERROR =
+  /: error: (?:Type names must begin with a capital letter\.|Non-type names must begin with a lower-case letter\.|'[^']*' is already defined in this scope\.|'[^']*' previously defined here\.|Duplicate ID @0x[0-9a-f]+\.|ID @0x[0-9a-f]+ originally used here\.)$/;
+
+function eagerErrorLines(stderr: string, schemaPath: string): Set<string> {
+  const top = resolve(schemaPath);
+  let source: string | undefined;
+  const out = new Set<string>();
+  for (const line of stderr.split("\n")) {
+    const e = ERROR_LINE.exec(line);
+    if (e === null) continue;
+    if (EAGER_ERROR.test(line)) {
+      out.add(line);
+    } else if (FILE_SCOPE_ERROR.test(line) && resolve(e[1]!) === top) {
+      source ??= readFileSync(top, "latin1");
+      if (braceDepthAt(source, Number(e[2]), Number(e[3])) === 0) out.add(line);
+    }
+  }
+  return out;
+}
+
+function braceDepthAt(source: string, line: number, column: number): number {
+  let row = 1;
+  let col = 1;
+  let depth = 0;
+  for (let i = 0; i < source.length && (row < line || (row === line && col < column)); i++) {
+    const c = source[i]!;
+    if (c === "\n") {
+      row++;
+      col = 1;
+      continue;
+    }
+    col++;
+    if (c === "#") {
+      while (i + 1 < source.length && source[i + 1] !== "\n") i++;
+    } else if (c === '"') {
+      for (i++; i < source.length && source[i] !== '"' && source[i] !== "\n"; i++, col++) {
+        if (source[i] === "\\") {
+          i++;
+          col++;
+        }
+      }
+      col++;
+    } else if (c === "{") {
+      depth++;
+    } else if (c === "}") {
+      depth--;
+    }
+  }
+  return depth;
+}
+
+/**
  * Compile for `capnp eval`, which neither requires file IDs nor reports errors
  * in declarations the evaluated name does not use. `capnp compile` has
  * neither option, so this compiles copies: a file without an ID gets the ID
@@ -998,7 +1054,7 @@ function blankFailedDeclarations(
  * of the evaluated file that hold errors are blanked. Relative imports in the
  * copies become absolute paths found through `-I/`.
  * When the retry fails, a blanked declaration was needed and the first errors
- * stand.
+ * stand. After a parse error `capnp` stops, so there is no retry.
  */
 function compileForEval(
   stderr: string,
@@ -1006,6 +1062,7 @@ function compileForEval(
   target: string,
   compile: (file: string, lastIncludes: readonly string[]) => CompileResult,
 ): CompileResult | null {
+  if (/: error: Parse error[.:]/.test(stderr)) return null;
   const top = resolve(schemaPath);
   const ids = new Map<string, string>();
   const shownPaths = new Map<string, string>([[top, schemaPath]]);
@@ -1097,13 +1154,15 @@ export function loadSchemaFromFile(
 
 /**
  * How `capnp` compiles for one command: only what `name` needs, as
- * `compileForEval` does. `capnp encode`, `decode` and `convert` also report
- * each file without an ID, then convert and exit with status 1; those lines
- * go to `onMissingIds`.
+ * `compileForEval` does. Errors `capnp` reports whatever it compiles go to
+ * `onErrors`, and the command still runs and exits with status 1.
+ * `capnp encode`, `decode` and `convert` also report each file without an ID
+ * that way, when `reportMissingIds` is set.
  */
 interface LazyCompile {
   readonly name: string;
-  readonly onMissingIds?: (lines: string) => void;
+  readonly reportMissingIds: boolean;
+  readonly onErrors: (lines: string) => void;
 }
 
 function loadSchema(
@@ -1152,8 +1211,11 @@ function loadSchema(
   if (!result.ok && lazy !== undefined) {
     const retry = compileForEval(result.stderr, schemaPath, lazy.name, compile);
     if (retry !== null) {
-      const missing = result.stderr.split("\n").filter((line) => MISSING_FILE_ID_LINE.test(line));
-      if (missing.length > 0) lazy.onMissingIds?.(missing.join("\n"));
+      const eager = eagerErrorLines(result.stderr, schemaPath);
+      const reported = result.stderr
+        .split("\n")
+        .filter((line) => eager.has(line) || (lazy.reportMissingIds && MISSING_FILE_ID_LINE.test(line)));
+      if (reported.length > 0) lazy.onErrors(reported.join("\n"));
       result = retry;
     }
   }
@@ -1937,15 +1999,16 @@ export async function runCli(
 
     const cmd = flags.command;
     const args = flags.positionals;
-    let missingIds = false;
-    const lazyFor = (name: string): LazyCompile => ({
+    let compileErrors = false;
+    const lazyFor = (name: string, reportMissingIds = true): LazyCompile => ({
       name,
-      onMissingIds: (lines) => {
-        missingIds = true;
+      reportMissingIds,
+      onErrors: (lines) => {
+        compileErrors = true;
         writeErr(lines);
       },
     });
-    const withIdStatus = (code: number) => (missingIds ? 1 : code);
+    const withCompileStatus = (code: number) => (compileErrors ? 1 : code);
 
     if (cmd === "encode") {
       const to = deprecatedFormat(flags, "binary");
@@ -1953,7 +2016,7 @@ export async function runCli(
       const rootSchema = resolveRootStruct(loader, args[1]!, fileId, args[0]!);
       const input = io?.stdin ?? readStdinSync();
       assertStdinPresent(input, false);
-      return withIdStatus(writeConvertedStream(
+      return withCompileStatus(writeConvertedStream(
         input,
         "text",
         to,
@@ -1970,7 +2033,7 @@ export async function runCli(
       const rootSchema = resolveRootStruct(loader, args[1]!, fileId, args[0]!);
       const input = io?.stdin ?? readStdinSync();
       assertStdinPresent(input, flags.quiet);
-      return withIdStatus(writeConvertedStream(
+      return withCompileStatus(writeConvertedStream(
         input,
         from,
         "text",
@@ -2015,7 +2078,7 @@ export async function runCli(
 
       const input = io?.stdin ?? readStdinSync();
       assertStdinPresent(input, flags.quiet);
-      return withIdStatus(writeConvertedStream(
+      return withCompileStatus(writeConvertedStream(
         input,
         from,
         to,
@@ -2030,7 +2093,7 @@ export async function runCli(
       // `capnp` applies -b, -p and --flat after -o, whatever their order.
       const outFmt = deprecatedFormat(flags, flags.outputFormat ?? "text");
 
-      const { loader, fileId } = loadSchema(args[0]!, flags, { name: args[1]! });
+      const { loader, fileId } = loadSchema(args[0]!, flags, lazyFor(args[1]!, false));
       const { value, type } = evaluateSchemaPath(loader, args[1]!, fileId);
       const out = formatEvaluatedValue(value, type, outFmt, {
         short: flags.short,
@@ -2038,7 +2101,7 @@ export async function runCli(
         annotations: "layoutOnly",
       });
       writeOut(out);
-      return 0;
+      return withCompileStatus(0);
     }
     throw new Error(`unhandled command '${cmd}'`);
   } catch (err) {

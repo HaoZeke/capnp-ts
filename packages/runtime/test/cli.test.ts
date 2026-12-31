@@ -1847,6 +1847,60 @@ describe("schema loading like capnp 1.6.1", () => {
       expect(ts.stderr).toContain("'Nope' is not defined");
     }));
 
+  // Expected output is what capnp 1.6.1 writes for `decode <file> T` and `eval <file> k`.
+  const eagerHead = "@0xd1e2f3a4b5c6d7e5;\nstruct T { a @0 :UInt8; }\nconst k :UInt8 = 7;\n";
+  const eagerTree = {
+    "syntax.capnp": `${eagerHead}struct Bad { b @0 :UInt32 }\n`,
+    "lower.capnp": `${eagerHead}struct bad { b @0 :UInt32; }\n`,
+    "badid.capnp": `${eagerHead}struct Bad @0x1 { b @0 :UInt32; }\n`,
+    "dup.capnp": `${eagerHead}struct Two {}\nstruct Two {}\n`,
+    "alias.capnp": `${eagerHead}struct S { grp :group { g @0 :UInt32; } }\nusing GrpA = S.grp;\n`,
+    "nested.capnp": `${eagerHead}struct Bad { B @0 :UInt32; struct in {} struct in {} }\n`,
+  };
+  const eagerCases: [string, string[]][] = [
+    ["lower.capnp", ["4:8-11: error: Type names must begin with a capital letter."]],
+    ["badid.capnp", ["4:13-16: error: Invalid ID.  Please generate a new one with 'capnpc -i'."]],
+    [
+      "dup.capnp",
+      [
+        "5:8-11: error: Duplicate ID @0xad7e476e21d4260b.",
+        "4:8-11: error: ID @0xad7e476e21d4260b originally used here.",
+        "5:8-11: error: 'Two' is already defined in this scope.",
+        "4:8-11: error: 'Two' previously defined here.",
+      ],
+    ],
+    ["alias.capnp", ["5:7-11: error: Non-type names must begin with a lower-case letter."]],
+    ["nested.capnp", []],
+  ];
+  const eagerRuns: [string, string[], Uint8Array, string][] = [
+    ["decode", ["decode"], binaryIn, "(a = 5)\n"],
+    ["eval", ["eval"], new Uint8Array(), "7\n"],
+  ];
+
+  test.skipIf(!hasCapnp).each(
+    eagerCases.flatMap(([file, errors]) => eagerRuns.map((run) => [run[0], file, errors, run] as const)),
+  )("%s %s reports the errors capnp finds in the whole file and still runs", (_cmd, file, errors, run) =>
+    withTree(eagerTree, async (root) => {
+      const path = join(root, file);
+      const [, argv, input, expected] = run;
+      const ts = await execCliInMemory([...argv, path, argv[0] === "eval" ? "k" : "T"], input);
+      const stderr = errors.map((e) => `${path}:${e}`).join("\n");
+      expect([ts.code, new TextDecoder().decode(ts.stdout), ts.stderr.trimEnd()]).toEqual([
+        errors.length > 0 ? 1 : 0,
+        expected,
+        stderr,
+      ]);
+    }));
+
+  test.skipIf(!hasCapnp).each(eagerRuns)("%s stops after a parse error", (_cmd, argv, input) =>
+    withTree(eagerTree, async (root) => {
+      const path = join(root, "syntax.capnp");
+      const ts = await execCliInMemory([...argv, path, argv[0] === "eval" ? "k" : "T"], input);
+      expect(ts.code).toBe(1);
+      expect(ts.stdout.byteLength).toBe(0);
+      expect(ts.stderr).toContain(`${path}:4:27: error: Parse error.`);
+    }));
+
   test.skipIf(!hasCapnp || capnpInclude === null).each([
     ["text:binary", "000000000200000000000000010000000700000000000000"],
     ["text:json", '{"a": 7}\n'],
