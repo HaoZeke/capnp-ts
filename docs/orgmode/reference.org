@@ -5610,6 +5610,138 @@ decodeJson(input: string | Uint8Array, schema: StructSchema, opts?: { annotation
 splitJsonMessages(input: string): string[]
 #+end_src
 
+** capnp readers.ts
+
+**** capnp.AnyPointerReader
+#+begin_src text
+class AnyPointerReader
+#+end_src
+
+***** capnp.AnyPointerReader.new
+#+begin_src text
+new AnyPointerReader(parent: Ptr, index: number): AnyPointerReader
+#+end_src
+
+***** capnp.AnyPointerReader.parent
+#+begin_src text
+parent: Ptr
+#+end_src
+
+***** capnp.AnyPointerReader.index
+#+begin_src text
+index: number
+#+end_src
+
+***** capnp.AnyPointerReader.getPointerType
+#+begin_src text
+getPointerType(): number
+#+end_src
+
+***** capnp.AnyPointerReader.isNull
+#+begin_src text
+isNull(): boolean
+#+end_src
+
+***** capnp.AnyPointerReader.get
+#+begin_src text
+get(): Ptr
+#+end_src
+
+***** capnp.AnyPointerReader.getAsStruct
+#+begin_src text
+getAsStruct(): Ptr
+#+end_src
+
+***** capnp.AnyPointerReader.getAsList
+#+begin_src text
+getAsList(elementSize?: number): Ptr
+#+end_src
+
+***** capnp.AnyPointerReader.getAsText
+#+begin_src text
+getAsText(): string
+#+end_src
+
+***** capnp.AnyPointerReader.getAsTextBytes
+#+begin_src text
+getAsTextBytes(): Uint8Array
+#+end_src
+
+***** capnp.AnyPointerReader.getAsData
+#+begin_src text
+getAsData(): Uint8Array
+#+end_src
+
+***** capnp.AnyPointerReader.targetSize
+#+begin_src text
+targetSize(): MessageSize
+#+end_src
+
+**** capnp.CapabilityReader
+#+begin_src text
+class CapabilityReader
+#+end_src
+
+***** capnp.CapabilityReader.new
+#+begin_src text
+new CapabilityReader(index: number | null, broken?: string | null): CapabilityReader
+#+end_src
+
+***** capnp.CapabilityReader.index
+#+begin_src text
+index: number | null
+#+end_src
+
+***** capnp.CapabilityReader.broken
+#+begin_src text
+broken: string | null
+#+end_src
+
+***** capnp.CapabilityReader.isNull
+#+begin_src text
+isNull: boolean
+#+end_src
+
+**** capnp.ListReader
+#+begin_src text
+class ListReader
+#+end_src
+
+***** capnp.ListReader.new
+#+begin_src text
+new ListReader(list: Ptr, at: (list: Ptr, index: number) => T): ListReader<T>
+#+end_src
+
+***** capnp.ListReader.list
+#+begin_src text
+list: Ptr
+#+end_src
+
+***** capnp.ListReader.length
+#+begin_src text
+length: number
+#+end_src
+
+***** capnp.ListReader.size
+#+begin_src text
+size(): number
+#+end_src
+
+***** capnp.ListReader.get
+#+begin_src text
+get(index: number): T
+#+end_src
+
+***** capnp.ListReader.[Symbol.iterator]
+#+begin_src text
+[Symbol.iterator](): IterableIterator<T>
+#+end_src
+
+**** capnp.readCapability
+#+begin_src text
+readCapability(parent: Ptr, index: number): CapabilityReader
+#+end_src
+
 ** capnp list-builder.ts
 
 **** capnp.ListShape

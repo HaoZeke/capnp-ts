@@ -9,6 +9,7 @@
  */
 
 import type { Orphan as __capnp_Orphan, Ptr, StructBuilder } from "@haozeke/capnp";
+import { AnyPointerReader as __capnp_AnyPointerReader } from "@haozeke/capnp";
 
 export const __capnpcTsMeta = {
   schemaPath: "capnp/persistent.capnp",
@@ -49,6 +50,10 @@ export function Persistent_SaveParams_getSealFor<SturdyRef extends CapnpAnyPoint
   return ptr.getAnyPointer(0) as Owner;
 }
 
+export function Persistent_SaveParams_getSealForReader<SturdyRef extends CapnpAnyPointer = CapnpAnyPointer, Owner extends CapnpAnyPointer = CapnpAnyPointer>(ptr: Persistent_SaveParams_Ptr<SturdyRef, Owner>): __capnp_AnyPointerReader {
+  return new __capnp_AnyPointerReader(ptr, 0);
+}
+
 export function Persistent_SaveParams_setSealFor<SturdyRef extends CapnpAnyPointer = CapnpAnyPointer, Owner extends CapnpAnyPointer = CapnpAnyPointer>(ptr: StructBuilder, value: Owner): void {
   ptr.setP(0, value);
 }
@@ -78,6 +83,10 @@ export const PERSISTENT_SAVE_RESULTS_STURDY_REF_TYPE = "AnyPointer(parameter sco
 
 export function Persistent_SaveResults_getSturdyRef<SturdyRef extends CapnpAnyPointer = CapnpAnyPointer, Owner extends CapnpAnyPointer = CapnpAnyPointer>(ptr: Persistent_SaveResults_Ptr<SturdyRef, Owner>): SturdyRef {
   return ptr.getAnyPointer(0) as SturdyRef;
+}
+
+export function Persistent_SaveResults_getSturdyRefReader<SturdyRef extends CapnpAnyPointer = CapnpAnyPointer, Owner extends CapnpAnyPointer = CapnpAnyPointer>(ptr: Persistent_SaveResults_Ptr<SturdyRef, Owner>): __capnp_AnyPointerReader {
+  return new __capnp_AnyPointerReader(ptr, 0);
 }
 
 export function Persistent_SaveResults_setSturdyRef<SturdyRef extends CapnpAnyPointer = CapnpAnyPointer, Owner extends CapnpAnyPointer = CapnpAnyPointer>(ptr: StructBuilder, value: SturdyRef): void {

@@ -1321,6 +1321,21 @@ function emitFieldGetter(
           ``,
         );
       }
+      if (t.which === "interface") {
+        lines.push(
+          `export function ${ctx.names.name(`${fn}Reader`)}${ownerGenericClause(owner)}(${recv}): __capnp_CapabilityReader {`,
+          `  return __capnp_readCapability(ptr, ${off});`,
+          `}`,
+          ``,
+        );
+      } else if (t.which === "anyPointer") {
+        lines.push(
+          `export function ${ctx.names.name(`${fn}Reader`)}${ownerGenericClause(owner)}(${recv}): __capnp_AnyPointerReader {`,
+          `  return new __capnp_AnyPointerReader(ptr, ${off});`,
+          `}`,
+          ``,
+        );
+      }
       if (t.which === "list") {
         // Element access helpers for List(Struct|Text|Data).
         const elem = t.elementType;
@@ -1384,11 +1399,103 @@ function emitFieldGetter(
             );
           }
         }
+        emitListReaders(fn, elem, owner, generic, recv, ctx, lines);
       }
       return;
     }
     default:
       return;
+  }
+}
+
+/**
+ * Type and element function of the `ListReader` of a list of `elem`, like
+ * C++ `List<T>::Reader`. A nested list element is a `ListReader` of its own,
+ * opened with its element size. With `bytes`, a Text element is its bytes.
+ */
+function typedElement(
+  elem: TypeAst,
+  owner: NodeAst,
+  ctx: ModuleEmitContext,
+  bytes: boolean,
+): { type: string; fn: string } | undefined {
+  switch (elem.which) {
+    case "text":
+      return bytes
+        ? { type: globalType("Uint8Array"), fn: "(list, index) => list.listGetTextBytes(index)" }
+        : { type: "string", fn: "(list, index) => list.listGetText(index)" };
+    case "struct": {
+      const type = ptrTypeForStruct(elem.typeId, ctx, elem.brand, owner);
+      return { type, fn: `(list, index) => list.listGetStruct(index) as ${type}` };
+    }
+    case "interface":
+      return { type: "__capnp_CapabilityReader", fn: "__capnp_readCapability" };
+    case "anyPointer":
+      return {
+        type: "__capnp_AnyPointerReader",
+        fn: "(list, index) => new __capnp_AnyPointerReader(list, index)",
+      };
+    case "list": {
+      const inner = typedElement(elem.elementType, owner, ctx, bytes);
+      if (!inner) return undefined;
+      const size = listElementSize(elem.elementType);
+      return {
+        type: `__capnp_ListReader<${inner.type}>`,
+        fn: `(list, index) => new __capnp_ListReader(list.listGetPointerElement(index, "list", ${size}), ${inner.fn})`,
+      };
+    }
+    default: {
+      const at = listElementRead(elem.which);
+      if (!at) return undefined;
+      const body = at.body.startsWith("return ") && !at.body.includes("\n")
+        ? at.body.slice("return ".length, -1)
+        : `{\n    ${at.body.replace(/\n  /g, "\n    ")}\n  }`;
+      const params = at.index === undefined ? "list, index" : `_list, ${at.index}`;
+      return { type: at.type, fn: `(${params}) => ${body}` };
+    }
+  }
+}
+
+function listLeaf(t: TypeAst): TypeAst {
+  return t.which === "list" ? listLeaf(t.elementType) : t;
+}
+
+/**
+ * The `Reader` getter of a list field, which opens the list once and returns
+ * a `ListReader`, and the `AtReader` getter of a list of lists, capabilities
+ * or AnyPointer, which returns one typed element. Lists of Text, and lists
+ * of lists of Text, also get `BytesReader` and `AtBytesReader` forms.
+ */
+function emitListReaders(
+  fn: string,
+  elem: TypeAst,
+  owner: NodeAst,
+  generic: string,
+  recv: string,
+  ctx: ModuleEmitContext,
+  lines: string[],
+): void {
+  const typedAt = elem.which === "list" || elem.which === "interface" || elem.which === "anyPointer";
+  const forms: Array<[string, boolean]> = [["", false]];
+  if (listLeaf(elem).which === "text") forms.push(["Bytes", true]);
+  for (const [suffix, bytes] of forms) {
+    const reader = typedElement(elem, owner, ctx, bytes);
+    if (!reader) continue;
+    const readerFn = ctx.names.name(`${fn}${suffix}Reader`);
+    lines.push(
+      `export function ${readerFn}${generic}(${recv}): __capnp_ListReader<${reader.type}> {`,
+      `  return new __capnp_ListReader(${fn}(ptr), ${reader.fn});`,
+      `}`,
+      ``,
+    );
+    if (typedAt) {
+      lines.push(
+        `export function ${ctx.names.name(`${fn}At${suffix}Reader`)}${generic}(${recv}, index: number): ${reader.type} {`,
+        `  return ${readerFn}(ptr).get(index);`,
+        `}`,
+        ``,
+      );
+    }
   }
 }
 
@@ -2426,6 +2533,12 @@ export function emitModuleSource(
       (n.struct?.fields ?? []).some((f) => f.slot?.type.which === "list"),
   );
 
+  const slotTypes = nodes.flatMap((n) =>
+    n.which === "struct" ? (n.struct?.fields ?? []).flatMap((f) => (f.slot ? [f.slot.type] : [])) : [],
+  );
+  const readsCapabilities = slotTypes.some((t) => listLeaf(t).which === "interface");
+  const readsAnyPointers = slotTypes.some((t) => listLeaf(t).which === "anyPointer");
+
   const pointerKinds = new Set(["text", "data", "struct", "interface", "anyPointer", "list"]);
   const hasPointerFields = nodes.some(
     (n) =>
@@ -2462,7 +2575,20 @@ export function emitModuleSource(
         : `import type { ${runtimeImport("Ptr")} } from "@haozeke/capnp";`,
   );
   const runtimeValueImports: string[] = [];
-  if (hasListFields) runtimeValueImports.push("ElemSize as __capnp_ElemSize", "ListBuilder as __capnp_ListBuilder");
+  if (hasListFields) {
+    runtimeValueImports.push(
+      "ElemSize as __capnp_ElemSize",
+      "ListBuilder as __capnp_ListBuilder",
+      "ListReader as __capnp_ListReader",
+    );
+  }
+  if (readsAnyPointers) runtimeValueImports.push("AnyPointerReader as __capnp_AnyPointerReader");
+  if (readsCapabilities) {
+    runtimeValueImports.push(
+      "CapabilityReader as __capnp_CapabilityReader",
+      "readCapability as __capnp_readCapability",
+    );
+  }
   if (needsMessageImport) runtimeValueImports.push(runtimeImport("CapnpMessage"));
   if (needsPtrKindImport) runtimeValueImports.push(runtimeImport("PtrKind"));
   if (runtimeValueImports.length > 0) {

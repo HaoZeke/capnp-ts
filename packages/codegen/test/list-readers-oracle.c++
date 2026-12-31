@@ -6,11 +6,15 @@
 // the message with the pointer of field `to` replaced by the pointer of field
 // `from`, for every pair, where only field `to` is read.
 // Output: fixtures/list-readers-161.txt.
+// With the argument "once", each list is opened once and read through that
+// one List<T>::Reader, and the Text and List(List(Int16)) fields are read too
+// (Text as the hex of its bytes). Output: fixtures/list-readers-once-161.txt.
 //   capnp compile -oc++ fixtures/list-builders.capnp
 //   g++ -std=c++20 -I fixtures -I/opt/capnp/1.6.1/include list-readers-oracle.c++ \
 //     fixtures/list-builders.capnp.c++ -L/opt/capnp/1.6.1/lib -Wl,-rpath,/opt/capnp/1.6.1/lib \
 //     -lcapnp -lkj -o list-readers-oracle
 //   ./list-readers-oracle < message.hex > fixtures/list-readers-161.txt
+//   ./list-readers-oracle once < message.hex > fixtures/list-readers-once-161.txt
 #include "list-builders.capnp.h"
 #include <capnp/serialize.h>
 #include <kj/exception.h>
@@ -52,11 +56,21 @@ static std::string bits64(double v) {
   char buf[24]; snprintf(buf, sizeof buf, "%016llx", (unsigned long long)b); return buf;
 }
 
+static bool once = false;
+
 template <typename G, typename F>
 static std::string items(G get, F fmt) {
-  uint n = get().size();
-  std::string s = "n=" + std::to_string(n) + " [";
-  for (uint i = 0; i < n; i++) { if (i) s += ","; s += fmt(get()[i]); }
+  std::string s;
+  if (once) {
+    auto list = get();
+    uint n = list.size();
+    s = "n=" + std::to_string(n) + " [";
+    for (uint i = 0; i < n; i++) { if (i) s += ","; s += fmt(list[i]); }
+  } else {
+    uint n = get().size();
+    s = "n=" + std::to_string(n) + " [";
+    for (uint i = 0; i < n; i++) { if (i) s += ","; s += fmt(get()[i]); }
+  }
   return s + "]";
 }
 
@@ -77,9 +91,23 @@ static const std::vector<std::pair<int, std::pair<const char*, std::function<S(R
   {13, {"ints", [](R r) { return items([r] { return r.getInts(); }, [](int32_t v) { return std::to_string(v); }); }}},
 };
 
+static S nestedItems(capnp::List<int16_t>::Reader v) {
+  S s = "[";
+  for (uint i = 0; i < v.size(); i++) { if (i) s += ";"; s += std::to_string(v[i]); }
+  return s + "]";
+}
+
+// Read only with "once".
+static const std::vector<std::pair<int, std::pair<const char*, std::function<S(R)>>>> ONCE_FIELDS = {
+  {9, {"texts", [](R r) { return items([r] { return r.getTexts(); }, [](capnp::Text::Reader v) { return "t" + hexOf(v.asBytes().begin(), v.size()); }); }}},
+  {11, {"nested", [](R r) { return items([r] { return r.getNested(); }, nestedItems); }}},
+};
+
 // Reads every field, or only the field at pointer index `only`.
 static void read(const std::string& name, const std::vector<capnp::word>& words, int only = -1) {
-  for (auto& [index, field] : FIELDS) {
+  auto fields = FIELDS;
+  if (once) fields.insert(fields.end(), ONCE_FIELDS.begin(), ONCE_FIELDS.end());
+  for (auto& [index, field] : fields) {
     if (only >= 0 && index != only) continue;
     for (int mode = 0; mode < 2; mode++) {
       auto attempt = [&]() {
@@ -104,7 +132,8 @@ static void read(const std::string& name, const std::vector<capnp::word>& words,
   }
 }
 
-int main() {
+int main(int argc, char** argv) {
+  once = argc > 1 && std::string(argv[1]) == "once";
   std::string hex;
   std::cin >> hex;
   printf("message %s\n", hex.c_str());

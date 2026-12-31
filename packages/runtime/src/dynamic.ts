@@ -46,6 +46,7 @@ import {
   structDataFieldInRange,
 } from "./kinds.ts";
 import { Message, Ptr } from "./message.ts";
+import { capabilityWord } from "./readers.ts";
 import { type MessageSize, totalSize } from "./size.ts";
 import { wpCompositeElementCount } from "./pointer.ts";
 import {
@@ -1056,27 +1057,13 @@ function readCapabilityWord(
   word: number,
   schema: InterfaceSchema,
 ): DynamicCapabilityClient {
-  const data = m.segs[seg]!.data;
-  const lo = loOf(data, word);
-  const hi = hiOf(data, word);
-  if ((lo | hi) === 0) return new DynamicCapabilityClient(schema, null);
-  if (lo !== WireKind.Cap) {
-    m.recover(NOT_A_CAPABILITY, "capnp/layout.c++:2234");
-    return new DynamicCapabilityClient(schema, null, NOT_A_CAPABILITY_HOOK);
-  }
-  const capIndex = hi >>> 0;
-  const slots = m.capSlots;
-  // A strict read of a message with no cap table keeps the index, which
-  // TextCodec and other readers of `fromFlat` messages use.
-  const missing =
-    slots === null
-      ? m.onRecoverable !== undefined
-      : capIndex >= slots.length || slots[capIndex] == null;
-  if (missing) {
-    m.recover("Message contains invalid capability pointer.", "capnp/layout.c++:2244");
-    return new DynamicCapabilityClient(schema, null, INVALID_CAPABILITY_HOOK);
-  }
-  return new DynamicCapabilityClient(schema, capIndex);
+  const cap = capabilityWord(m, seg, word);
+  if (cap.broken === null) return new DynamicCapabilityClient(schema, cap.index);
+  return new DynamicCapabilityClient(
+    schema,
+    null,
+    cap.broken === NOT_A_CAPABILITY ? NOT_A_CAPABILITY_HOOK : INVALID_CAPABILITY_HOOK,
+  );
 }
 
 function readPtrAsData(p: Ptr, dflt: Uint8Array): Uint8Array {

@@ -9,6 +9,7 @@
  */
 
 import type { Orphan as __capnp_Orphan, Ptr, StructBuilder } from "@haozeke/capnp";
+import { AnyPointerReader as __capnp_AnyPointerReader } from "@haozeke/capnp";
 
 export const __capnpcTsMeta = {
   schemaPath: "rpc-twoparty.capnp",
@@ -138,6 +139,10 @@ export function JoinResult_setSucceeded(ptr: StructBuilder, value: boolean, dflt
 
 export function JoinResult_getCap(ptr: Ptr): CapnpCapability {
   return ptr.getAnyPointer(0) as CapnpCapability;
+}
+
+export function JoinResult_getCapReader(ptr: Ptr): __capnp_AnyPointerReader {
+  return new __capnp_AnyPointerReader(ptr, 0);
 }
 
 export function JoinResult_setCap(ptr: StructBuilder, value: CapnpCapability): void {
