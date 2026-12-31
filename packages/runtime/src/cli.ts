@@ -8,8 +8,15 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, resolve, sep } from "node:path";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, relative, resolve, sep } from "node:path";
 import { MessageBuilder } from "./builder.ts";
 import { canonicalize, isCanonical, messageFromRawSegment } from "./canonical.ts";
 import { deepCopyPtrToSlot } from "./copy.ts";
@@ -949,9 +956,100 @@ function sharedTreeRoot(
   return null;
 }
 
+const MISSING_FILE_ID_LINE =
+  /^(.+?):1:1: error: File does not declare an ID\.  I've generated one for you\.  Add this line to your file: (@0x[0-9a-f]+);$/;
+const IMPORT_OR_STRING =
+  /#[^\n]*|"(?:[^"\\\n]|\\.)*"|\b((?:import|embed)\s*)"((?:[^"\\\n]|\\.)*)"/g;
+
+function rewriteImportPaths(
+  source: string,
+  dir: string,
+  mapPath: (absolutePath: string) => string,
+): string | null {
+  let failed = false;
+  const out = source.replace(
+    IMPORT_OR_STRING,
+    (match, keyword: string | undefined, path: string | undefined) => {
+      if (keyword === undefined || path === undefined) return match;
+      if (path.startsWith("/")) return match;
+      if (path.includes("\\")) {
+        failed = true;
+        return match;
+      }
+      const target = mapPath(resolve(dir, path));
+      if (target.includes('"') || target.includes("\\")) failed = true;
+      return `${keyword}"${target}"`;
+    },
+  );
+  return failed ? null : out;
+}
+
+/**
+ * capnp eval does not require file IDs and assigns a random one to a file
+ * that lacks it.
+ * `capnp compile` has no such option, so this compiles copies that carry
+ * the ID capnp suggests, written on line 1 so that line numbers match.
+ * Relative imports in the copies become absolute paths found through `-I/`.
+ */
+function compileWithGeneratedFileIds(
+  stderr: string,
+  schemaPath: string,
+  compile: (file: string, lastIncludes: readonly string[]) => CompileResult,
+): CompileResult | null {
+  const ids = new Map<string, string>();
+  const shownPaths = new Map<string, string>();
+  for (const line of stderr.split("\n")) {
+    const m = MISSING_FILE_ID_LINE.exec(line);
+    if (!m) continue;
+    ids.set(resolve(m[1]!), m[2]!);
+    shownPaths.set(resolve(m[1]!), m[1]!);
+  }
+  const top = resolve(schemaPath);
+  if (!ids.has(top)) return null;
+
+  const tmp = mkdtempSync(joinPath(tmpdir(), "capnp-ts-eval-"));
+  try {
+    const copies = new Map<string, string>();
+    let index = 0;
+    for (const original of ids.keys()) {
+      copies.set(original, joinPath(tmp, `${index++}-${basename(original)}`));
+    }
+    for (const [original, id] of ids) {
+      const source = readFileSync(original, "latin1");
+      const rewritten = rewriteImportPaths(
+        source,
+        dirname(original),
+        (target) => copies.get(target) ?? target,
+      );
+      if (rewritten === null) return null;
+      writeFileSync(copies.get(original)!, `${id}; ${rewritten}`, "latin1");
+    }
+    const result = compile(copies.get(top)!, ["/"]);
+    if (result.ok) return result;
+    let text = result.stderr;
+    for (const [original, copy] of copies) {
+      const shown = shownPaths.get(original)!;
+      text = text.split(copy).join(shown);
+      text = text.split(relative(process.cwd(), copy)).join(shown);
+    }
+    return { ok: false, stderr: text };
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
 export function loadSchemaFromFile(
   schemaPath: string,
   opts?: SchemaLoadOptions,
+): { loader: SchemaLoader; fileId: bigint | undefined } {
+  return loadSchema(schemaPath, opts, true);
+}
+
+/** `capnp eval` does not require file IDs; the other commands do. */
+function loadSchema(
+  schemaPath: string,
+  opts: SchemaLoadOptions | undefined,
+  fileIdsRequired: boolean,
 ): { loader: SchemaLoader; fileId: bigint | undefined } {
   const useCgr =
     (opts?.cgr ?? false) ||
@@ -969,10 +1067,13 @@ export function loadSchemaFromFile(
     const envInc = findCapnpStandardInclude();
     if (envInc) includes.push(envInc);
   }
-  const compile = (file: string): CompileResult => {
+  const compile = (
+    file: string,
+    lastIncludes: readonly string[] = [],
+  ): CompileResult => {
     const args: string[] = ["compile", "-o-"];
     if (opts?.noStandardImport) args.push("--no-standard-import");
-    for (const dir of includes) args.push(`-I${dir}`);
+    for (const dir of [...includes, ...lastIncludes]) args.push(`-I${dir}`);
     args.push(file);
     return runCapnpCompile(args);
   };
@@ -987,6 +1088,11 @@ export function loadSchemaFromFile(
       if (retry.ok) result = retry;
       else includes = plain;
     }
+  }
+  if (!result.ok && !fileIdsRequired) {
+    result =
+      compileWithGeneratedFileIds(result.stderr, schemaPath, compile) ??
+      result;
   }
   if (!result.ok) {
     throw new CapnpError("ARG", result.stderr);
@@ -1823,7 +1929,7 @@ export async function runCli(
     if (cmd === "eval") {
       const outFmt = flags.outputFormat ?? deprecatedFormat(flags, "text");
 
-      const { loader, fileId } = loadSchemaFromFile(args[0]!, flags);
+      const { loader, fileId } = loadSchema(args[0]!, flags, false);
       const { value, type } = evaluateSchemaPath(loader, args[1]!, fileId);
       const out = formatEvaluatedValue(value, type, outFmt, {
         short: flags.short,

@@ -1724,6 +1724,40 @@ describe("schema loading like capnp 1.6.1", () => {
     })();
   }
 
+  const noId = {
+    "plain.capnp": 'const foo :Text = "bar";\n',
+    "sub/x.capnp": "@0xd1e2f3a4b5c6d7e8;\nstruct X { a @0 :UInt8 = 3; t @1 :Text; }\n",
+    "sub/blob.txt": "abc",
+    "top.capnp":
+      '# "import" in a comment\nusing X = import "sub/x.capnp".X;\n' +
+      'const s :Text = "import \\"q\\"";\nconst b :Data = embed "sub/blob.txt";\n' +
+      "const foo :X = (a = 9, t = .s);\n",
+  };
+
+  test.skipIf(!hasCapnp).each([
+    ["plain.capnp", "foo", '"bar"\n'],
+    ["top.capnp", "foo", '(a = 9, t = "import \\"q\\"")\n'],
+    ["top.capnp", "b", '"abc"\n'],
+  ])("eval reads %s %s without a file ID", (file, name, expected) =>
+    withTree(noId, async (root) => {
+      const ts = await execCliInMemory(["eval", join(root, file), name]);
+      expect([ts.code, new TextDecoder().decode(ts.stdout), ts.stderr]).toEqual([
+        0,
+        expected,
+        "",
+      ]);
+    }));
+
+  test.skipIf(!hasCapnp)("convert still requires a file ID", () =>
+    withTree(noId, async (root) => {
+      const ts = await execCliInMemory(
+        ["convert", "text:text", join(root, "plain.capnp"), "Foo"],
+        new TextEncoder().encode("()"),
+      );
+      expect(ts.code).toBe(1);
+      expect(ts.stderr).toContain("File does not declare an ID.");
+    }));
+
   test.skipIf(!hasCapnp || capnpInclude === null).each([
     ["text:binary", "000000000200000000000000010000000700000000000000"],
     ["text:json", '{"a": 7}\n'],
