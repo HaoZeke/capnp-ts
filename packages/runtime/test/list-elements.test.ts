@@ -179,3 +179,35 @@ describe("list elements read like C++ 1.6.1", () => {
     );
   });
 });
+
+describe("raw pointer accessors on list pointers", () => {
+  test("Ptr.isNullP on a list Ptr is true for every index", () => {
+    const word = (lo: number, hi: number) => {
+      const b = new Uint8Array(8);
+      const dv = new DataView(b.buffer);
+      dv.setUint32(0, lo >>> 0, true);
+      dv.setUint32(4, hi >>> 0, true);
+      return [...b];
+    };
+    // Root (0 data words, 3 pointers): a List(UInt32) of 2, a pointer list
+    // [null, empty struct] and a struct list of 1 element (1 data word, 1 pointer).
+    const seg = new Uint8Array([
+      ...word(0, 3 << 16),
+      ...word((2 << 2) | 1, 4 | (2 << 3)),
+      ...word((2 << 2) | 1, 6 | (2 << 3)),
+      ...word((3 << 2) | 1, 7 | (2 << 3)),
+      ...word(7, 9),
+      ...word(0, 0),
+      ...word(0xfffffffc, 0),
+      ...word(1 << 2, 1 | (1 << 16)),
+      ...word(5, 0),
+      ...word(0, 0),
+    ]);
+    const root = Message.fromSegments([seg]).root();
+    const lists = [root.getP(0), root.getP(1), root.getP(2)];
+    expect(lists.map((l) => l.kind)).toEqual([PtrKind.List, PtrKind.List, PtrKind.List]);
+    for (const list of lists) {
+      for (const index of [0, 1, 5, 99]) expect(list.isNullP(index)).toBe(true);
+    }
+  });
+});

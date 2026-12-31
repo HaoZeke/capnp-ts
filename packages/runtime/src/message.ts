@@ -1816,6 +1816,7 @@ export class Ptr {
    * The target object is not resolved or bounds-checked.
    */
   isNullP(ptrIndex: number): boolean {
+    if (this.kind !== PtrKind.Struct) return true;
     return this.pointerTypeP(ptrIndex) === PtrKind.Null;
   }
 
