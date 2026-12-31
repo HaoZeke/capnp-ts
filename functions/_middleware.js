@@ -1,12 +1,13 @@
-// Cloudflare Pages middleware: serves per-page Markdown mirrors when a client
-// explicitly requests `Accept: text/markdown` ahead of HTML.
+const CONTENT_SIGNAL = "ai-train=yes, search=yes, ai-input=yes";
 
 const SITE_LINK_HEADER = [
+  '</.well-known/api-catalog>; rel="api-catalog"',
+  '</.well-known/agent-skills/index.json>; rel="describedby"; type="application/json"',
+  '</.well-known/agent-skills/capnp-ts/SKILL.md>; rel="service-doc"; type="text/markdown"',
   '</llms.txt>; rel="alternate"; type="text/markdown"',
   '</llms-full.txt>; rel="alternate"; type="text/markdown"',
   '</codemeta.json>; rel="describedby"; type="application/ld+json"',
   '</CITATION.cff>; rel="describedby"; type="text/yaml"',
-  '</.well-known/agent-skills/index.json>; rel="service-doc"; type="application/json"',
 ].join(", ");
 
 function wantsMarkdown(acceptHeader) {
@@ -61,18 +62,38 @@ function appendVaryAccept(headers) {
 export async function onRequest(context) {
   const { request, env } = context;
   const method = request.method.toUpperCase();
+  const url = new URL(request.url);
+
+  if (url.pathname.startsWith("/.well-known/")) {
+    const response = await context.next();
+    const contentType = response.headers.get("Content-Type") || "";
+    if (!response.ok || contentType.includes("text/html")) {
+      return new Response("Not Found\n", {
+        status: 404,
+        headers: {
+          "Content-Type": "text/plain; charset=utf-8",
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+    return response;
+  }
+
   if ((method === "GET" || method === "HEAD") && wantsMarkdown(request.headers.get("Accept"))) {
-    const url = new URL(request.url);
     for (const candidate of markdownCandidates(url.pathname)) {
       const assetUrl = new URL(candidate, url.origin);
-      const assetResp = await env.ASSETS.fetch(new Request(assetUrl.toString(), { method }));
+      const assetResp = await env.ASSETS.fetch(new Request(assetUrl.toString(), { method: "GET" }));
       if (assetResp.ok) {
+        const body = await assetResp.text();
+        const tokens = String(Math.max(1, Math.ceil(body.length / 4)));
         const headers = new Headers(assetResp.headers);
         headers.set("Content-Type", "text/markdown; charset=utf-8");
+        headers.set("Content-Signal", CONTENT_SIGNAL);
+        headers.set("x-markdown-tokens", tokens);
         headers.set("X-Content-Negotiation", "markdown");
         headers.set("Link", SITE_LINK_HEADER);
         appendVaryAccept(headers);
-        return new Response(method === "HEAD" ? null : assetResp.body, {
+        return new Response(method === "HEAD" ? null : body, {
           status: assetResp.status,
           headers,
         });
@@ -85,9 +106,8 @@ export async function onRequest(context) {
   if (contentType.includes("text/html")) {
     const headers = new Headers(response.headers);
     appendVaryAccept(headers);
-    if (!headers.has("Link")) {
-      headers.set("Link", SITE_LINK_HEADER);
-    }
+    headers.set("Content-Signal", CONTENT_SIGNAL);
+    headers.set("Link", SITE_LINK_HEADER);
     return new Response(response.body, {
       status: response.status,
       statusText: response.statusText,
