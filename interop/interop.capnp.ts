@@ -8,7 +8,7 @@
  * Enums are const maps (Bun strip-safe). UInt64/Int64 use getU64/bigint.
  */
 
-import type { Ptr, StructBuilder } from "@haozeke/capnp";
+import type { Orphan as __capnp_Orphan, Ptr, StructBuilder } from "@haozeke/capnp";
 import * as __capnp_b8630836983feed7 from "./persistent.ts";
 
 export const __capnpcTsMeta = {
@@ -27,6 +27,7 @@ export const COUNTER_INC_PARAMS_PWORDS = 0;
 export const Counter_inc_Params_dataWordCount = 1;
 export const Counter_inc_Params_pointerCount = 0;
 export type Counter_inc_Params_Ptr = Ptr;
+export type Counter_inc_Params_Builder = StructBuilder;
 
 export function Counter_inc_Params_getN(ptr: Ptr, dflt = 0): number {
   return ptr.getU32(0, dflt);
@@ -42,6 +43,7 @@ export const COUNTER_INC_RESULTS_PWORDS = 0;
 export const Counter_inc_Results_dataWordCount = 1;
 export const Counter_inc_Results_pointerCount = 0;
 export type Counter_inc_Results_Ptr = Ptr;
+export type Counter_inc_Results_Builder = StructBuilder;
 
 export function Counter_inc_Results_getN(ptr: Ptr, dflt = 0): number {
   return ptr.getU32(0, dflt);
@@ -57,6 +59,7 @@ export const ECHO_PING_PARAMS_PWORDS = 0;
 export const Echo_ping_Params_dataWordCount = 1;
 export const Echo_ping_Params_pointerCount = 0;
 export type Echo_ping_Params_Ptr = Ptr;
+export type Echo_ping_Params_Builder = StructBuilder;
 
 export function Echo_ping_Params_getN(ptr: Ptr, dflt = 0): number {
   return ptr.getU32(0, dflt);
@@ -72,6 +75,7 @@ export const ECHO_PING_RESULTS_PWORDS = 0;
 export const Echo_ping_Results_dataWordCount = 1;
 export const Echo_ping_Results_pointerCount = 0;
 export type Echo_ping_Results_Ptr = Ptr;
+export type Echo_ping_Results_Builder = StructBuilder;
 
 export function Echo_ping_Results_getN(ptr: Ptr, dflt = 0): number {
   return ptr.getU32(0, dflt);
@@ -87,6 +91,7 @@ export const ECHO_MAKE_COUNTER_PARAMS_PWORDS = 0;
 export const Echo_makeCounter_Params_dataWordCount = 0;
 export const Echo_makeCounter_Params_pointerCount = 0;
 export type Echo_makeCounter_Params_Ptr = Ptr;
+export type Echo_makeCounter_Params_Builder = StructBuilder;
 
 /** Struct interop.capnp:Echo.makeCounter$Results. */
 export const ECHO_MAKE_COUNTER_RESULTS_DWORDS = 0;
@@ -94,6 +99,7 @@ export const ECHO_MAKE_COUNTER_RESULTS_PWORDS = 1;
 export const Echo_makeCounter_Results_dataWordCount = 0;
 export const Echo_makeCounter_Results_pointerCount = 1;
 export type Echo_makeCounter_Results_Ptr = Ptr;
+export type Echo_makeCounter_Results_Builder = StructBuilder;
 
 export function Echo_makeCounter_Results_getCounter(ptr: Ptr): Counter_Capability {
   return ptr.getP(0) as Counter_Capability;
@@ -103,12 +109,25 @@ export function Echo_makeCounter_Results_setCounter(ptr: StructBuilder, value: C
   ptr.setP(0, value);
 }
 
+export function Echo_makeCounter_Results_hasCounter(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function Echo_makeCounter_Results_disownCounter(ptr: StructBuilder): __capnp_Orphan {
+  return ptr.disown(0);
+}
+
+export function Echo_makeCounter_Results_adoptCounter(ptr: StructBuilder, value: __capnp_Orphan): void {
+  ptr.adopt(0, value);
+}
+
 /** Struct interop.capnp:Echo.makePromise$Params. */
 export const ECHO_MAKE_PROMISE_PARAMS_DWORDS = 0;
 export const ECHO_MAKE_PROMISE_PARAMS_PWORDS = 0;
 export const Echo_makePromise_Params_dataWordCount = 0;
 export const Echo_makePromise_Params_pointerCount = 0;
 export type Echo_makePromise_Params_Ptr = Ptr;
+export type Echo_makePromise_Params_Builder = StructBuilder;
 
 /** Struct interop.capnp:Echo.makePromise$Results. */
 export const ECHO_MAKE_PROMISE_RESULTS_DWORDS = 0;
@@ -116,6 +135,7 @@ export const ECHO_MAKE_PROMISE_RESULTS_PWORDS = 1;
 export const Echo_makePromise_Results_dataWordCount = 0;
 export const Echo_makePromise_Results_pointerCount = 1;
 export type Echo_makePromise_Results_Ptr = Ptr;
+export type Echo_makePromise_Results_Builder = StructBuilder;
 
 export function Echo_makePromise_Results_getCounter(ptr: Ptr): Counter_Capability {
   return ptr.getP(0) as Counter_Capability;
@@ -125,12 +145,25 @@ export function Echo_makePromise_Results_setCounter(ptr: StructBuilder, value: C
   ptr.setP(0, value);
 }
 
+export function Echo_makePromise_Results_hasCounter(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function Echo_makePromise_Results_disownCounter(ptr: StructBuilder): __capnp_Orphan {
+  return ptr.disown(0);
+}
+
+export function Echo_makePromise_Results_adoptCounter(ptr: StructBuilder, value: __capnp_Orphan): void {
+  ptr.adopt(0, value);
+}
+
 /** Struct interop.capnp:Echo.resolveLater$Params. */
 export const ECHO_RESOLVE_LATER_PARAMS_DWORDS = 0;
 export const ECHO_RESOLVE_LATER_PARAMS_PWORDS = 0;
 export const Echo_resolveLater_Params_dataWordCount = 0;
 export const Echo_resolveLater_Params_pointerCount = 0;
 export type Echo_resolveLater_Params_Ptr = Ptr;
+export type Echo_resolveLater_Params_Builder = StructBuilder;
 
 /** Struct interop.capnp:Echo.resolveLater$Results. */
 export const ECHO_RESOLVE_LATER_RESULTS_DWORDS = 0;
@@ -138,6 +171,7 @@ export const ECHO_RESOLVE_LATER_RESULTS_PWORDS = 0;
 export const Echo_resolveLater_Results_dataWordCount = 0;
 export const Echo_resolveLater_Results_pointerCount = 0;
 export type Echo_resolveLater_Results_Ptr = Ptr;
+export type Echo_resolveLater_Results_Builder = StructBuilder;
 
 /** Struct interop.capnp:Echo.slow$Params. */
 export const ECHO_SLOW_PARAMS_DWORDS = 0;
@@ -145,6 +179,7 @@ export const ECHO_SLOW_PARAMS_PWORDS = 0;
 export const Echo_slow_Params_dataWordCount = 0;
 export const Echo_slow_Params_pointerCount = 0;
 export type Echo_slow_Params_Ptr = Ptr;
+export type Echo_slow_Params_Builder = StructBuilder;
 
 /** Struct interop.capnp:Echo.slow$Results. */
 export const ECHO_SLOW_RESULTS_DWORDS = 1;
@@ -152,6 +187,7 @@ export const ECHO_SLOW_RESULTS_PWORDS = 0;
 export const Echo_slow_Results_dataWordCount = 1;
 export const Echo_slow_Results_pointerCount = 0;
 export type Echo_slow_Results_Ptr = Ptr;
+export type Echo_slow_Results_Builder = StructBuilder;
 
 export function Echo_slow_Results_getN(ptr: Ptr, dflt = 0): number {
   return ptr.getU32(0, dflt);
@@ -167,6 +203,7 @@ export const ECHO_UNBLOCK_PARAMS_PWORDS = 0;
 export const Echo_unblock_Params_dataWordCount = 0;
 export const Echo_unblock_Params_pointerCount = 0;
 export type Echo_unblock_Params_Ptr = Ptr;
+export type Echo_unblock_Params_Builder = StructBuilder;
 
 /** Struct interop.capnp:Echo.unblock$Results. */
 export const ECHO_UNBLOCK_RESULTS_DWORDS = 0;
@@ -174,6 +211,7 @@ export const ECHO_UNBLOCK_RESULTS_PWORDS = 0;
 export const Echo_unblock_Results_dataWordCount = 0;
 export const Echo_unblock_Results_pointerCount = 0;
 export type Echo_unblock_Results_Ptr = Ptr;
+export type Echo_unblock_Results_Builder = StructBuilder;
 
 /** Struct interop.capnp:Echo.stats$Params. */
 export const ECHO_STATS_PARAMS_DWORDS = 0;
@@ -181,6 +219,7 @@ export const ECHO_STATS_PARAMS_PWORDS = 0;
 export const Echo_stats_Params_dataWordCount = 0;
 export const Echo_stats_Params_pointerCount = 0;
 export type Echo_stats_Params_Ptr = Ptr;
+export type Echo_stats_Params_Builder = StructBuilder;
 
 /** Struct interop.capnp:Echo.stats$Results. */
 export const ECHO_STATS_RESULTS_DWORDS = 2;
@@ -188,6 +227,7 @@ export const ECHO_STATS_RESULTS_PWORDS = 0;
 export const Echo_stats_Results_dataWordCount = 2;
 export const Echo_stats_Results_pointerCount = 0;
 export type Echo_stats_Results_Ptr = Ptr;
+export type Echo_stats_Results_Builder = StructBuilder;
 
 export function Echo_stats_Results_getCancelled(ptr: Ptr, dflt = 0): number {
   return ptr.getU32(0, dflt);
@@ -219,6 +259,7 @@ export const ECHO_CALL_BACK_PARAMS_PWORDS = 1;
 export const Echo_callBack_Params_dataWordCount = 1;
 export const Echo_callBack_Params_pointerCount = 1;
 export type Echo_callBack_Params_Ptr = Ptr;
+export type Echo_callBack_Params_Builder = StructBuilder;
 
 export function Echo_callBack_Params_getCap(ptr: Ptr): Counter_Capability {
   return ptr.getP(0) as Counter_Capability;
@@ -226,6 +267,18 @@ export function Echo_callBack_Params_getCap(ptr: Ptr): Counter_Capability {
 
 export function Echo_callBack_Params_setCap(ptr: StructBuilder, value: Counter_Capability): void {
   ptr.setP(0, value);
+}
+
+export function Echo_callBack_Params_hasCap(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function Echo_callBack_Params_disownCap(ptr: StructBuilder): __capnp_Orphan {
+  return ptr.disown(0);
+}
+
+export function Echo_callBack_Params_adoptCap(ptr: StructBuilder, value: __capnp_Orphan): void {
+  ptr.adopt(0, value);
 }
 
 export function Echo_callBack_Params_getN(ptr: Ptr, dflt = 0): number {
@@ -242,6 +295,7 @@ export const ECHO_CALL_BACK_RESULTS_PWORDS = 0;
 export const Echo_callBack_Results_dataWordCount = 1;
 export const Echo_callBack_Results_pointerCount = 0;
 export type Echo_callBack_Results_Ptr = Ptr;
+export type Echo_callBack_Results_Builder = StructBuilder;
 
 export function Echo_callBack_Results_getN(ptr: Ptr, dflt = 0): number {
   return ptr.getU32(0, dflt);
@@ -257,6 +311,7 @@ export const ECHO_ECHO_CAP_PARAMS_PWORDS = 1;
 export const Echo_echoCap_Params_dataWordCount = 0;
 export const Echo_echoCap_Params_pointerCount = 1;
 export type Echo_echoCap_Params_Ptr = Ptr;
+export type Echo_echoCap_Params_Builder = StructBuilder;
 
 export function Echo_echoCap_Params_getCap(ptr: Ptr): Counter_Capability {
   return ptr.getP(0) as Counter_Capability;
@@ -266,12 +321,25 @@ export function Echo_echoCap_Params_setCap(ptr: StructBuilder, value: Counter_Ca
   ptr.setP(0, value);
 }
 
+export function Echo_echoCap_Params_hasCap(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function Echo_echoCap_Params_disownCap(ptr: StructBuilder): __capnp_Orphan {
+  return ptr.disown(0);
+}
+
+export function Echo_echoCap_Params_adoptCap(ptr: StructBuilder, value: __capnp_Orphan): void {
+  ptr.adopt(0, value);
+}
+
 /** Struct interop.capnp:Echo.echoCap$Results. */
 export const ECHO_ECHO_CAP_RESULTS_DWORDS = 0;
 export const ECHO_ECHO_CAP_RESULTS_PWORDS = 1;
 export const Echo_echoCap_Results_dataWordCount = 0;
 export const Echo_echoCap_Results_pointerCount = 1;
 export type Echo_echoCap_Results_Ptr = Ptr;
+export type Echo_echoCap_Results_Builder = StructBuilder;
 
 export function Echo_echoCap_Results_getCap(ptr: Ptr): Counter_Capability {
   return ptr.getP(0) as Counter_Capability;
@@ -281,12 +349,25 @@ export function Echo_echoCap_Results_setCap(ptr: StructBuilder, value: Counter_C
   ptr.setP(0, value);
 }
 
+export function Echo_echoCap_Results_hasCap(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function Echo_echoCap_Results_disownCap(ptr: StructBuilder): __capnp_Orphan {
+  return ptr.disown(0);
+}
+
+export function Echo_echoCap_Results_adoptCap(ptr: StructBuilder, value: __capnp_Orphan): void {
+  ptr.adopt(0, value);
+}
+
 /** Struct interop.capnp:Echo.fail$Params. */
 export const ECHO_FAIL_PARAMS_DWORDS = 0;
 export const ECHO_FAIL_PARAMS_PWORDS = 0;
 export const Echo_fail_Params_dataWordCount = 0;
 export const Echo_fail_Params_pointerCount = 0;
 export type Echo_fail_Params_Ptr = Ptr;
+export type Echo_fail_Params_Builder = StructBuilder;
 
 /** Struct interop.capnp:Echo.fail$Results. */
 export const ECHO_FAIL_RESULTS_DWORDS = 0;
@@ -294,6 +375,7 @@ export const ECHO_FAIL_RESULTS_PWORDS = 0;
 export const Echo_fail_Results_dataWordCount = 0;
 export const Echo_fail_Results_pointerCount = 0;
 export type Echo_fail_Results_Ptr = Ptr;
+export type Echo_fail_Results_Builder = StructBuilder;
 
 /** Struct interop.capnp:Echo.brokenCap$Params. */
 export const ECHO_BROKEN_CAP_PARAMS_DWORDS = 0;
@@ -301,6 +383,7 @@ export const ECHO_BROKEN_CAP_PARAMS_PWORDS = 0;
 export const Echo_brokenCap_Params_dataWordCount = 0;
 export const Echo_brokenCap_Params_pointerCount = 0;
 export type Echo_brokenCap_Params_Ptr = Ptr;
+export type Echo_brokenCap_Params_Builder = StructBuilder;
 
 /** Struct interop.capnp:Echo.brokenCap$Results. */
 export const ECHO_BROKEN_CAP_RESULTS_DWORDS = 0;
@@ -308,6 +391,7 @@ export const ECHO_BROKEN_CAP_RESULTS_PWORDS = 1;
 export const Echo_brokenCap_Results_dataWordCount = 0;
 export const Echo_brokenCap_Results_pointerCount = 1;
 export type Echo_brokenCap_Results_Ptr = Ptr;
+export type Echo_brokenCap_Results_Builder = StructBuilder;
 
 export function Echo_brokenCap_Results_getCap(ptr: Ptr): Counter_Capability {
   return ptr.getP(0) as Counter_Capability;
@@ -317,12 +401,25 @@ export function Echo_brokenCap_Results_setCap(ptr: StructBuilder, value: Counter
   ptr.setP(0, value);
 }
 
+export function Echo_brokenCap_Results_hasCap(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function Echo_brokenCap_Results_disownCap(ptr: StructBuilder): __capnp_Orphan {
+  return ptr.disown(0);
+}
+
+export function Echo_brokenCap_Results_adoptCap(ptr: StructBuilder, value: __capnp_Orphan): void {
+  ptr.adopt(0, value);
+}
+
 /** Struct interop.capnp:Echo.hold$Params. */
 export const ECHO_HOLD_PARAMS_DWORDS = 0;
 export const ECHO_HOLD_PARAMS_PWORDS = 1;
 export const Echo_hold_Params_dataWordCount = 0;
 export const Echo_hold_Params_pointerCount = 1;
 export type Echo_hold_Params_Ptr = Ptr;
+export type Echo_hold_Params_Builder = StructBuilder;
 
 export function Echo_hold_Params_getCap(ptr: Ptr): Counter_Capability {
   return ptr.getP(0) as Counter_Capability;
@@ -332,12 +429,25 @@ export function Echo_hold_Params_setCap(ptr: StructBuilder, value: Counter_Capab
   ptr.setP(0, value);
 }
 
+export function Echo_hold_Params_hasCap(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function Echo_hold_Params_disownCap(ptr: StructBuilder): __capnp_Orphan {
+  return ptr.disown(0);
+}
+
+export function Echo_hold_Params_adoptCap(ptr: StructBuilder, value: __capnp_Orphan): void {
+  ptr.adopt(0, value);
+}
+
 /** Struct interop.capnp:Echo.hold$Results. */
 export const ECHO_HOLD_RESULTS_DWORDS = 0;
 export const ECHO_HOLD_RESULTS_PWORDS = 0;
 export const Echo_hold_Results_dataWordCount = 0;
 export const Echo_hold_Results_pointerCount = 0;
 export type Echo_hold_Results_Ptr = Ptr;
+export type Echo_hold_Results_Builder = StructBuilder;
 
 /** Struct interop.capnp:Echo.callHeld$Params. */
 export const ECHO_CALL_HELD_PARAMS_DWORDS = 1;
@@ -345,6 +455,7 @@ export const ECHO_CALL_HELD_PARAMS_PWORDS = 0;
 export const Echo_callHeld_Params_dataWordCount = 1;
 export const Echo_callHeld_Params_pointerCount = 0;
 export type Echo_callHeld_Params_Ptr = Ptr;
+export type Echo_callHeld_Params_Builder = StructBuilder;
 
 export function Echo_callHeld_Params_getN(ptr: Ptr, dflt = 0): number {
   return ptr.getU32(0, dflt);
@@ -360,6 +471,7 @@ export const ECHO_CALL_HELD_RESULTS_PWORDS = 0;
 export const Echo_callHeld_Results_dataWordCount = 1;
 export const Echo_callHeld_Results_pointerCount = 0;
 export type Echo_callHeld_Results_Ptr = Ptr;
+export type Echo_callHeld_Results_Builder = StructBuilder;
 
 export function Echo_callHeld_Results_getN(ptr: Ptr, dflt = 0): number {
   return ptr.getU32(0, dflt);
@@ -375,6 +487,7 @@ export const ECHO_PROMISE_OF_HELD_PARAMS_PWORDS = 0;
 export const Echo_promiseOfHeld_Params_dataWordCount = 0;
 export const Echo_promiseOfHeld_Params_pointerCount = 0;
 export type Echo_promiseOfHeld_Params_Ptr = Ptr;
+export type Echo_promiseOfHeld_Params_Builder = StructBuilder;
 
 /** Struct interop.capnp:Echo.promiseOfHeld$Results. */
 export const ECHO_PROMISE_OF_HELD_RESULTS_DWORDS = 0;
@@ -382,6 +495,7 @@ export const ECHO_PROMISE_OF_HELD_RESULTS_PWORDS = 1;
 export const Echo_promiseOfHeld_Results_dataWordCount = 0;
 export const Echo_promiseOfHeld_Results_pointerCount = 1;
 export type Echo_promiseOfHeld_Results_Ptr = Ptr;
+export type Echo_promiseOfHeld_Results_Builder = StructBuilder;
 
 export function Echo_promiseOfHeld_Results_getCap(ptr: Ptr): Counter_Capability {
   return ptr.getP(0) as Counter_Capability;
@@ -391,12 +505,25 @@ export function Echo_promiseOfHeld_Results_setCap(ptr: StructBuilder, value: Cou
   ptr.setP(0, value);
 }
 
+export function Echo_promiseOfHeld_Results_hasCap(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function Echo_promiseOfHeld_Results_disownCap(ptr: StructBuilder): __capnp_Orphan {
+  return ptr.disown(0);
+}
+
+export function Echo_promiseOfHeld_Results_adoptCap(ptr: StructBuilder, value: __capnp_Orphan): void {
+  ptr.adopt(0, value);
+}
+
 /** Struct interop.capnp:Echo.resolveHeld$Params. */
 export const ECHO_RESOLVE_HELD_PARAMS_DWORDS = 0;
 export const ECHO_RESOLVE_HELD_PARAMS_PWORDS = 0;
 export const Echo_resolveHeld_Params_dataWordCount = 0;
 export const Echo_resolveHeld_Params_pointerCount = 0;
 export type Echo_resolveHeld_Params_Ptr = Ptr;
+export type Echo_resolveHeld_Params_Builder = StructBuilder;
 
 /** Struct interop.capnp:Echo.resolveHeld$Results. */
 export const ECHO_RESOLVE_HELD_RESULTS_DWORDS = 0;
@@ -404,6 +531,7 @@ export const ECHO_RESOLVE_HELD_RESULTS_PWORDS = 0;
 export const Echo_resolveHeld_Results_dataWordCount = 0;
 export const Echo_resolveHeld_Results_pointerCount = 0;
 export type Echo_resolveHeld_Results_Ptr = Ptr;
+export type Echo_resolveHeld_Results_Builder = StructBuilder;
 
 /** Struct interop.capnp:Echo.slowUncancelable$Params. */
 export const ECHO_SLOW_UNCANCELABLE_PARAMS_DWORDS = 0;
@@ -411,6 +539,7 @@ export const ECHO_SLOW_UNCANCELABLE_PARAMS_PWORDS = 0;
 export const Echo_slowUncancelable_Params_dataWordCount = 0;
 export const Echo_slowUncancelable_Params_pointerCount = 0;
 export type Echo_slowUncancelable_Params_Ptr = Ptr;
+export type Echo_slowUncancelable_Params_Builder = StructBuilder;
 
 /** Struct interop.capnp:Echo.slowUncancelable$Results. */
 export const ECHO_SLOW_UNCANCELABLE_RESULTS_DWORDS = 1;
@@ -418,6 +547,7 @@ export const ECHO_SLOW_UNCANCELABLE_RESULTS_PWORDS = 0;
 export const Echo_slowUncancelable_Results_dataWordCount = 1;
 export const Echo_slowUncancelable_Results_pointerCount = 0;
 export type Echo_slowUncancelable_Results_Ptr = Ptr;
+export type Echo_slowUncancelable_Results_Builder = StructBuilder;
 
 export function Echo_slowUncancelable_Results_getN(ptr: Ptr, dflt = 0): number {
   return ptr.getU32(0, dflt);
@@ -433,6 +563,7 @@ export const ECHO_DIE_PARAMS_PWORDS = 0;
 export const Echo_die_Params_dataWordCount = 0;
 export const Echo_die_Params_pointerCount = 0;
 export type Echo_die_Params_Ptr = Ptr;
+export type Echo_die_Params_Builder = StructBuilder;
 
 /** Struct interop.capnp:Echo.die$Results. */
 export const ECHO_DIE_RESULTS_DWORDS = 0;
@@ -440,6 +571,7 @@ export const ECHO_DIE_RESULTS_PWORDS = 0;
 export const Echo_die_Results_dataWordCount = 0;
 export const Echo_die_Results_pointerCount = 0;
 export type Echo_die_Results_Ptr = Ptr;
+export type Echo_die_Results_Builder = StructBuilder;
 
 /** Struct interop.capnp:Echo.openSink$Params. */
 export const ECHO_OPEN_SINK_PARAMS_DWORDS = 1;
@@ -447,6 +579,7 @@ export const ECHO_OPEN_SINK_PARAMS_PWORDS = 0;
 export const Echo_openSink_Params_dataWordCount = 1;
 export const Echo_openSink_Params_pointerCount = 0;
 export type Echo_openSink_Params_Ptr = Ptr;
+export type Echo_openSink_Params_Builder = StructBuilder;
 
 export function Echo_openSink_Params_getFailAfter(ptr: Ptr, dflt = 0): number {
   return ptr.getU32(0, dflt);
@@ -462,6 +595,7 @@ export const ECHO_OPEN_SINK_RESULTS_PWORDS = 1;
 export const Echo_openSink_Results_dataWordCount = 0;
 export const Echo_openSink_Results_pointerCount = 1;
 export type Echo_openSink_Results_Ptr = Ptr;
+export type Echo_openSink_Results_Builder = StructBuilder;
 
 export function Echo_openSink_Results_getSink(ptr: Ptr): Sink_Capability {
   return ptr.getP(0) as Sink_Capability;
@@ -471,12 +605,25 @@ export function Echo_openSink_Results_setSink(ptr: StructBuilder, value: Sink_Ca
   ptr.setP(0, value);
 }
 
+export function Echo_openSink_Results_hasSink(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function Echo_openSink_Results_disownSink(ptr: StructBuilder): __capnp_Orphan {
+  return ptr.disown(0);
+}
+
+export function Echo_openSink_Results_adoptSink(ptr: StructBuilder, value: __capnp_Orphan): void {
+  ptr.adopt(0, value);
+}
+
 /** Struct interop.capnp:Echo.openKeep$Params. */
 export const ECHO_OPEN_KEEP_PARAMS_DWORDS = 0;
 export const ECHO_OPEN_KEEP_PARAMS_PWORDS = 0;
 export const Echo_openKeep_Params_dataWordCount = 0;
 export const Echo_openKeep_Params_pointerCount = 0;
 export type Echo_openKeep_Params_Ptr = Ptr;
+export type Echo_openKeep_Params_Builder = StructBuilder;
 
 /** Struct interop.capnp:Echo.openKeep$Results. */
 export const ECHO_OPEN_KEEP_RESULTS_DWORDS = 0;
@@ -484,6 +631,7 @@ export const ECHO_OPEN_KEEP_RESULTS_PWORDS = 1;
 export const Echo_openKeep_Results_dataWordCount = 0;
 export const Echo_openKeep_Results_pointerCount = 1;
 export type Echo_openKeep_Results_Ptr = Ptr;
+export type Echo_openKeep_Results_Builder = StructBuilder;
 
 export function Echo_openKeep_Results_getKeep(ptr: Ptr): Keep_Capability {
   return ptr.getP(0) as Keep_Capability;
@@ -493,12 +641,25 @@ export function Echo_openKeep_Results_setKeep(ptr: StructBuilder, value: Keep_Ca
   ptr.setP(0, value);
 }
 
+export function Echo_openKeep_Results_hasKeep(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function Echo_openKeep_Results_disownKeep(ptr: StructBuilder): __capnp_Orphan {
+  return ptr.disown(0);
+}
+
+export function Echo_openKeep_Results_adoptKeep(ptr: StructBuilder, value: __capnp_Orphan): void {
+  ptr.adopt(0, value);
+}
+
 /** Struct interop.capnp:Sink.write$Params. */
 export const SINK_WRITE_PARAMS_DWORDS = 0;
 export const SINK_WRITE_PARAMS_PWORDS = 1;
 export const Sink_write_Params_dataWordCount = 0;
 export const Sink_write_Params_pointerCount = 1;
 export type Sink_write_Params_Ptr = Ptr;
+export type Sink_write_Params_Builder = StructBuilder;
 
 export function Sink_write_Params_getData(ptr: Ptr): Uint8Array {
   return ptr.getData(0);
@@ -508,12 +669,25 @@ export function Sink_write_Params_setData(ptr: StructBuilder, value: Uint8Array)
   ptr.setData(0, value);
 }
 
+export function Sink_write_Params_hasData(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function Sink_write_Params_disownData(ptr: StructBuilder): __capnp_Orphan {
+  return ptr.disown(0);
+}
+
+export function Sink_write_Params_adoptData(ptr: StructBuilder, value: __capnp_Orphan): void {
+  ptr.adopt(0, value);
+}
+
 /** Struct interop.capnp:Sink.done$Params. */
 export const SINK_DONE_PARAMS_DWORDS = 0;
 export const SINK_DONE_PARAMS_PWORDS = 0;
 export const Sink_done_Params_dataWordCount = 0;
 export const Sink_done_Params_pointerCount = 0;
 export type Sink_done_Params_Ptr = Ptr;
+export type Sink_done_Params_Builder = StructBuilder;
 
 /** Struct interop.capnp:Sink.done$Results. */
 export const SINK_DONE_RESULTS_DWORDS = 1;
@@ -521,6 +695,7 @@ export const SINK_DONE_RESULTS_PWORDS = 0;
 export const Sink_done_Results_dataWordCount = 1;
 export const Sink_done_Results_pointerCount = 0;
 export type Sink_done_Results_Ptr = Ptr;
+export type Sink_done_Results_Builder = StructBuilder;
 
 export function Sink_done_Results_getTotal(ptr: Ptr, dflt: bigint = 0n): bigint {
   return ptr.getU64(0, dflt);
@@ -536,6 +711,7 @@ export const KEEP_VALUE_PARAMS_PWORDS = 0;
 export const Keep_value_Params_dataWordCount = 0;
 export const Keep_value_Params_pointerCount = 0;
 export type Keep_value_Params_Ptr = Ptr;
+export type Keep_value_Params_Builder = StructBuilder;
 
 /** Struct interop.capnp:Keep.value$Results. */
 export const KEEP_VALUE_RESULTS_DWORDS = 1;
@@ -543,6 +719,7 @@ export const KEEP_VALUE_RESULTS_PWORDS = 0;
 export const Keep_value_Results_dataWordCount = 1;
 export const Keep_value_Results_pointerCount = 0;
 export type Keep_value_Results_Ptr = Ptr;
+export type Keep_value_Results_Builder = StructBuilder;
 
 export function Keep_value_Results_getN(ptr: Ptr, dflt = 0): number {
   return ptr.getU32(0, dflt);

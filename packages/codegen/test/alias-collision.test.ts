@@ -141,6 +141,7 @@ describe("unrequested external aliases", () => {
     writeFileSync(
       join(dir, "stub.ts"),
       `export class Ptr {
+  isNullP(_index: number): boolean { return true; }
   kind = 0;
   getP(_index: number, _expected?: "struct" | "text" | "data" | "copy" | "list"): Ptr { return this; }
   readStructPointer(_index: number, _fallback?: Ptr | null): Ptr { return this; }
@@ -148,7 +149,12 @@ describe("unrequested external aliases", () => {
   getAnyPointer(_index: number): Ptr { return this; }
   getU16(_byte: number, _dflt?: number): number { return 0; }
 }
+export class Orphan {}
 export class StructBuilder {
+  isNullP(_index: number): boolean { return true; }
+  getU16(_byte: number, _dflt?: number): number { return 0; }
+  disown(_index: number): Orphan { return new Orphan(); }
+  adopt(_index: number, _value: Orphan): void {}
   setP(_index: number, _value: Ptr): void {}
   setU16(_byte: number, _value: number, _dflt?: number): void {}
   initStruct(_index: number, _dwords: number, _pwords: number): StructBuilder {

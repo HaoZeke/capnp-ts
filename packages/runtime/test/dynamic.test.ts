@@ -22,6 +22,10 @@ import {
   SchemaLoader,
   Type,
   canonicalizeFlat,
+  WireKind,
+  wpKind,
+  wpMakeCap,
+  wpMakeStruct,
   storeU32,
   deepCopyPtrToSlot,
   newDynamicListOrphan,
@@ -692,25 +696,27 @@ describe("dynamic list builder storage", () => {
     expect(loadU32(smallBytes, smallBase)).toBe(0x11111111);
     expect(loadU32(smallBytes, smallBase + 8)).toBe(0x22222222);
 
-    const blobs = DynamicList.Builder.fromResolvedOrphan(
-      small,
-      ListSchema.of(Type.DATA),
-      small.resolveSlot(smallRoot.slot(0)),
+    // C++ 1.6.1 getWritableListPointer refuses to open these lists at all.
+    expectSchema(() =>
+      DynamicList.Builder.fromResolvedOrphan(
+        small,
+        ListSchema.of(Type.DATA),
+        small.resolveSlot(smallRoot.slot(0)),
+      ),
     );
-    expectSchema(() => blobs.init(0, 4));
-    expectSchema(() => blobs.set(0, new Uint8Array([1, 2, 3, 4])));
     expect(loadU32(smallBytes, smallBase)).toBe(0x11111111);
     expect(loadU32(smallBytes, smallBase + 8)).toBe(0x22222222);
 
     const pointers = new MessageBuilder();
     const pointerRoot = pointers.initRoot(0, 1);
     pointerRoot.initCompositeList(0, 2, 0, 1);
-    const nums = DynamicList.Builder.fromResolvedOrphan(
-      pointers,
-      ListSchema.of(Type.UINT32),
-      pointers.resolveSlot(pointerRoot.slot(0)),
+    expectSchema(() =>
+      DynamicList.Builder.fromResolvedOrphan(
+        pointers,
+        ListSchema.of(Type.UINT32),
+        pointers.resolveSlot(pointerRoot.slot(0)),
+      ),
     );
-    expectSchema(() => nums.set(0, 0x12345678));
     const pointerTags = DynamicList.Builder.fromResolvedOrphan(
       pointers,
       ListSchema.of(tag.asType()),
@@ -744,38 +750,25 @@ describe("dynamic list builder storage", () => {
     expect([...dataList.get(1).asData()]).toEqual([1, 2, 3, 4]);
   });
 
-  test("bool set rejects pointer and void lists without writing", () => {
+  test("a pointer or void list does not open as List(Bool) and is not written", () => {
+    const nonBit =
+      "expected oldSize == ElementSize::BIT [(can't stringify) == (can't stringify)]; Schema mismatch: Found non-bit list where bit list was expected.";
     const b = new MessageBuilder();
     const root = b.initRoot(0, 2);
     const pointers = root.initPointerList(0, 1);
     b.storeW(pointers.seg, pointers.word, 0xdeadbeef12345678n);
-    const boolOnPtr = DynamicList.Builder.fromResolvedOrphan(
-      b,
-      ListSchema.of(Type.BOOL),
-      b.resolveSlot(root.slot(0)),
-    );
-    const ptrBefore = b.loadW(pointers.seg, pointers.word);
-    expect(() => boolOnPtr.set(0, true)).toThrow(CapnpError);
-    try {
-      boolOnPtr.set(0, true);
-    } catch (e) {
-      expect(e).toBeInstanceOf(CapnpError);
-      expect((e as CapnpError).code).toBe("SCHEMA");
-    }
-    expect(b.loadW(pointers.seg, pointers.word)).toBe(ptrBefore);
-
     root.initPrimList(1, ElemSize.Void, 4, 0);
-    const boolOnVoid = DynamicList.Builder.fromResolvedOrphan(
-      b,
-      ListSchema.of(Type.BOOL),
-      b.resolveSlot(root.slot(1)),
-    );
     const segBefore = b.segBytes(0).slice();
-    expect(() => boolOnVoid.set(0, true)).toThrow(CapnpError);
-    try {
-      boolOnVoid.set(0, true);
-    } catch (e) {
-      expect((e as CapnpError).code).toBe("SCHEMA");
+    for (const slot of [0, 1]) {
+      let err: unknown;
+      try {
+        DynamicList.Builder.fromResolvedOrphan(b, ListSchema.of(Type.BOOL), b.resolveSlot(root.slot(slot)));
+      } catch (e) {
+        err = e;
+      }
+      expect(err).toBeInstanceOf(CapnpError);
+      expect((err as CapnpError).code).toBe("SCHEMA");
+      expect((err as CapnpError).message).toBe(nonBit);
     }
     expect([...b.segBytes(0)]).toEqual([...segBefore]);
 
@@ -893,7 +886,7 @@ describe("DynamicList.Builder.adopt", () => {
       disownOne(b, ListSchema.of(sub.asType()), new DynamicCapability.Client(sub, 0)),
   };
 
-  // Element kind, the orphans capnp 1.4.0 `DynamicList::Builder::adopt`
+  // Element kind, the orphans capnp 1.6.1 `DynamicList::Builder::adopt`
   // accepts, and the element printed after each accepted adopt.
   const targets: [string, ListSchema, Record<string, string>][] = [
     ["Void", ListSchema.of(Type.VOID), { void: "void" }],
@@ -1001,5 +994,153 @@ describe("DynamicStruct.Builder.adopt", () => {
     );
     expect(orphan.isAlive).toBe(true);
     expect(stringify(orphan.getReader())).toBe('(key = "far", code = -42)');
+  });
+});
+
+describe("opening a struct or capability pointer as a list for writing", () => {
+  // Expected text and verdicts from C++ 1.6.1 DynamicStruct::Builder::get,
+  // DynamicList::Builder::operator[] and the disown of each on the same
+  // shapes, near and behind a far pointer. C++ disown opens a list for
+  // writing first. In every case C++ throws and leaves the message bytes
+  // unchanged.
+  const loader = SchemaLoader.fromCgr(readGolden("dynamic-kitchen.cgr.bin"));
+  const sinkSchema = loader.resolveStruct("KitchenSink");
+  const tagSchema = loader.resolveStruct("Tag");
+  const listErr = (wireKind: number) =>
+    `expected ref->kind() == WirePointer::LIST [${wireKind} == 1]; Schema mismatch: Called getWritableListPointer() but existing pointer is not a list.`;
+  const structListErr = (wireKind: number) =>
+    `expected oldRef->kind() == WirePointer::LIST [${wireKind} == 1]; Schema mismatch: Called getList{Field,Element}() but existing pointer is not a list.`;
+
+  type Shape = "struct" | "cap" | "far-struct";
+  const shapes: [Shape, number][] = [
+    ["struct", WireKind.Struct],
+    ["cap", WireKind.Cap],
+    ["far-struct", WireKind.Struct],
+  ];
+
+  function newBuilder(shape: Shape): MessageBuilder {
+    return shape === "far-struct"
+      ? new MessageBuilder({ firstWords: 2, fixedSegmentGrowth: true })
+      : new MessageBuilder();
+  }
+
+  /** Put a struct or capability pointer in `slot`. */
+  function fillSlot(b: MessageBuilder, slot: ReturnType<MessageBuilder["rootSlot"]>, shape: Shape): void {
+    if (shape === "cap") {
+      b.storeW(slot.seg, slot.word, wpMakeCap(0));
+      return;
+    }
+    const s = b.initStructAt(slot, 1, 1);
+    s.setU8(0, 77);
+    s.setText(0, "inner");
+    if (shape === "far-struct") expect(wpKind(b.loadW(slot.seg, slot.word))).toBe(WireKind.Far);
+  }
+
+  test("struct fields of list type throw and keep the pointer", () => {
+    for (const [shape, wireKind] of shapes) {
+      for (const [name, expected] of [
+        ["voids", listErr(wireKind)],
+        ["flags", listErr(wireKind)],
+        ["defaultNums", listErr(wireKind)],
+        ["matrix", listErr(wireKind)],
+        ["tags", structListErr(wireKind)],
+      ] as const) {
+        for (const disown of [false, true]) {
+          const b = newBuilder(shape);
+          const root = b.initRoot(sinkSchema.dataWordCount, sinkSchema.pointerCount);
+          const field = sinkSchema.getFieldByName(name);
+          fillSlot(b, root.slot(field.offset), shape);
+          const before = b.toFlat();
+          const dyn = new DynamicStruct.Builder(sinkSchema, root);
+          expect(() => (disown ? dyn.disown(name) : dyn.get(name))).toThrow(expected);
+          expect(b.toFlat()).toEqual(before);
+        }
+      }
+    }
+  });
+
+  test("List(List(T)) elements throw and keep the pointer", () => {
+    for (const [shape, wireKind] of shapes) {
+      for (const [inner, expected] of [
+        [ListSchema.of(Type.VOID), listErr(wireKind)],
+        [ListSchema.of(Type.UINT8), listErr(wireKind)],
+        [ListSchema.of(Type.BOOL), listErr(wireKind)],
+        [ListSchema.of(tagSchema.asType()), structListErr(wireKind)],
+      ] as const) {
+        for (const disown of [false, true]) {
+          const b = newBuilder(shape);
+          const root = b.initRoot(0, 1);
+          fillSlot(b, root.initPointerList(0, 1), shape);
+          const before = b.toFlat();
+          const outer = DynamicListBuilder.fromResolvedOrphan(
+            b,
+            ListSchema.of(inner.asType()),
+            b.resolveSlot(root.slot(0)),
+          );
+          expect(() => (disown ? outer.disown(0) : outer.get(0))).toThrow(expected);
+          expect(b.toFlat()).toEqual(before);
+        }
+      }
+    }
+  });
+
+  test("a List(List(Int32)) field element throws through the struct field", () => {
+    for (const [shape, wireKind] of shapes) {
+      const b = newBuilder(shape);
+      const root = b.initRoot(sinkSchema.dataWordCount, sinkSchema.pointerCount);
+      const field = sinkSchema.getFieldByName("matrix");
+      fillSlot(b, root.initPointerList(field.offset, 1), shape);
+      const before = b.toFlat();
+      const matrix = new DynamicStruct.Builder(sinkSchema, root).get("matrix").asList();
+      expect(() => matrix.get(0)).toThrow(listErr(wireKind));
+      expect(b.toFlat()).toEqual(before);
+    }
+  });
+
+  test("fromResolvedOrphan refuses a struct or capability pointer", () => {
+    for (const [shape, wireKind] of shapes) {
+      const b = newBuilder(shape);
+      const root = b.initRoot(0, 1);
+      const slot = root.slot(0);
+      fillSlot(b, slot, shape);
+      const before = b.toFlat();
+      expect(() =>
+        DynamicListBuilder.fromResolvedOrphan(b, ListSchema.of(tagSchema.asType()), b.resolveSlot(slot)),
+      ).toThrow(structListErr(wireKind));
+      expect(b.toFlat()).toEqual(before);
+    }
+  });
+
+  test("disown opens a list field for writing first", () => {
+    // C++ 1.6.1 DynamicStruct::Builder::disown on KitchenSink: an older
+    // List(Tag) of 1-word data-only structs is upgraded before it is
+    // disowned, and a null field with a default disowns the default.
+    const b = new MessageBuilder();
+    const root = b.initRoot(sinkSchema.dataWordCount, sinkSchema.pointerCount);
+    const slot = root.slot(sinkSchema.getFieldByName("tags").offset);
+    const old = b.allocWords(3);
+    b.writeListPtr(slot.seg, slot.word, old.seg, old.word, ElemSize.Composite, 2);
+    b.storeW(old.seg, old.word, wpMakeStruct(2, 1, 0));
+    b.segBytes(old.seg)[(old.word + 1) * 8] = 42;
+    b.segBytes(old.seg)[(old.word + 2) * 8] = 43;
+    const dyn = new DynamicStruct.Builder(sinkSchema, root);
+    const tags = dyn.disown("tags");
+    expect(stringify(tags.getReader())).toBe("[(code = -4), (code = -3)]");
+    expect(Buffer.from(b.toFlat()).toString("hex")).toBe(
+      [
+        "00000000210000000000000009000f000000000000000000000000000000000000000000000000000000000000000000",
+        "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "000000000000000000000000000000000000000000000000000000000000000000000000000000000800000001000100",
+        "2a0000000000000000000000000000002b000000000000000000000000000000",
+      ].join(""),
+    );
+
+    const fresh = new DynamicStruct.Builder(
+      sinkSchema,
+      new MessageBuilder().initRoot(sinkSchema.dataWordCount, sinkSchema.pointerCount),
+    );
+    expect(stringify(fresh.disown("defaultNums").getReader())).toBe("[10, -20, 30]");
   });
 });

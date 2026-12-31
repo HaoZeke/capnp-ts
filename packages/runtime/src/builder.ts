@@ -114,7 +114,7 @@ export class BuilderPointer {
  * fails rather than double-linking the same object.
  *
  * dispose() zeros an orphan that was never adopted, the way Cap'n Proto C++
- * 1.4.0 does when an orphan is dropped. It zeros the object body and its
+ * 1.6.1 does when an orphan is dropped. It zeros the object body and its
  * children. It zeros far landing pads. It releases a capability the orphan
  * holds. A second dispose() after one that returned does nothing. When
  * dispose() throws, the orphan stays alive and isNull stays false.
@@ -288,7 +288,7 @@ export class Orphan {
 
   /**
    * dispose() zeros an orphan that was never adopted, the way Cap'n Proto C++
-   * 1.4.0 does when an orphan is dropped. It zeros the object body and its
+   * 1.6.1 does when an orphan is dropped. It zeros the object body and its
    * children. It zeros far landing pads. It releases a capability the orphan
    * holds. A second dispose() after one that returned does nothing. When
    * dispose() throws, the orphan stays alive and isNull stays false.
@@ -1003,6 +1003,22 @@ export class StructBuilder {
     const pw = this.word + this.dwords + ptrIndex;
     assertCapnp(pw < this.builder.segmentWords(this.seg), "BOUNDS");
     return new BuilderPointer(this.builder, this.seg, pw);
+  }
+
+  /** Read the `UInt16` at `byteOffset`, XOR `dflt`, as `Ptr.getU16` does; past the data section it is `dflt`. */
+  getU16(byteOffset: number, dflt = 0): number {
+    if (!((byteOffset | 0) === byteOffset && byteOffset >= 0 && byteOffset + 2 <= this.dwords * WORD_BYTES)) {
+      return dflt;
+    }
+    const data = this.builder.segs[this.seg]!.data;
+    const at = this.word * WORD_BYTES + byteOffset;
+    return ((data[at]! | (data[at + 1]! << 8)) ^ dflt) & 0xffff;
+  }
+
+  /** Whether pointer field `ptrIndex` is null, like C++ `PointerBuilder::isNull`. */
+  isNullP(ptrIndex: number): boolean {
+    if (!(ptrIndex >= 0 && ptrIndex < this.pwords)) return true;
+    return this.builder.loadW(this.seg, this.word + this.dwords + ptrIndex) === 0n;
   }
 
   /**

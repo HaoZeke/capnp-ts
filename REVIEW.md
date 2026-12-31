@@ -31,7 +31,7 @@ bun run build && bun test packages/runtime packages/codegen packages/rpc
 
 Checked-in Cap'n CLI goldens under
 `packages/runtime/test/golden/` (regen: `scripts/gen-sample-fixtures.sh`,
-Cap'n C++ 1.4.0):
+Cap'n C++ 1.6.1):
 
 | Artifact | Size | Role |
 |----------|------|------|
@@ -49,7 +49,7 @@ Cap'n C++ 1.4.0):
 | `canonicalizeFlat(addressbook.bin) == addressbook.canonical.bin` | **byte-identical** (272 B) |
 | Spec pack vector `51 08 03 02 31 19 aa 01` | PASS |
 
-Pack uses the C++ 1.4.0 post-`0xff` heuristic (words with fewer than two zero
+Pack uses the C++ 1.6.1 post-`0xff` heuristic (words with fewer than two zero
 bytes stay in the verbatim run). AddressBook covers the `bob@exam` /
 `ple.com\0` edge.
 
@@ -68,7 +68,7 @@ bytes stay in the verbatim run). AddressBook covers the `bob@exam` /
   List(Text) via `listGetText`, UInt64/Int64 via `getU64`/`bigint`
 - `@haozeke/capnp-rpc`: capability vat (levels 1-3, `Persistent`, streaming flow
   control, membranes, tail calls) tested in both directions against a live
-  Cap'n Proto C++ 1.4.0 peer (`interop/run_rpc_interop.sh`)
+  Cap'n Proto C++ 1.6.1 peer (`interop/run_rpc_interop.sh`)
 - Public kinds use const objects (`WireKind` / `PtrKind` / `ElemSize`), not
   TypeScript `const enum`
 - Pi admit harness dogfoods `Message.fromFlat` AddressBook + optional builder
@@ -117,13 +117,13 @@ beyond the covered suite.
 bun install
 bun run build            # compile dist/ bundles
 bun run test             # build + runtime, codegen, and rpc suites
-bun run fixtures         # regen CLI goldens (needs capnp 1.4 via pixi)
-pixi run rpc-interop     # build + live C++ 1.4.0 RPC peer interop
+bun run fixtures         # regen CLI goldens (needs capnp 1.6 via pixi)
+pixi run rpc-interop     # build + live C++ 1.6.1 RPC peer interop
 ```
 
 ## Conclusion
 
-Runtime pack and canonical are **byte-identical** to Cap'n C++ 1.4.0 AddressBook
+Runtime pack and canonical are **byte-identical** to Cap'n C++ 1.6.1 AddressBook
 goldens (`addressbook.packed.bin` 151 B, `addressbook.canonical.bin` 272 B).
 Reader, multi-seg builder, orphans, deep-copy, dynamic reflection, text/JSON
 codecs, `capnpc-ts` emit, and `@haozeke/capnp-rpc` live C++ interop are green.

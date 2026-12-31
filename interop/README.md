@@ -1,13 +1,13 @@
 # Interop
 
-Checks in this directory compare `@haozeke/capnp` and `@haozeke/capnp-rpc` with Cap'n Proto C++ 1.4.0 and with [c-capnproto](https://github.com/HaoZeke/c-capnproto).
+Checks in this directory compare `@haozeke/capnp` and `@haozeke/capnp-rpc` with Cap'n Proto C++ 1.6.1 and with [c-capnproto](https://github.com/HaoZeke/c-capnproto).
 You run them from the repository root.
 The RPC how-to is [docs/orgmode/rpc.org](../docs/orgmode/rpc.org).
 
 ## CLI goldens
 
 `packages/runtime/test/golden/` is the serialization oracle.
-`capnp encode`, `capnp convert binary:packed`, and `capnp convert binary:canonical` produce those files with Cap'n Proto C++ 1.4.0.
+`capnp encode`, `capnp convert binary:packed`, and `capnp convert binary:canonical` produce those files with Cap'n Proto C++ 1.6.1.
 Renew them with the fixture task:
 
 ```console
@@ -15,9 +15,9 @@ $ pixi run fixtures
 $ pixi run fixtures-check
 ```
 
-## Live Cap'n Proto C++ 1.4.0 RPC peer
+## Live Cap'n Proto C++ 1.6.1 RPC peer
 
-`pixi.toml` installs `capnproto` 1.4 and a C++ compiler.
+`pixi.toml` installs `capnproto` 1.6 and a C++ compiler.
 The task builds this workspace, builds the peers, and runs both directions:
 
 ```console

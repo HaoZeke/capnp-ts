@@ -16,6 +16,7 @@ function hasCapnp(): boolean {
 
 const STUB = `
 export class Ptr {
+  isNullP(_index: number): boolean { return true; }
   getP(_index: number, _expected?: "struct" | "text" | "data" | "copy" | "list"): Ptr { return this; }
   readStructPointer(_index: number, _fallback?: Ptr | null): Ptr { return this; }
   readListPointer(_index: number, _fallback?: Ptr | null): Ptr { return this; }
@@ -24,7 +25,12 @@ export class Ptr {
   listGetStruct(_index: number): Ptr { return this; }
   listGetP(_index: number): Ptr { return this; }
 }
+export class Orphan {}
 export class StructBuilder {
+  isNullP(_index: number): boolean { return true; }
+  getU16(_byte: number, _dflt?: number): number { return 0; }
+  disown(_index: number): Orphan { return new Orphan(); }
+  adopt(_index: number, _value: Orphan): void {}
   setP(_index: number, _value: Ptr): void {}
   initStruct(_index: number, _dwords: number, _pwords: number): StructBuilder {
     return this;

@@ -471,6 +471,27 @@ describe("SchemaLoader.loadNode validation", () => {
   }
 });
 
+describe("SchemaLoader field name", () => {
+  // Cap'n Proto 1.6.1 SchemaLoader::load throws this text for the node below.
+  // 1.4.0 crashed with a segmentation fault on the same node.
+  test("a field name that is a struct pointer is rejected", () => {
+    const { builder, node } = flatNode(0x4444n, "Bad", 1);
+    node.setU16(14, 1);
+    node.setU16(24, 0);
+    const field = node.initList(3, 1, FIELD_DW, FIELD_PW);
+    field.initStruct(0, 1, 0);
+    field.setU16(10, NO_DISCRIMINANT);
+    field.initStruct(2, TYPE_DW, TYPE_PW).setU16(0, TypeKind.UInt32);
+    field.initStruct(3, VALUE_DW, VALUE_PW).setU16(0, TypeKind.UInt32);
+    const loader = new SchemaLoader();
+    const root = Message.fromFlat(builder.toFlat()).root();
+    expect(() => loader.loadNode(root)).toThrow(
+      "expected ref->kind() == WirePointer::LIST [0 == 1]; Schema mismatch: Message contains non-list pointer where text was expected.",
+    );
+    expect(loader.has(0x4444n)).toBe(false);
+  });
+});
+
 function loadParts(parts: readonly Uint8Array[]): SchemaLoader {
   const loader = new SchemaLoader();
   for (const part of parts) loader.loadNode(Message.fromFlat(part).root());
