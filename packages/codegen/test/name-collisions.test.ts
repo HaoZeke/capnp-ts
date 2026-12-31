@@ -4,7 +4,8 @@
  * older accessor, a const or a nested node. fixtures/name-collisions.exports.txt
  * lists the exports of the module the earlier capnpc-ts generated for it,
  * which type-checked. fixtures/name-collisions-ptr.capnp nests a union struct
- * named Ptr. Each `.cgr.bin` is `capnp compile -o- <schema>`.
+ * named Ptr. fixtures/name-collisions-lists.capnp gives the names of list
+ * readers to a field and a const. Each `.cgr.bin` is `capnp compile -o- <schema>`.
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -35,6 +36,7 @@ async function emit(stem: string): Promise<{ src: string; file: string }> {
 
 const main = await emit("name-collisions");
 const ptrCase = await emit("name-collisions-ptr");
+const listCase = await emit("name-collisions-lists");
 const gen = (await import(main.file)) as Gen;
 const utf8 = new TextEncoder();
 const bytes = (s: string) => utf8.encode(s);
@@ -166,7 +168,30 @@ describe("added accessor names", () => {
     expect(ptrCase.src).toContain("export type Outer_Builder = StructBuilder;");
   });
 
-  test("both modules type-check under strict tsc", () => {
+  test("list readers take '_' when a field or const has their name", async () => {
+    const lists = (await import(listCase.file)) as Gen;
+    expect(exportsOf(listCase.src).filter((e) => e.endsWith("_"))).toEqual([
+      "function Root_getBlobsLen_",
+      "function Root_getXsAt_",
+      "function Root_getXsLen_",
+    ]);
+    expect(lists.Root_getBlobsLen).toBe(4);
+    const builder = new MessageBuilder();
+    const root = builder.initRoot(lists.Root_dataWordCount, lists.Root_pointerCount);
+    lists.Root_setXsLen(root, 200);
+    lists.Root_setXsAt(root, "at");
+    lists.Root_initXs(root, 2).setU32(1, 0xffffffff);
+    lists.Root_setBlobs(root, [new Uint8Array([7])]);
+    const r = Message.fromFlat(builder.toFlat()).root();
+    expect(lists.Root_getXsLen(r)).toBe(200);
+    expect(lists.Root_getXsAt(r)).toBe("at");
+    expect(lists.Root_getXsLen_(r)).toBe(2);
+    expect(lists.Root_getXsAt_(r, 1)).toBe(4294967295);
+    expect(lists.Root_getBlobsLen_(r)).toBe(1);
+    expect(lists.Root_getBlobsAt(r, 0)).toEqual(new Uint8Array([7]));
+  });
+
+  test("every module type-checks under strict tsc", () => {
     writeFileSync(
       join(outDir, "tsconfig.json"),
       JSON.stringify({
@@ -180,7 +205,7 @@ describe("added accessor names", () => {
           allowImportingTsExtensions: true,
           paths: { "@haozeke/capnp": [join(repoRoot, "packages", "runtime", "src", "index.ts")] },
         },
-        files: ["name-collisions.ts", "name-collisions-ptr.ts"],
+        files: ["name-collisions.ts", "name-collisions-ptr.ts", "name-collisions-lists.ts"],
       }),
     );
     const checked = spawnSync(

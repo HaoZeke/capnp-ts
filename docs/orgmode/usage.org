@@ -120,8 +120,14 @@ console.log(`${people.listLen()} ${prim.listGetU32(1)} ${texts.listGetText(0)}`)
 
 The process prints =2 20 alpha=.
 
-Generated code emits element readers for =List(Struct)= and =List(Text)=.
+Generated code emits =T_getXsLen(ptr)= and =T_getXsAt(ptr, i)= for every list field, like =getXs().size()= and =getXs()[i]= in C++.
+=T_getXs(ptr)= still returns the list as a =Ptr=.
+=T_getXsAt= returns a =number= for an integer, float or enum element, a =bigint= for a 64-bit integer, a =boolean= for Bool and =undefined= for Void.
+For =List(Data)= it returns a copy of the element bytes, so a write to the result does not change the message.
+For =List(Struct)=, a nested list, =List(Interface)= and =List(AnyPointer)= it returns the element as a =Ptr=.
+The list is opened with the element size of the schema, so a list of a different size gives the error of C++ 1.6.1, or with =onRecoverable= the same recorded error and the same values.
 A loop over an element reader such as =AddressBook_getPeopleAt(book, i)= follows the pointer of the list once, and its words count once towards the traversal limit.
+C++ counts the words of the list on each =getXs()=, so a loop that calls =getXs()[i]= over a very long =List(Void)= can reach the C++ limit where the generated reader does not.
 
 Each list field also gets the builder accessors that C++ 1.6.1 generates.
 For a field =xs= of struct =T=, =T_initXs(b, n)= allocates a list of =n= elements and =T_getXsBuilder(b)= opens the list that is there.
@@ -145,7 +151,7 @@ Root_getIntsBuilder(root).setI32(0, 9);
 A schema can already use the name of one of these accessors.
 A field =xsBuilder= has the getter =T_getXsBuilder=, and a const =initXs= inside =T= is =T_initXs=.
 Those older names stay as they are.
-The added accessor, which is =hasX=, =disownX=, =adoptX=, =initX= of a list that is not a struct list, =getXBuilder=, =getXBuilderAt=, =getXBytes=, =getXAtBytes=, or the =_BYTES= of a Text const, then takes its name with =_= appended until no other declaration in the module has it, as =T_getXsBuilder_=.
+The added accessor, which is =hasX=, =disownX=, =adoptX=, =initX= of a list that is not a struct list, =getXBuilder=, =getXBuilderAt=, =getXBytes=, =getXAtBytes=, =getXLen= or =getXAt= of a list other than a struct, Text, nested or interface list, or the =_BYTES= of a Text const, then takes its name with =_= appended until no other declaration in the module has it, as =T_getXsBuilder_=.
 capnpc-c++ appends =_= in the same way to a name that is a C++ keyword.
 C++ has no rule for the other cases: its accessors are class members, so =getXsBuilder()= and =getXs()= on =T::Builder= never meet.
 A nested enum or a nested struct with a union named =Builder= or =Ptr= declares the type =T_Builder= or =T_Ptr= itself, so the struct aliases are then =T_Builder_= and =T_Ptr_=.

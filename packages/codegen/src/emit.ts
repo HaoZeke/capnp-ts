@@ -247,8 +247,9 @@ type ModuleEmitContext = {
 /**
  * Names of the accessors that earlier capnpc-ts releases did not generate: `hasX`,
  * `disownX`, `adoptX`, `initX` of a list that is not a struct list,
- * `getXBuilder`, `getXBuilderAt`, `getXBytes`, `getXAtBytes` and the `_BYTES`
- * and `_SHAPE` constants. A schema can already give one of these names to an
+ * `getXBuilder`, `getXBuilderAt`, `getXBytes`, `getXAtBytes`, `getXLen` and
+ * `getXAt` of a primitive, enum, Void, Data or AnyPointer list, and the
+ * `_BYTES` and `_SHAPE` constants. A schema can already give one of these names to an
  * older accessor or to a nested node, so each one is a placeholder until the
  * module is complete. Then it takes its name, or that name with "_" appended
  * until no other declaration in the module has it, in the order of the module
@@ -1233,6 +1234,21 @@ function emitFieldGetter(
             `}`,
             ``,
           );
+        } else {
+          const at = listElementRead(elem.which);
+          if (at) {
+            lines.push(
+              `export function ${ctx.names.name(`${fn}Len`)}${generic}(${recv}): number {`,
+              `  return ${fn}(ptr).listLen();`,
+              `}`,
+              ``,
+              `export function ${ctx.names.name(`${fn}At`)}${generic}(${recv}, ${at.index ?? "index"}: number): ${at.type} {`,
+              at.body.includes("list.") ? `  const list = ${fn}(ptr);` : `  ${fn}(ptr);`,
+              `  ${at.body}`,
+              `}`,
+              ``,
+            );
+          }
         }
       }
       return;
@@ -1281,6 +1297,59 @@ function listShapeLiteral(elem: TypeAst, ctx: ModuleEmitContext): string {
       return `{ esize: ElemSize.Pointer, element: ${listShapeLiteral(elem.elementType, ctx)} }`;
     default:
       return "{ esize: ElemSize.Pointer }";
+  }
+}
+
+/**
+ * Return type and body of the generated `At` reader of a list of `which`,
+ * like C++ `List<T>::Reader::operator[]`. The body reads `list`, which the
+ * field getter opened with the element size. A Data element is a copy.
+ */
+function listElementRead(
+  which: TypeAst["which"],
+): { type: string; body: string; index?: string } | undefined {
+  const get = (expr: string, type = "number") => ({ type, body: `return ${expr};` });
+  switch (which) {
+    case "void":
+      return { type: "undefined", body: "return undefined;", index: "_index" };
+    case "bool":
+      return get("list.listGetBool(index)", "boolean");
+    case "int8":
+      return get("(list.listGetU8(index) << 24) >> 24");
+    case "uint8":
+      return get("list.listGetU8(index)");
+    case "int16":
+      return get("(list.listGetU16(index) << 16) >> 16");
+    case "uint16":
+    case "enum":
+      return get("list.listGetU16(index)");
+    case "int32":
+      return get("list.listGetU32(index) | 0");
+    case "uint32":
+      return get("list.listGetU32(index)");
+    case "float32":
+      return get("list.listGetF32(index)");
+    case "int64":
+      return get("BigInt.asIntN(64, list.listGetU64(index))", "bigint");
+    case "uint64":
+      return get("list.listGetU64(index)", "bigint");
+    case "float64":
+      return get("list.listGetF64(index)");
+    case "data":
+      return {
+        type: "Uint8Array",
+        body: [
+          `const elem = list.listGetPointerElement(index, "data");`,
+          `  if (elem.isNull) return new Uint8Array(0);`,
+          `  const out = new Uint8Array(elem.listLen());`,
+          `  elem.listCopyU8(out);`,
+          `  return out;`,
+        ].join("\n"),
+      };
+    case "anyPointer":
+      return get(`list.listGetPointerElement(index, "any")`, "Ptr");
+    default:
+      return undefined;
   }
 }
 
