@@ -11,7 +11,7 @@
  */
 
 import { nestingLimitMessage } from "./limits.ts";
-import { copyReadLog } from "./copy-reads.ts";
+import { copyReadLog, readCopyChild } from "./copy-reads.ts";
 import { storeU64 } from "./endian.ts";
 import {
   CapnpError,
@@ -25,7 +25,6 @@ import {
   WireKind,
 } from "./kinds.ts";
 import { Message, Ptr, pointerFieldIsNull } from "./message.ts";
-import { recoverReadError } from "./recover.ts";
 import { countChildren } from "./size.ts";
 import {
   wpCompositeElementCount,
@@ -190,8 +189,7 @@ function copyPtrToWord(
   depth: number,
 ): void {
   if (depth > src.msg.depthLimit) {
-    copyFailed(b, slotWord, src, new CapnpError("DEPTH", "canonical copy depth exceeded"));
-    return;
+    throw new CapnpError("DEPTH", "canonical copy depth exceeded");
   }
   if (src.kind === PtrKind.Null) {
     b.storeWord(slotWord, 0n);
@@ -225,7 +223,7 @@ function copyPtrToWord(
         if (src.msg.onRecoverable === undefined) {
           copyPtrToWord(b, cslot, src.getP(k, "copy"), depth + 1);
         } else {
-          copyChildRecovering(b, cslot, src, k, false, depth + 1);
+          copyPtrToWord(b, cslot, readCopyChild(src, k, false), depth + 1);
         }
       } else {
         b.storeWord(cslot, 0n);
@@ -234,31 +232,6 @@ function copyPtrToWord(
     return;
   }
   throw new CapnpError("KIND", "unhandled pointer kind in canonical copy");
-}
-
-/** `copyPointer` leaves a null pointer after an error capnp-C++ recovers from. */
-function copyFailed(b: CanonBuilder, slotWord: number, src: Ptr, err: unknown): void {
-  if (!recoverReadError(src.msg, err, "size")) throw err;
-  b.storeWord(slotWord, 0n);
-}
-
-/** Copy pointer `index` of the struct or pointer list `parent` into `slotWord`, writing null on a recoverable error. */
-function copyChildRecovering(
-  b: CanonBuilder,
-  slotWord: number,
-  parent: Ptr,
-  index: number,
-  fromList: boolean,
-  depth: number,
-): void {
-  let child: Ptr;
-  try {
-    child = fromList ? parent.listGetP(index, "copy") : parent.getP(index, "copy");
-  } catch (err) {
-    copyFailed(b, slotWord, parent, err);
-    return;
-  }
-  copyPtrToWord(b, slotWord, child, depth);
 }
 
 /**
@@ -308,7 +281,7 @@ function writeListToSlot(
             if (el.msg.onRecoverable === undefined) {
               copyPtrToWord(b, cslot, el.getP(k, "copy"), depth + 1);
             } else {
-              copyChildRecovering(b, cslot, el, k, false, depth + 1);
+              copyPtrToWord(b, cslot, readCopyChild(el, k, false), depth + 1);
             }
           } else {
             b.storeWord(cslot, 0n);
@@ -327,7 +300,7 @@ function writeListToSlot(
       if (list.msg.onRecoverable === undefined) {
         copyPtrToWord(b, listStart + i, list.listGetP(i, "copy"), depth + 1);
       } else {
-        copyChildRecovering(b, listStart + i, list, i, true, depth + 1);
+        copyPtrToWord(b, listStart + i, readCopyChild(list, i, true), depth + 1);
       }
     }
     return;

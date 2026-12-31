@@ -19,8 +19,8 @@ import {
   listStepBits,
   primitiveBodySize,
 } from "./kinds.ts";
+import { readCopyChild } from "./copy-reads.ts";
 import { Ptr } from "./message.ts";
-import { recoverReadError } from "./recover.ts";
 import {
   BuilderPointer,
   MessageBuilder,
@@ -53,8 +53,7 @@ export function deepCopyPtrToSlot(
   depth = 0,
 ): void {
   if (depth > src.msg.depthLimit) {
-    copyFailed(builder, slot, src, new CapnpError("DEPTH", "deep-copy depth exceeded"));
-    return;
+    throw new CapnpError("DEPTH", "deep-copy depth exceeded");
   }
   if (src.kind === PtrKind.Null) {
     zeroObject(builder, slot.seg, slot.word);
@@ -66,12 +65,12 @@ export function deepCopyPtrToSlot(
     const hook =
       slots !== null && src.count >= 0 && src.count < slots.length ? slots[src.count] : null;
     if (hook == null) {
-      copyFailed(
-        builder,
-        slot,
-        src,
-        new CapnpError("KIND", "Message contained invalid capability pointer."),
-      );
+      const message = "Message contained invalid capability pointer.";
+      if (src.msg.onRecoverable === undefined) throw new CapnpError("KIND", message);
+      // `copyPointer` writes a null pointer after the error.
+      src.msg.recover(message, "capnp/layout.c++:2097");
+      zeroObject(builder, slot.seg, slot.word);
+      builder.storeW(slot.seg, slot.word, 0n);
       return;
     }
     zeroObject(builder, slot.seg, slot.word);
@@ -90,17 +89,6 @@ export function deepCopyPtrToSlot(
 }
 
 /**
- * `copyPointer` writes a null pointer after an error capnp-C++ recovers from.
- * Without a recovery handler on the source message the error is thrown. The
- * error is reported with its `totalSize` text.
- */
-function copyFailed(builder: MessageBuilder, slot: BuilderPointer, src: Ptr, err: unknown): void {
-  if (!recoverReadError(src.msg, err, "size")) throw err;
-  zeroObject(builder, slot.seg, slot.word);
-  builder.storeW(slot.seg, slot.word, 0n);
-}
-
-/**
  * Copy pointer `index` of the struct or pointer list `parent` into `slot`.
  * A read error capnp-C++ recovers from leaves a null pointer.
  */
@@ -116,14 +104,7 @@ function copyChild(
     deepCopyPtrToSlot(builder, slot, fromList ? parent.listGetP(index) : parent.getP(index), depth);
     return;
   }
-  let child: Ptr;
-  try {
-    child = fromList ? parent.listGetP(index, "copy") : parent.getP(index, "copy");
-  } catch (err) {
-    copyFailed(builder, slot, parent, err);
-    return;
-  }
-  deepCopyPtrToSlot(builder, slot, child, depth);
+  deepCopyPtrToSlot(builder, slot, readCopyChild(parent, index, fromList), depth);
 }
 
 function copyStructData(
