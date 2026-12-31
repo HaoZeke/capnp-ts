@@ -114,9 +114,9 @@ export interface JsonCodecOptions {
   hasMode?: HasMode;
   /**
    * Most arrays and objects nested in a decoded document (default
-   * {@link DEFAULT_DEPTH_LIMIT}). `Infinity` is no limit. Any other value that
-   * is not a whole number from 0 to `Number.MAX_SAFE_INTEGER` throws
-   * `CapnpError("ARG")`.
+   * {@link DEFAULT_DEPTH_LIMIT}). `Infinity` is no limit, and `null` is the
+   * default. Any other value that is not a whole number from 0 to
+   * `Number.MAX_SAFE_INTEGER` throws `CapnpError("ARG")`.
    */
   maxNestingDepth?: number;
   rejectUnknownFields?: boolean;
@@ -1587,9 +1587,9 @@ export class JsonCodec {
     return this.hasMode;
   }
 
-  /** Set `maxNestingDepth`, under the rule of {@link JsonCodecOptions.maxNestingDepth}. */
+  /** Set `maxNestingDepth`, under the rule of {@link JsonCodecOptions.maxNestingDepth}, where `null` throws. */
   setMaxNestingDepth(depth: number): void {
-    checkCountLimit("maxNestingDepth", depth);
+    checkCountLimit("maxNestingDepth", depth ?? NaN);
     this.maxNestingDepth = depth;
   }
 

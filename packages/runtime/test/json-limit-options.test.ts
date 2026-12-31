@@ -120,6 +120,23 @@ describe("JSON maxNestingDepth", () => {
     }
   });
 
+  test("a null option is the default limit of 64, and setMaxNestingDepth(null) throws", () => {
+    const schema = SchemaLoader.fromCgr(
+      new Uint8Array(readFileSync(join(import.meta.dir, "golden", "dynamic-kitchen.cgr.bin"))),
+    ).resolveStruct("KitchenSink");
+    const maxNestingDepth = null as unknown as number;
+    const codec = new JsonCodec({ maxNestingDepth });
+    const got: string[] = [];
+    for (const depth of [64, 65]) {
+      for (const obj of [true, false]) got.push(outcome(codec, obj, depth));
+    }
+    expect(got).toEqual(DEFAULT_ORACLE);
+    expect(failure(() => decodeJson(nested(true, 65), schema, { maxNestingDepth }))).toBe(
+      "DEPTH expected ++nestingDepth <= maxNestingDepth [65 <= 64]; JSON message nested too deeply.",
+    );
+    expect(failure(() => codec.setMaxNestingDepth(maxNestingDepth))).toBe(ARG);
+  });
+
   test("Infinity is no limit", () => {
     const codec = new JsonCodec({ maxNestingDepth: Infinity });
     expect(failure(() => codec.decodeRaw(nested(false, 200)))).toBe("ok");

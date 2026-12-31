@@ -505,7 +505,7 @@ function messageTooLarge(words: number, maxWords: number): CapnpError {
 
 /** Options for {@link readPackedFrame} and {@link readPackedMessage}. */
 export interface PackedReadOptions {
-  /** Byte offset in `input` where the packed message starts. Default 0. */
+  /** Byte offset in `input` where the packed message starts. Default 0, also for `null`. */
   offset?: number;
   /**
    * Most words the segments may hold together, like

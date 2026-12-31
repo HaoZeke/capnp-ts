@@ -415,7 +415,7 @@ export class Message {
       return new Message([], limits);
     }
     const nsegs = first + 1;
-    if (opts?.maxSegments !== undefined) {
+    if (opts?.maxSegments != null) {
       assertCapnp(nsegs <= opts.maxSegments, "FRAMING", "Message has too many segments.");
     }
     let tableBytes = 4 + 4 * nsegs;
