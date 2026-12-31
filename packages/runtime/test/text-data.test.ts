@@ -164,7 +164,7 @@ describe("text and data edge cases", () => {
     expect(() => person.get("name").asText()).toThrow(CapnpError);
   });
 
-  test.skipIf(!hasCapnp)("capnp-ts decode rejects a 0-byte text pointer like capnp decode", () => {
+  test.skipIf(!hasCapnp)("capnp-ts decode reports a 0-byte text pointer like capnp decode", () => {
     const words = [wpMakeStruct(0, 0, 1), wpMakeList(0, ElemSize.Byte, 0), 0n];
     const buf = new Uint8Array(8 + words.length * 8);
     new DataView(buf.buffer).setUint32(4, words.length, true);
@@ -178,8 +178,10 @@ describe("text and data edge cases", () => {
       [join(repoRoot, "packages/runtime/bin/capnp-ts.mjs"), ...args],
       { input: buf, encoding: "utf8" },
     );
-    expect(ts.stdout).toBe("");
-    expect(ts.status).not.toBe(0);
+    // capnp prints the message with the field default, then the error block.
+    expect(ts.stdout).toBe(cli.stdout);
+    expect(ts.stderr).toBe(cli.stderr);
+    expect(ts.status).toBe(cli.status);
   });
 
   test("text length boundaries (word padding + max-ish)", () => {

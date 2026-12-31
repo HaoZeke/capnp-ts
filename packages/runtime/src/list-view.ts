@@ -10,7 +10,9 @@
  *
  * Differences from the per-element getters:
  * - A null pointer is an empty view. A struct or capability pointer throws the
- *   KIND error `getP(i, "list")` raises for it.
+ *   KIND error `getP(i, "list")` raises for it. With `onRecoverable` set on
+ *   the message, that error and an element size mismatch are reported there
+ *   and the view is empty, as the capnp-C++ list is.
  * - `get` has no default: any index other than an integer number in
  *   [0, length) throws BOUNDS before anything is read.
  * - A message whose segment entry, or that entry's `data`, was replaced after
@@ -104,14 +106,17 @@ function staleSegment(seg: number): CapnpError {
 
 /**
  * Validates `list` for a reader of `bits` (1 for Bool) and returns where its
- * elements lie, or null for a null pointer.
+ * elements lie, or null for a null pointer and for a mismatch reported to
+ * `onRecoverable`.
  */
 function layoutOf(list: Ptr, bits: number): Layout | null {
   if (list.kind === PtrKind.Null) return null;
   if (list.kind !== PtrKind.List) {
-    throw new CapnpError("KIND", nonListMessage(list.kind === PtrKind.Cap ? WireKind.Cap : WireKind.Struct));
+    const wireKind = list.kind === PtrKind.Cap ? WireKind.Cap : WireKind.Struct;
+    list.msg.recoverMismatch("KIND", nonListMessage(wireKind), 2289);
+    return null;
   }
-  list.assertListCompat(bits, 0);
+  if (!list.checkListCompat(bits, 0)) return null;
 
   const { msg, seg, word, count } = list;
   const segRef = msg.segs[seg];

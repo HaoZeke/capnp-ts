@@ -211,7 +211,7 @@ describe("list schema mismatches like capnp 1.6.1", () => {
   });
 
   for (const { name, hex } of cases) {
-    for (const mode of ["strict"] as ("strict" | "recover")[]) {
+    for (const mode of ["strict", "recover"] as const) {
       for (const [path, read] of [
         ["dynamic", dynamicReader],
         ["Ptr", ptrReader],
@@ -237,6 +237,19 @@ describe("element size checks on an untyped list", () => {
     expect(() => msg.root().getP(0, "list", ElemSize.FourBytes)).toThrow(want);
     expect(() => msg.root().readListPointer(0, null, ElemSize.FourBytes)).toThrow(want);
     expect(() => listViewU32(msg.root().getP(0, "list"))).toThrow(want);
+  });
+
+  test("a per-element getter reports to onRecoverable and returns its default", () => {
+    const two = cases.find((c) => c.name === "u32-two-u16")!;
+    const msg = Message.fromFlat(flatOf(two.hex));
+    const seen: string[] = [];
+    msg.onRecoverable = (e) => seen.push(e.description);
+    const l = msg.root().getP(0, "list");
+    expect(l.listLen()).toBe(2);
+    expect(l.listGetU32(0, 9)).toBe(9);
+    expect(listViewU32(l).length).toBe(0);
+    expect(l.listCopyU32(new Uint32Array(2))).toBe(0);
+    expect(seen).toEqual([want, want, want]);
   });
 
   test("an element size that is not an ElemSize is refused", () => {

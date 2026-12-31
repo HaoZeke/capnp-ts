@@ -900,7 +900,11 @@ export function schemaValueToDynamic(
   }
 }
 
-function readPtrAsTextBytes(p: Ptr): Uint8Array {
+/**
+ * Text bytes before the NUL. With `onRecoverable` set, a missing NUL is
+ * reported there and `dflt` is read, as capnp-C++ reads the default.
+ */
+function readPtrAsTextBytes(p: Ptr, dflt: () => Uint8Array = () => new Uint8Array(0)): Uint8Array {
   if (p.kind === PtrKind.Null) return new Uint8Array(0);
   assertCapnp(
     p.kind === PtrKind.List && p.esize === ElemSize.Byte,
@@ -910,7 +914,10 @@ function readPtrAsTextBytes(p: Ptr): Uint8Array {
   const s = p.msg.segs[p.seg]!;
   const start = p.word * WORD_BYTES;
   const last = p.count === 0 ? 0 : s.data[start + p.count - 1]!;
-  if (p.count === 0 || last !== 0) throw new CapnpError("TEXT", textNotNulMessage(p.count, last));
+  if (p.count === 0 || last !== 0) {
+    p.msg.recoverMismatch("TEXT", textNotNulMessage(p.count, last), p.count === 0 ? 2480 : 2487);
+    return dflt();
+  }
   return s.data.subarray(start, start + p.count - 1);
 }
 
@@ -1282,16 +1289,12 @@ export class DynamicStructReader {
       }
       case TypeKind.Text: {
         const p = slotPtr("text");
-        if (p.isNull) {
-          if (dval.which === "text") {
-            return DynamicValueReader.fromTextBytes(readPtrAsTextBytes(dval.ptr));
-          }
-          if (dval.which === "anyPointer" && !dval.ptr.isNull) {
-            return DynamicValueReader.fromTextBytes(readPtrAsTextBytes(dval.ptr));
-          }
-          return DynamicValueReader.fromText("");
-        }
-        return DynamicValueReader.fromTextBytes(readPtrAsTextBytes(p));
+        const textDefault = (): Uint8Array =>
+          dval.which === "text" || (dval.which === "anyPointer" && !dval.ptr.isNull)
+            ? readPtrAsTextBytes(dval.ptr)
+            : new Uint8Array(0);
+        if (p.isNull) return DynamicValueReader.fromTextBytes(textDefault());
+        return DynamicValueReader.fromTextBytes(readPtrAsTextBytes(p, textDefault));
       }
       case TypeKind.Data: {
         const p = slotPtr("data");
@@ -2281,11 +2284,12 @@ export class DynamicListReader implements Iterable<DynamicValueReader> {
       "expected list or null pointer",
     );
     this.schema = schema;
-    this.ptr = ptr;
-    if (ptr.kind === PtrKind.List) {
-      const [bits, pointers] = expectedListShape(schema.getElementType().whichCode);
-      ptr.assertListCompat(bits, pointers);
-    }
+    const [bits, pointers] = expectedListShape(schema.getElementType().whichCode);
+    // With onRecoverable set a mismatch is reported and the list reads as empty.
+    this.ptr =
+      ptr.kind !== PtrKind.List || ptr.checkListCompat(bits, pointers)
+        ? ptr
+        : Ptr.nullPtr(ptr.msg, ptr.seg, 0, ptr.depth);
   }
 
   static empty(schema: ListSchema): DynamicListReader {

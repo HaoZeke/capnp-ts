@@ -36,6 +36,7 @@ import {
 } from "./halves.ts";
 import {
   CapnpError,
+  type CapnpErrorCode,
   DEFAULT_DEPTH_LIMIT,
   DEFAULT_TRAVERSAL_WORDS,
   ElemSize,
@@ -258,9 +259,10 @@ export class Message {
     }
     // C++ charges the root word in MessageReader::getRootInternal and again
     // in PointerReader::getRoot. Nesting limit 0 rejects this read.
+    if (elementSize === undefined) return resolvePtr(this, 0, 0, 0, 2, expected);
+    assertElementSize(elementSize);
     const p = resolvePtr(this, 0, 0, 0, 2, expected);
-    if (elementSize !== undefined) assertListOfSize(p, elementSize);
-    return p;
+    return listOfSize(this, p, elementSize) ? p : Ptr.nullPtr(this, 0, 0, 0);
   }
 
   /** Word count of segment `seg`. */
@@ -279,6 +281,17 @@ export class Message {
   recover(description: string, location: string): void {
     if (!this.onRecoverable) throw new CapnpError("KIND", description);
     this.onRecoverable({ description, location });
+  }
+
+  /**
+   * A schema mismatch that capnp-C++ reports through its exception callback
+   * before it reads the default. Passes it to `onRecoverable`, or throws it
+   * with `code` when there is no handler. `line` is the check in layout.c++.
+   */
+  recoverMismatch(code: CapnpErrorCode, description: string, line: number): void {
+    const handler = this.onRecoverable;
+    if (handler === undefined) throw new CapnpError(code, description);
+    handler({ description, location: `capnp/layout.c++:${line}` });
   }
 
   /** Re-frame segments into a stream buffer. */
@@ -569,10 +582,37 @@ function listPointerMessage(wireKind: number): string {
   );
 }
 
-function rejectUnlessList(expected: Expect | undefined, kind: number): void {
-  if (expected === "list" && kind !== WireKind.List) {
-    throw new CapnpError("KIND", listPointerMessage(kind));
+/** A struct, list, text or data read, which capnp-C++ recovers from a schema mismatch. */
+function isTypedRead(expected: Expect | undefined): expected is "struct" | "list" | "text" | "data" {
+  return expected === "struct" || expected === "list" || expected === "text" || expected === "data";
+}
+
+/**
+ * A pointer of `wireKind` where a typed read expected another kind. With
+ * `onRecoverable` set the read goes on with the default, as a null pointer.
+ */
+function kindMismatch(
+  m: Message,
+  seg: number,
+  word: number,
+  depth: number,
+  expected: "struct" | "list" | "text" | "data",
+  wireKind: number,
+): Ptr {
+  if (expected === "struct") {
+    m.recoverMismatch("KIND", nonStructPointerMessage(wireKind), 2198);
+  } else if (expected === "list") {
+    m.recoverMismatch("KIND", listPointerMessage(wireKind), 2289);
+  } else {
+    m.recoverMismatch("KIND", nonListBlobMessage(expected, wireKind), expected === "text" ? 2463 : 2523);
   }
+  return Ptr.nullPtr(m, seg, word, depth);
+}
+
+/** A list of another element size where text or data was expected. */
+function bytesMismatch(m: Message, seg: number, word: number, depth: number, blob: "text" | "data"): Ptr {
+  m.recoverMismatch("KIND", nonBytesBlobMessage(blob), blob === "text" ? 2468 : 2528);
+  return Ptr.nullPtr(m, seg, word, depth);
 }
 
 /** Bounds sentence for a list, matching the capnp-C++ read or copy path. */
@@ -751,10 +791,7 @@ function resolveWord(
     // followFars is one hop. A second far word is a non-struct/non-list pointer.
     // totalSize reports a far landing that is itself far as an unexpected far.
     if (fromFar) {
-      if (expected === "text" || expected === "data") {
-        throw new CapnpError("KIND", nonListBlobMessage(expected, kind));
-      }
-      rejectUnlessList(expected, kind);
+      if (isTypedRead(expected)) return kindMismatch(m, seg, word, depth, expected, kind);
       if (expected === "copy") throw new CapnpError("KIND", "Unexpected FAR pointer.");
       throw new CapnpError("KIND", nonStructPointerMessage(kind));
     }
@@ -783,12 +820,11 @@ function resolveWord(
       // C++ checks kind == FAR and does not reject a landing pad with the double-far bit set.
       assertFarPad(kindOf(pad));
       if (tagKind === WireKind.Struct) {
-        if (expected === "text" || expected === "data") {
-          throw new CapnpError("KIND", nonListBlobMessage(expected, WireKind.Struct));
-        }
         // Kind is checked before the struct body, so a huge data section
         // still reports the list mismatch.
-        rejectUnlessList(expected, WireKind.Struct);
+        if (expected === "text" || expected === "data" || expected === "list") {
+          return kindMismatch(m, cseg, coff, depth, expected, WireKind.Struct);
+        }
         if (expected === "any") enforceNesting(m, depth);
         const dwords = dwordsOf(tagHi);
         const pwords = pwordsOf(tagHi);
@@ -805,7 +841,10 @@ function resolveWord(
       }
       if (tagKind === WireKind.List) {
         if (expected === "struct") {
-          throw new CapnpError("KIND", nonStructPointerMessage(WireKind.List));
+          return kindMismatch(m, cseg, coff, depth, expected, WireKind.List);
+        }
+        if ((expected === "text" || expected === "data") && esizeOf(tagHi) !== ElemSize.Byte) {
+          return bytesMismatch(m, cseg, coff, depth, expected);
         }
         if (expected === "any" && esizeOf(tagHi) !== ElemSize.Byte) enforceNesting(m, depth);
         return finishList(m, cseg, coff, tagHi, depth, expected);
@@ -819,10 +858,7 @@ function resolveWord(
       if (expected === "copy") {
         throw new CapnpError("KIND", "Unexpected FAR pointer.");
       }
-      if (expected === "text" || expected === "data") {
-        throw new CapnpError("KIND", nonListBlobMessage(expected, tagKind));
-      }
-      rejectUnlessList(expected, tagKind);
+      if (isTypedRead(expected)) return kindMismatch(m, cseg, coff, depth, expected, tagKind);
       throw new CapnpError("KIND", nonStructPointerMessage(tagKind));
     }
     // tryGetSegment treats a missing or empty segment as absent.
@@ -835,10 +871,9 @@ function resolveWord(
     return resolveWord(m, tseg, toff, depth, true, expected);
   }
 
-  if ((expected === "text" || expected === "data") && kind !== WireKind.List) {
-    throw new CapnpError("KIND", nonListBlobMessage(expected, kind));
+  if ((expected === "text" || expected === "data" || expected === "list") && kind !== WireKind.List) {
+    return kindMismatch(m, seg, word, depth, expected, kind);
   }
-  rejectUnlessList(expected, kind);
 
   if (kind === WireKind.Struct) {
     if (expected === "any") enforceNesting(m, depth);
@@ -859,10 +894,10 @@ function resolveWord(
 
   if (kind === WireKind.List) {
     if (expected === "struct") {
-      throw new CapnpError("KIND", nonStructPointerMessage(WireKind.List));
+      return kindMismatch(m, seg, word, depth, expected, WireKind.List);
     }
     if ((expected === "text" || expected === "data") && esizeOf(hi) !== ElemSize.Byte) {
-      throw new CapnpError("KIND", nonBytesBlobMessage(expected));
+      return bytesMismatch(m, seg, word, depth, expected);
     }
     if (expected === "any" && esizeOf(hi) !== ElemSize.Byte) enforceNesting(m, depth);
     return finishList(m, seg, word + 1 + offsetOf(lo), hi, depth, expected);
@@ -884,13 +919,7 @@ function readCapPointer(
   depth: number,
   expected: Expect | undefined,
 ): Ptr {
-  if (expected === "struct") {
-    throw new CapnpError("KIND", nonStructPointerMessage(WireKind.Cap));
-  }
-  if (expected === "text" || expected === "data") {
-    throw new CapnpError("KIND", nonListBlobMessage(expected, WireKind.Cap));
-  }
-  rejectUnlessList(expected, WireKind.Cap);
+  if (isTypedRead(expected)) return kindMismatch(m, seg, word, depth, expected, WireKind.Cap);
   assertCapnp(lo === WireKind.Cap, "KIND", "Unknown pointer type.");
   return Ptr.cap(m, seg, word, idOf(hi), depth);
 }
@@ -1093,22 +1122,37 @@ function listCompatOk(list: Ptr, expectedBits: number, expectedPointers: number)
   return expectedBits <= listDataBits(esize) && expectedPointers <= (esize === ElemSize.Pointer ? 1 : 0);
 }
 
+/** Whether `list` passes the element-size check. A failure is reported to `m` as SCHEMA. */
+function listCompatible(m: Message, list: Ptr, expectedBits: number, expectedPointers: number): boolean {
+  if (listCompatOk(list, expectedBits, expectedPointers)) return true;
+  const failure = listCompatFailure(list, expectedBits, expectedPointers)!;
+  m.recoverMismatch("SCHEMA", failure.description, failure.line);
+  return false;
+}
+
 /**
- * Checks that `p` can be read as a list of `elementSize` (an `ElemSize`). A
- * null pointer or one that is not a list passes.
+ * Whether `p` can be read as a list of `elementSize` (an `ElemSize`). A null
+ * pointer or one that is not a list passes. A failure is reported to `m`.
  */
-function assertListOfSize(p: Ptr, elementSize: number): void {
+function listOfSize(m: Message, p: Ptr, elementSize: number): boolean {
+  if (p.kind !== PtrKind.List || p.esize === elementSize) return true;
+  const pointers = elementSize === ElemSize.Pointer ? 1 : 0;
+  return listCompatible(m, p, listDataBits(elementSize), pointers);
+}
+
+function assertElementSize(elementSize: number): void {
   assertCapnp(
     typeof elementSize === "number" && (elementSize & 7) === elementSize,
     "ARG",
     `element size ${String(elementSize)} is not an ElemSize`,
   );
-  if (p.kind !== PtrKind.List || p.esize === elementSize) return;
-  p.assertListCompat(listDataBits(elementSize), elementSize === ElemSize.Pointer ? 1 : 0);
 }
 
-/** Byte list as Text. The list must be non-empty and end with NUL. */
-export function decodeWireText(list: Ptr): string {
+/**
+ * Byte list as Text. The list must be non-empty and end with NUL. With
+ * `onRecoverable` set, a missing NUL is reported there and `dflt` is read.
+ */
+export function decodeWireText(list: Ptr, dflt = ""): string {
   if (list.kind !== PtrKind.List) {
     throw new CapnpError("KIND", nonListBlobMessage("text", resolvedWireKind(list)));
   }
@@ -1119,7 +1163,10 @@ export function decodeWireText(list: Ptr): string {
   const start = list.word * WORD_BYTES;
   const count = list.count;
   const last = count === 0 ? 0 : s.data[start + count - 1]!;
-  if (count === 0 || last !== 0) throw new CapnpError("TEXT", textNotNulMessage(count, last));
+  if (count === 0 || last !== 0) {
+    list.msg.recoverMismatch("TEXT", textNotNulMessage(count, last), count === 0 ? 2480 : 2487);
+    return dflt;
+  }
   return decodeUtf8(s.data, start, start + count - 1);
 }
 
@@ -1313,18 +1360,17 @@ export class Ptr {
    * Resolve struct pointer slot. Out-of-range → null.
    * `expected` checks the wire kind before the pointed-to object's bounds,
    * as capnp-C++ `readStructPointer` / `readTextPointer` do. `elementSize`
-   * (an `ElemSize`) is the element size a list read expects.
+   * (an `ElemSize`) is the element size a list read expects. With
+   * `onRecoverable` set, a pointer of the wrong kind or a list of another
+   * element size is reported there and reads as null, which is the empty
+   * default of a struct, list, text or data read.
    */
   getP(
     ptrIndex: number,
     expected?: "struct" | "text" | "data" | "copy" | "list" | "any",
     elementSize?: number,
   ): Ptr {
-    if (elementSize !== undefined) {
-      const p = this.getP(ptrIndex, expected);
-      assertListOfSize(p, elementSize);
-      return p;
-    }
+    if (elementSize !== undefined) assertElementSize(elementSize);
     // A null struct reads as empty: every pointer slot is null, and getters
     // then return the schema default. A list or capability still mismatches.
     if (this.kind === PtrKind.Null) {
@@ -1335,7 +1381,7 @@ export class Ptr {
       return Ptr.nullPtr(this.msg, this.seg, 0, this.depth);
     }
     // Nesting budget continues from this handle — never restart at depthLimit.
-    return resolvePtr(
+    const p = resolvePtr(
       this.msg,
       this.seg,
       this.word + this.dwords + ptrIndex,
@@ -1343,6 +1389,8 @@ export class Ptr {
       0,
       expected,
     );
+    if (elementSize === undefined || listOfSize(this.msg, p, elementSize)) return p;
+    return Ptr.nullPtr(this.msg, this.seg, 0, this.depth);
   }
 
   /** AnyPointer field. A byte blob spends nothing; a struct or list still does. */
@@ -1371,13 +1419,21 @@ export class Ptr {
    * C++ `readListPointer`, with the same null and out-of-range rules. This
    * reader holds on to the list, so a loop over the `...At` function of a
    * generated module follows the pointer and charges the words once.
-   * `elementSize` (an `ElemSize`) is the element size the read expects.
+   * `elementSize` (an `ElemSize`) is the element size the read expects. With
+   * `onRecoverable` set, a pointer that is not a list or a list of another
+   * element size is reported there and `fallback` is read instead.
    */
   readListPointer(index: number, fallback: Ptr | null = null, elementSize?: number): Ptr {
     if (elementSize !== undefined) {
+      assertElementSize(elementSize);
       const list = this.readListPointer(index, fallback);
-      assertListOfSize(list, elementSize);
-      return list;
+      if (listOfSize(this.msg, list, elementSize)) return list;
+      // A default that fails the check is not read again, as in C++.
+      if (list.msg !== this.msg) return Ptr.nullPtr(this.msg, this.seg, 0, OPEN_DEPTH);
+      const dflt = this.finishDefault(fallback, this.depth < 0);
+      return dflt.kind === PtrKind.Null || listOfSize(this.msg, dflt, elementSize)
+        ? dflt
+        : Ptr.nullPtr(this.msg, this.seg, 0, OPEN_DEPTH);
     }
     const word = this.word + this.dwords + index;
     let entry = this.kept;
@@ -1431,7 +1487,10 @@ export class Ptr {
     if ((loOf(data, wordIndex) | hiOf(data, wordIndex)) === 0) {
       return this.finishDefault(fallback, this.depth < 0);
     }
-    return resolveWord(this.msg, this.seg, wordIndex, this.childDepth(), false, expected);
+    const p = resolveWord(this.msg, this.seg, wordIndex, this.childDepth(), false, expected);
+    // A non-zero word resolves to null only after a reported kind mismatch.
+    if (p.kind === PtrKind.Null) return this.finishDefault(fallback, this.depth < 0);
+    return p;
   }
 
   /** `open` is C++ nestingLimit 0x7fffffff, applied before the check. */
@@ -1510,7 +1569,7 @@ export class Ptr {
     if (list.esize !== ElemSize.Byte) {
       throw new CapnpError("KIND", nonBytesBlobMessage("text"));
     }
-    return decodeWireText(list);
+    return decodeWireText(list, dflt);
   }
 
   getData(ptrIndex: number, dflt: Uint8Array = EMPTY_DATA): Uint8Array {
@@ -1578,9 +1637,9 @@ export class Ptr {
     elementSize?: number,
   ): Ptr {
     if (elementSize !== undefined) {
+      assertElementSize(elementSize);
       const p = this.listGetPointerElement(index, expected);
-      assertListOfSize(p, elementSize);
-      return p;
+      return listOfSize(this.msg, p, elementSize) ? p : Ptr.nullPtr(this.msg, this.seg, 0, p.depth);
     }
     assertCapnp(this.kind === PtrKind.List, "KIND", "expected a list");
     const i = this.elementIndex(index);
@@ -1638,10 +1697,12 @@ export class Ptr {
     // encoding.html: "any element size (except C = 1, i.e. 1-bit) may be
     // decoded as a struct list". List(Void) upgrades to a zero-size struct.
     if (this.esize === ElemSize.Bit) {
-      throw new CapnpError(
+      this.msg.recoverMismatch(
         "SCHEMA",
         "Found bit list where struct list was expected; upgrading boolean lists to structs is no longer supported.",
+        2407,
       );
+      return Ptr.nullPtr(this.msg, this.seg, 0, depth);
     }
     if (this.esize === ElemSize.Void) {
       return Ptr.struct(this.msg, this.seg, this.word, 0, 0, depth);
@@ -1662,7 +1723,7 @@ export class Ptr {
     assertCapnp(this.kind === PtrKind.List, "KIND");
     assertCapnp(index >= 0, "BOUNDS");
     // List(Text) is a pointer list. C++ rejects data lists and data-only structs.
-    this.assertListCompat(0, 1);
+    if (!this.checkListCompat(0, 1)) return "";
     const elem = this.listGetPointerElement(index, "text");
     if (elem.kind === PtrKind.Null) return "";
     if (elem.kind === PtrKind.List && elem.esize === ElemSize.Byte) return decodeWireText(elem);
@@ -1681,11 +1742,23 @@ export class Ptr {
   }
 
   /**
+   * The check of `assertListCompat`. With `onRecoverable` set a mismatch is
+   * reported there and the result is false, where capnp-C++ reads an empty
+   * list. Without a handler it throws SCHEMA.
+   */
+  checkListCompat(expectedBits: number, expectedPointers: number): boolean {
+    if (listCompatOk(this, expectedBits, expectedPointers)) return true;
+    const failure = listCompatFailure(this, expectedBits, expectedPointers)!;
+    this.msg.recoverMismatch("SCHEMA", failure.description, failure.line);
+    return false;
+  }
+
+  /**
    * Byte in the segment of data element `index` for a reader that expects
    * `expectedBits`, or -1 past the end or when this is not a list. A wider
    * element is read from its low-order bytes, a struct element from its first
    * data word. A negative index is BOUNDS. A mismatched element size is SCHEMA
-   * even past the end.
+   * even past the end, or -1 once it is reported to `onRecoverable`.
    */
   private elementAt(index: number, expectedBits: number): number {
     if (this.kind !== PtrKind.List) return -1;
@@ -1693,7 +1766,7 @@ export class Ptr {
     const esize = this.esize;
     // A data list of 2 << esize bits per element passes the check at once.
     const wideData = esize >= ElemSize.Byte && esize <= ElemSize.EightBytes && 2 << esize >= expectedBits;
-    if (!wideData) this.assertListCompat(expectedBits, 0);
+    if (!wideData && !this.checkListCompat(expectedBits, 0)) return -1;
     if (index >= this.count) return -1;
     const step = esize === ElemSize.Composite ? this.stepWords * WORD_BYTES : (2 << esize) / 8;
     return this.word * WORD_BYTES + Math.floor(index) * step;
@@ -1774,7 +1847,7 @@ export class Ptr {
     assertCapnp(index >= 0, "BOUNDS");
     // Bool-from-data is allowed: expected width is 1 bit, so any wider data
     // list passes. Bool-to-data, void, pointer, and struct lists throw.
-    this.assertListCompat(1, 0);
+    if (!this.checkListCompat(1, 0)) return dflt;
     if (index >= this.count) return dflt;
     // C++ ListReader::getDataElement<bool> ignores step. The result is the
     // first `count` packed bits of the data area.
@@ -1818,7 +1891,7 @@ export class Ptr {
   listCopyBool(dest: Uint8Array, destIndex = 0): number {
     if (this.kind !== PtrKind.List) return 0;
     assertCapnp(Number.isInteger(destIndex) && destIndex >= 0 && destIndex <= dest.length, "BOUNDS");
-    this.assertListCompat(1, 0);
+    if (!this.checkListCompat(1, 0)) return 0;
     const n = Math.min(this.count, dest.length - destIndex);
     const buf = this.bytes();
     const base = this.word * WORD_BYTES;
@@ -1838,7 +1911,7 @@ export class Ptr {
   ): number {
     if (this.kind !== PtrKind.List) return 0;
     assertCapnp(Number.isInteger(destIndex) && destIndex >= 0 && destIndex <= dest.length, "BOUNDS");
-    this.assertListCompat(expectedBits, 0);
+    if (!this.checkListCompat(expectedBits, 0)) return 0;
     const n = Math.min(this.count, dest.length - destIndex);
     if (n === 0) return 0;
     const buf = this.bytes();

@@ -594,6 +594,11 @@ readWord(seg: number, word: number): bigint
 recover(description: string, location: string): void
 #+end_src
 
+***** capnp.Message.recoverMismatch
+#+begin_src text
+recoverMismatch(code: CapnpErrorCode, description: string, line: number): void
+#+end_src
+
 ***** capnp.Message.copyFlat
 #+begin_src text
 copyFlat(): Uint8Array
@@ -621,7 +626,7 @@ pointerFieldIsNull(m: Message, seg: number, word: number): boolean
 
 **** capnp.decodeWireText
 #+begin_src text
-decodeWireText(list: Ptr): string
+decodeWireText(list: Ptr, dflt?: string): string
 #+end_src
 
 **** capnp.Ptr
@@ -832,6 +837,11 @@ listGetText(index: number): string
 ***** capnp.Ptr.assertListCompat
 #+begin_src text
 assertListCompat(expectedBits: number, expectedPointers: number): void
+#+end_src
+
+***** capnp.Ptr.checkListCompat
+#+begin_src text
+checkListCompat(expectedBits: number, expectedPointers: number): boolean
 #+end_src
 
 ***** capnp.Ptr.listGetU8
@@ -1112,6 +1122,11 @@ listGetText(index: number): string
 ***** capnp.CapnpPointer.assertListCompat
 #+begin_src text
 assertListCompat(expectedBits: number, expectedPointers: number): void
+#+end_src
+
+***** capnp.CapnpPointer.checkListCompat
+#+begin_src text
+checkListCompat(expectedBits: number, expectedPointers: number): boolean
 #+end_src
 
 ***** capnp.CapnpPointer.listGetU8
