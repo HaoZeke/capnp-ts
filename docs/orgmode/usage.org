@@ -284,7 +284,7 @@ console.log(`${flat.length} ${packed.length} ${canonical.length}`);
 #+end_src
 
 The process prints =24 6 16=.
-AddressBook goldens in =packages/runtime/test/golden/= give the same bytes as Cap'n Proto C++ 1.4.0 for packed frames. They do the same for canonical frames.
+AddressBook goldens in =packages/runtime/test/golden/= give the same bytes as Cap'n Proto C++ 1.6.1 for packed frames. They do the same for canonical frames.
 A builder's own segment layout is a semantic match until you canonicalize it.
 
 * Dynamic reflection
@@ -437,4 +437,4 @@ A two-party connection is the default.
 Pass a =Vat= when the connection should participate in three-party handoff.
 The [[file:rpc.org][RPC]] page is the how-to for pipelining, cancellation, streaming, membranes, persistence, and three-party handoff.
 Its samples are =examples/guide/rpc-pipeline.ts=, =rpc-cancel.ts=, =rpc-stream.ts=, =rpc-membrane.ts=, =rpc-save.ts=, =rpc-restore.ts=, =rpc-tail.ts=, =rpc-tcp.ts=, =rpc-handoff.ts=, and =rpc-join.ts=.
-Live calls against a Cap'n Proto C++ 1.4.0 peer run from =interop/run_rpc_interop.sh= after =pixi run build-peer=.
+Live calls against a Cap'n Proto C++ 1.6.1 peer run from =interop/run_rpc_interop.sh= after =pixi run build-peer=.

@@ -44,21 +44,21 @@ Each script is =tsup= and writes =dist/=.
 Inside this workspace, =import { Message, MessageBuilder } from "@haozeke/capnp"= resolves through the workspace link.
 Bun does the same for =@haozeke/capnp-rpc=.
 
-* Cap'n Proto 1.4.0
+* Cap'n Proto 1.6.1
 
-Schema compilation needs the =capnp= binary from Cap'n Proto 1.4.0.
+Schema compilation needs the =capnp= binary from Cap'n Proto 1.6.1.
 =scripts/install-capnproto.sh= builds that release.
 A prefix that already contains =bin/capnp= is left in place.
-The default prefix is =~/.local/capnproto-1.4.0=.
-=pixi.toml= pins the 1.4 line when you use Pixi.
+The default prefix is =~/.local/capnproto-1.6.1=.
+=pixi.toml= pins the 1.6 line when you use Pixi.
 
 #+begin_src sh
 bash scripts/install-capnproto.sh
-export PATH="$HOME/.local/capnproto-1.4.0/bin:$PATH"
+export PATH="$HOME/.local/capnproto-1.6.1/bin:$PATH"
 capnp --version
 #+end_src
 
-=capnp --version= prints =Cap'n Proto version 1.4.0=.
+=capnp --version= prints =Cap'n Proto version 1.6.1=.
 
 * The schema
 

@@ -10,8 +10,8 @@
 | schema | Sample schemas shared with the golden scripts |
 | examples/guide | Runnable samples for the guides |
 | examples/pi-admit-harness | AddressBook reader used as a small application |
-| interop | Cap'n Proto C++ 1.4.0 peer and the scripts that call it. Also the comparison with =c-capnproto= |
-| scripts | Fixture regen and release checks. Also the Cap'n Proto 1.4.0 installer |
+| interop | Cap'n Proto C++ 1.6.1 peer and the scripts that call it. Also the comparison with =c-capnproto= |
+| scripts | Fixture regen and release checks. Also the Cap'n Proto 1.6.1 installer |
 | docs/orgmode | Manual sources. The site exports them to =docs/source/*.rst= |
 | docs/newsfragments | Towncrier fragments |
 
@@ -27,12 +27,12 @@ $ bun install
 $ bun run build
 $ bun run typecheck
 $ bash scripts/install-capnproto.sh
-$ export PATH="$HOME/.local/capnproto-1.4.0/bin:$PATH"
+$ export PATH="$HOME/.local/capnproto-1.6.1/bin:$PATH"
 $ bun run test
 #+end_src
 
 =bun run test= is the local suite: build, then =bun test --timeout 10000= on the 3 packages.
-The rpc suite compiles 2 Cap'n Proto 1.4.0 peers.
+The rpc suite compiles 2 Cap'n Proto 1.6.1 peers.
 Those tests take the library prefix from =which capnp=.
 The echo vat sets =LD_LIBRARY_PATH= from that prefix.
 The unix peer sets =PKG_CONFIG_PATH= and =LD_LIBRARY_PATH= from that prefix.
@@ -40,7 +40,7 @@ The unix peer sets =PKG_CONFIG_PATH= and =LD_LIBRARY_PATH= from that prefix.
 When =capnp= is missing and the echo vat binary is not already built, the echo vat test throws =capnp is not on PATH=.
 When =capnp= is missing and the echo vat binary is already built, the echo vat test leaves =LD_LIBRARY_PATH= as it is.
 The CI workflow =.github/workflows/ci.yml= also runs =bun test --timeout 10000= with no path filter, so =packages/runtime/test/guide.test.ts= runs there.
-That workflow installs Cap'n Proto 1.4.0.
+That workflow installs Cap'n Proto 1.6.1.
 The CI workflow builds a pycapnp 2.2.4 virtualenv. It sets =CAPNP_REQUIRE_PYCAPNP=1=.
 
 Golden bytes stay aligned with the compiler:
@@ -60,7 +60,7 @@ $ bash scripts/gen-bindings.sh --check
 =--check= regenerates into a scratch directory and compares.
 =bash scripts/gen-sample-fixtures.sh= without =--check= rewrites =packages/runtime/test/golden/=.
 =bash scripts/gen-bindings.sh= without =--check= rewrites the generated modules.
-All three need =capnp= 1.4.0 on =PATH=.
+All three need =capnp= 1.6.1 on =PATH=.
 
 Node 22.18 and newer runs a =.ts= file by removing its types.
 The sources and the generated modules hold only syntax that can be removed: no parameter properties, no =enum=, no =namespace= with values, and =import type= for a type.
@@ -110,7 +110,7 @@ A docs-only change still gets a =dev= fragment.
 =cog bump --auto= on =main= runs =scripts/bump-version.sh=. The version bump builds the changelog. It tags =v<version>=.
 =scripts/check-release-version.sh= checks that the version sites agree.
 A =v*= tag runs =.github/workflows/release.yml=.
-That workflow checks the commit is on =main=. The release workflow builds the tree and typechecks it. It runs the suite against Cap'n Proto C++ 1.4.0. It packs the npm tarballs. It publishes the GitHub release.
+That workflow checks the commit is on =main=. The release workflow builds the tree and typechecks it. It runs the suite against Cap'n Proto C++ 1.6.1. It packs the npm tarballs. It publishes the GitHub release.
 =scripts/try-install.ts= then runs the install commands of =README.md= in empty projects and loads the packages.
 The publish job uses npm trusted publishing.
 It requests an Actions OpenID Connect token, installs npm 12.2.3, and runs =npm publish= with provenance for each tarball.
