@@ -182,6 +182,27 @@ export interface AnnotationTargets {
 type BrandMap = ReadonlyMap<bigint, readonly Type[]>;
 const EMPTY_BRAND: BrandMap = new Map();
 
+/**
+ * Part of a node that C++ `SchemaLoader::load` does not read. It is decoded
+ * on first use, so a damaged part fails there and not at load.
+ */
+class Lazy<T> {
+  private value: T | undefined;
+  private decode: (() => T) | null;
+
+  constructor(decode: () => T) {
+    this.decode = decode;
+  }
+
+  get(): T {
+    if (this.decode !== null) {
+      this.value = this.decode();
+      this.decode = null;
+    }
+    return this.value as T;
+  }
+}
+
 interface RawAnnotationRecord {
   readonly id: bigint;
   readonly value: SchemaValue;
@@ -201,7 +222,7 @@ interface RawFieldRecord {
   readonly defaultValue: SchemaValue;
   readonly hadExplicitDefault: boolean;
   readonly explicitOrdinal: number | null;
-  readonly annotations: readonly RawAnnotationRecord[];
+  readonly annotations: Lazy<readonly RawAnnotationRecord[]>;
 }
 
 interface RawEnumerantRecord {
@@ -209,7 +230,7 @@ interface RawEnumerantRecord {
   readonly name: string;
   readonly ordinal: number;
   readonly codeOrder: number;
-  readonly annotations: readonly RawAnnotationRecord[];
+  readonly annotations: Lazy<readonly RawAnnotationRecord[]>;
 }
 
 interface RawSuperclassRecord {
@@ -222,12 +243,12 @@ interface RawMethodRecord {
   readonly name: string;
   readonly ordinal: number;
   readonly codeOrder: number;
-  readonly implicitParameters: readonly string[];
+  readonly implicitParameters: Lazy<readonly string[]>;
   readonly paramStructType: bigint;
   readonly paramBrandPtr: Ptr;
   readonly resultStructType: bigint;
   readonly resultBrandPtr: Ptr;
-  readonly annotations: readonly RawAnnotationRecord[];
+  readonly annotations: Lazy<readonly RawAnnotationRecord[]>;
 }
 
 interface RawNodeRecord {
@@ -239,9 +260,10 @@ interface RawNodeRecord {
   readonly which: SchemaNodeWhich;
   readonly whichTag: number;
   readonly isGeneric: boolean;
-  readonly parameters: readonly string[];
-  readonly nestedNodes: readonly NestedNodeInfo[];
-  readonly annotations: readonly RawAnnotationRecord[];
+  readonly parameterCount: number;
+  readonly parameters: Lazy<readonly string[]>;
+  readonly nestedNodes: Lazy<readonly NestedNodeInfo[]>;
+  readonly annotations: Lazy<readonly RawAnnotationRecord[]>;
   readonly dataWordCount: number;
   readonly pointerCount: number;
   readonly preferredListEncoding: number;
@@ -311,10 +333,29 @@ function decodeSchemaValue(v: Ptr): SchemaValue {
         value: v.getF64(8),
         rawBits: v.getU64(8),
       };
-    case TypeKind.Text:
-      return { which: "text", value: v.getText(0), ptr: v.getP(0) };
-    case TypeKind.Data:
-      return { which: "data", value: v.getData(0), ptr: v.getP(0) };
+    // C++ load checks only the tag of a Text or Data value, not its bytes.
+    case TypeKind.Text: {
+      let text: string | undefined;
+      return {
+        which: "text",
+        get value() {
+          text ??= v.getText(0);
+          return text;
+        },
+        ptr: v.getP(0),
+      };
+    }
+    case TypeKind.Data: {
+      let data: Uint8Array | undefined;
+      return {
+        which: "data",
+        get value() {
+          data ??= v.getData(0);
+          return data;
+        },
+        ptr: v.getP(0),
+      };
+    }
     case TypeKind.List:
       return { which: "list", ptr: v.getP(0) };
     case TypeKind.Enum:
@@ -345,16 +386,47 @@ function decodeAnnotations(list: Ptr): RawAnnotationRecord[] {
   return out;
 }
 
+function lazyAnnotations(owner: Ptr, index: number): Lazy<readonly RawAnnotationRecord[]> {
+  return new Lazy(() => decodeAnnotations(owner.getP(index)));
+}
+
+/**
+ * C++ `readListPointer` for a struct list: a non-list pointer and a bit list
+ * throw. Elements are read with `listGetStruct`, which views any other
+ * element size as a struct.
+ */
+function readStructList(owner: Ptr, index: number): Ptr {
+  const list = owner.getP(index, "list");
+  if (list.kind === PtrKind.List) list.assertListCompat(0, 0);
+  return list;
+}
+
 function decodeParameters(list: Ptr): string[] {
-  if (list.kind !== PtrKind.List) return [];
   const out: string[] = [];
-  for (let i = 0; i < list.listLen(); i++) {
-    const p = list.listGetP(i);
-    out.push(p.kind === PtrKind.Struct ? p.getText(0) : "");
-  }
+  for (let i = 0; i < list.listLen(); i++) out.push(list.listGetStruct(i).getText(0));
   return out;
 }
 
+function decodeNestedNodes(list: Ptr): NestedNodeInfo[] {
+  const nestedNodes: NestedNodeInfo[] = [];
+  if (list.kind !== PtrKind.List) return nestedNodes;
+  for (let i = 0; i < list.listLen(); i++) {
+    const nn = list.listGetP(i);
+    if (nn.kind !== PtrKind.Struct) continue;
+    nestedNodes.push({
+      name: nn.getText(0),
+      id: nn.getU64(0),
+    });
+  }
+  return nestedNodes;
+}
+
+/**
+ * Decode a node the way C++ `SchemaLoader::load` reads it: the parts its
+ * Validator reads are read here with the C++ pointer kind checks, and the
+ * parts it does not read (nested nodes, annotations, parameter names, the
+ * bytes of a Text or Data value) are decoded on first use.
+ */
 function decodeRawNode(n: Ptr): RawNodeRecord {
   assertCapnp(n.kind === PtrKind.Struct, "KIND", "schema Node is not a struct");
   const id = n.getU64(0);
@@ -365,21 +437,11 @@ function decodeRawNode(n: Ptr): RawNodeRecord {
   const scopeId = n.getU64(16);
   const isGeneric = n.getBool(288);
 
-  const nestedList = n.getP(1);
-  const nestedNodes: NestedNodeInfo[] = [];
-  if (nestedList.kind === PtrKind.List) {
-    for (let i = 0; i < nestedList.listLen(); i++) {
-      const nn = nestedList.listGetP(i);
-      if (nn.kind !== PtrKind.Struct) continue;
-      nestedNodes.push({
-        name: nn.getText(0),
-        id: nn.getU64(0),
-      });
-    }
-  }
-
-  const annotations = decodeAnnotations(n.getP(2));
-  const parameters = decodeParameters(n.getP(5));
+  const nestedNodes = new Lazy(() => decodeNestedNodes(n.getP(1)));
+  const annotations = lazyAnnotations(n, 2);
+  const parameterList = readStructList(n, 5);
+  const parameterCount = parameterList.listLen();
+  const parameters = new Lazy(() => decodeParameters(parameterList));
 
   let dataWordCount = 0;
   let pointerCount = 0;
@@ -403,101 +465,91 @@ function decodeRawNode(n: Ptr): RawNodeRecord {
     isGroup = n.getBool(224);
     discriminantCount = n.getU16(30);
     discriminantOffset = n.getU32(32) >>> 0;
-    const flist = n.getP(3);
-    if (flist.kind === PtrKind.List) {
-      for (let i = 0; i < flist.listLen(); i++) {
-        const f = flist.listGetP(i);
-        if (f.kind !== PtrKind.Struct) continue;
-        const fWhich = f.getU16(8);
-        const ordWhich = f.getU16(10);
-        const explicitOrdinal = ordWhich === 1 ? f.getU16(12) : null;
-        const discriminantValue = f.getU16(2, NO_DISCRIMINANT);
-        if (fWhich === 1) {
-          fields.push({
-            proto: f,
-            name: f.getText(0),
-            index: i,
-            codeOrder: f.getU16(0),
-            discriminantValue,
-            kind: "group",
-            offset: 0,
-            typePtr: null,
-            groupTypeId: f.getU64(16),
-            defaultValue: { which: "void" },
-            hadExplicitDefault: false,
-            explicitOrdinal,
-            annotations: decodeAnnotations(f.getP(1)),
-          });
-        } else {
-          fields.push({
-            proto: f,
-            name: f.getText(0),
-            index: i,
-            codeOrder: f.getU16(0),
-            discriminantValue,
-            kind: "slot",
-            offset: f.getU32(4) >>> 0,
-            typePtr: f.getP(2),
-            groupTypeId: 0n,
-            defaultValue: decodeSchemaValue(f.getP(3)),
-            hadExplicitDefault: f.getBool(128),
-            explicitOrdinal,
-            annotations: decodeAnnotations(f.getP(1)),
-          });
-        }
+    const flist = readStructList(n, 3);
+    for (let i = 0; i < flist.listLen(); i++) {
+      const f = flist.listGetStruct(i);
+      const fWhich = f.getU16(8);
+      const ordWhich = f.getU16(10);
+      const explicitOrdinal = ordWhich === 1 ? f.getU16(12) : null;
+      const discriminantValue = f.getU16(2, NO_DISCRIMINANT);
+      if (fWhich === 1) {
+        fields.push({
+          proto: f,
+          name: f.getText(0),
+          index: i,
+          codeOrder: f.getU16(0),
+          discriminantValue,
+          kind: "group",
+          offset: 0,
+          typePtr: null,
+          groupTypeId: f.getU64(16),
+          defaultValue: { which: "void" },
+          hadExplicitDefault: false,
+          explicitOrdinal,
+          annotations: lazyAnnotations(f, 1),
+        });
+      } else {
+        // C++ reads the slot of a slot field only; a field of an unknown kind is skipped.
+        const expect = fWhich === 0 ? "struct" : undefined;
+        fields.push({
+          proto: f,
+          name: f.getText(0),
+          index: i,
+          codeOrder: f.getU16(0),
+          discriminantValue,
+          kind: "slot",
+          offset: f.getU32(4) >>> 0,
+          typePtr: f.getP(2, expect),
+          groupTypeId: 0n,
+          defaultValue: decodeSchemaValue(f.getP(3, expect)),
+          hadExplicitDefault: f.getBool(128),
+          explicitOrdinal,
+          annotations: lazyAnnotations(f, 1),
+        });
       }
     }
   } else if (which === "enum") {
-    const elist = n.getP(3);
-    if (elist.kind === PtrKind.List) {
-      for (let i = 0; i < elist.listLen(); i++) {
-        const e = elist.listGetP(i);
-        if (e.kind !== PtrKind.Struct) continue;
-        enumerants.push({
-          proto: e,
-          name: e.getText(0),
-          ordinal: i,
-          codeOrder: e.getU16(0),
-          annotations: decodeAnnotations(e.getP(1)),
-        });
-      }
+    const elist = readStructList(n, 3);
+    for (let i = 0; i < elist.listLen(); i++) {
+      const e = elist.listGetStruct(i);
+      enumerants.push({
+        proto: e,
+        name: e.getText(0),
+        ordinal: i,
+        codeOrder: e.getU16(0),
+        annotations: lazyAnnotations(e, 1),
+      });
     }
   } else if (which === "interface") {
-    const mlist = n.getP(3);
-    if (mlist.kind === PtrKind.List) {
-      for (let i = 0; i < mlist.listLen(); i++) {
-        const m = mlist.listGetP(i);
-        if (m.kind !== PtrKind.Struct) continue;
-        methods.push({
-          proto: m,
-          name: m.getText(0),
-          ordinal: i,
-          codeOrder: m.getU16(0),
-          implicitParameters: decodeParameters(m.getP(4)),
-          paramStructType: m.getU64(8),
-          paramBrandPtr: m.getP(2),
-          resultStructType: m.getU64(16),
-          resultBrandPtr: m.getP(3),
-          annotations: decodeAnnotations(m.getP(1)),
-        });
-      }
+    const slist = readStructList(n, 4);
+    for (let i = 0; i < slist.listLen(); i++) {
+      const sc = slist.listGetStruct(i);
+      superclasses.push({
+        id: sc.getU64(0),
+        brandPtr: sc.getP(0, "struct"),
+      });
     }
-    const slist = n.getP(4);
-    if (slist.kind === PtrKind.List) {
-      for (let i = 0; i < slist.listLen(); i++) {
-        const sc = slist.listGetP(i);
-        if (sc.kind !== PtrKind.Struct) continue;
-        superclasses.push({
-          id: sc.getU64(0),
-          brandPtr: sc.getP(0),
-        });
-      }
+    const mlist = readStructList(n, 3);
+    for (let i = 0; i < mlist.listLen(); i++) {
+      const m = mlist.listGetStruct(i);
+      methods.push({
+        proto: m,
+        name: m.getText(0),
+        ordinal: i,
+        codeOrder: m.getU16(0),
+        implicitParameters: new Lazy(() => decodeParameters(readStructList(m, 4))),
+        paramStructType: m.getU64(8),
+        paramBrandPtr: m.getP(2, "struct"),
+        resultStructType: m.getU64(16),
+        resultBrandPtr: m.getP(3, "struct"),
+        annotations: lazyAnnotations(m, 1),
+      });
     }
   } else if (which === "const") {
-    constTypePtr = n.getP(3);
-    constValue = decodeSchemaValue(n.getP(4));
+    constTypePtr = n.getP(3, "struct");
+    constValue = decodeSchemaValue(n.getP(4, "struct"));
   } else if (which === "annotation") {
-    annotationTypePtr = n.getP(3);
+    annotationTypePtr = n.getP(3, "struct");
     annotationTargets = {
       file: n.getBool(112),
       const: n.getBool(113),
@@ -523,6 +575,7 @@ function decodeRawNode(n: Ptr): RawNodeRecord {
     which,
     whichTag,
     isGeneric,
+    parameterCount,
     parameters,
     nestedNodes,
     annotations,
@@ -607,6 +660,81 @@ type GroupSizer = (
   dataWordCount: number,
   pointerCount: number,
 ) => void;
+
+/**
+ * The checks of C++ `totalSize` and `copyPointer` over every pointer below
+ * `node`: bounds, far pointers, pointer kinds and the nesting limit. The
+ * words are charged once, as the copy charges them.
+ */
+function assertNodeCopies(node: Ptr): void {
+  const walk = { badCap: false };
+  assertSlotCopies(node, walk);
+  // totalSize accepts a capability. The copy that follows needs it in the cap table.
+  if (walk.badCap) {
+    throw new CapnpError("KIND", "Message contained invalid capability pointer.");
+  }
+}
+
+/** Walk the pointer slots of struct `p`. C++ skips a null word before any check. */
+function assertSlotCopies(p: Ptr, walk: { badCap: boolean }): void {
+  const data = p.msg.segs[p.seg]!.data;
+  const first = p.word + p.dwords;
+  for (let k = 0; k < p.pwords; k++) {
+    if (!isNullWord(data, first + k)) assertCopies(p.getP(k, "copy"), walk);
+  }
+}
+
+function isNullWord(data: Uint8Array, word: number): boolean {
+  const at = word * 8;
+  return (
+    (data[at]! | data[at + 1]! | data[at + 2]! | data[at + 3]! |
+      data[at + 4]! | data[at + 5]! | data[at + 6]! | data[at + 7]!) === 0
+  );
+}
+
+function assertCopies(p: Ptr, walk: { badCap: boolean }): void {
+  if (p.kind === PtrKind.Struct) {
+    assertSlotCopies(p, walk);
+  } else if (p.kind === PtrKind.List) {
+    if (p.esize === ElemSize.Pointer) {
+      const data = p.msg.segs[p.seg]!.data;
+      for (let i = 0; i < p.count; i++) {
+        if (!isNullWord(data, p.word + i)) assertCopies(p.listGetP(i, "copy"), walk);
+      }
+    } else if (p.esize === ElemSize.Composite && p.pwords > 0) {
+      for (let i = 0; i < p.count; i++) {
+        // Element pointers sit at the list's own level, without the element check.
+        const el = Ptr.struct(p.msg, p.seg, p.word + i * p.stepWords, p.dwords, p.pwords, p.depth);
+        assertSlotCopies(el, walk);
+      }
+    }
+  } else if (p.kind === PtrKind.Cap) {
+    const slots = p.msg.capSlots;
+    if (slots === null || p.count < 0 || p.count >= slots.length || slots[p.count] == null) {
+      walk.badCap = true;
+    }
+  }
+}
+
+const uncheckedViews = new WeakMap<Message, Message>();
+
+/** The node over its segments with no nesting or traversal limit, as C++ reads its copy. */
+function uncheckedNode(node: Ptr): Ptr {
+  if (node.bodyByte !== 0 || node.dataBits !== 0) return node;
+  let view = uncheckedViews.get(node.msg);
+  if (!view) {
+    view = Message.fromSegments(
+      node.msg.segs.map((s) => ({ data: s.data, words: s.words })),
+      {
+        depthLimit: 0x7fffffff,
+        traversalWords: Number.POSITIVE_INFINITY,
+        segmentLimit: node.msg.segs.length,
+      },
+    );
+    uncheckedViews.set(node.msg, view);
+  }
+  return Ptr.struct(view, node.seg, node.word, node.dwords, node.pwords, -1);
+}
 
 /** Copy a decoded node onto the record Schema objects already reference. */
 function overwriteRaw(target: RawNodeRecord, source: RawNodeRecord): void {
@@ -727,21 +855,17 @@ function assertBrand(
   onUnknown: UnknownKind,
 ): void {
   if (!brandPtr || brandPtr.kind !== PtrKind.Struct) return;
-  const scopes = brandPtr.getP(0);
-  if (scopes.kind !== PtrKind.List) return;
+  const scopes = readStructList(brandPtr, 0);
   for (let i = 0; i < scopes.listLen(); i++) {
-    const scope = scopes.listGetP(i);
-    if (scope.kind !== PtrKind.Struct) continue;
+    const scope = scopes.listGetStruct(i);
     // Brand.Scope: bind = 0, inherit = 1. Other tags are not errors.
     if (scope.getU16(8) !== 0) continue;
-    const bindings = scope.getP(0);
-    if (bindings.kind !== PtrKind.List) continue;
+    const bindings = readStructList(scope, 0);
     for (let j = 0; j < bindings.listLen(); j++) {
-      const binding = bindings.listGetP(j);
-      if (binding.kind !== PtrKind.Struct) continue;
+      const binding = bindings.listGetStruct(j);
       // Brand.Binding: unbound = 0, type = 1.
       if (binding.getU16(0) !== 1) continue;
-      const typePtr = binding.getP(0);
+      const typePtr = binding.getP(0, "struct");
       assertSchemaType(typePtr, loaded, onUnknown);
       assertCapnp(
         isPointerTypeTag(unionTag(typePtr)),
@@ -762,18 +886,86 @@ function assertSchemaType(
   switch (tag) {
     case TypeKind.Struct:
       assertLoadedKind(loaded, typePtr.getU64(8), "struct", onUnknown);
-      assertBrand(typePtr.getP(0), loaded, onUnknown);
+      assertBrand(typePtr.getP(0, "struct"), loaded, onUnknown);
       break;
     case TypeKind.Enum:
       assertLoadedKind(loaded, typePtr.getU64(8), "enum", onUnknown);
-      assertBrand(typePtr.getP(0), loaded, onUnknown);
+      assertBrand(typePtr.getP(0, "struct"), loaded, onUnknown);
       break;
     case TypeKind.Interface:
       assertLoadedKind(loaded, typePtr.getU64(8), "interface", onUnknown);
-      assertBrand(typePtr.getP(0), loaded, onUnknown);
+      assertBrand(typePtr.getP(0, "struct"), loaded, onUnknown);
       break;
     case TypeKind.List:
-      assertSchemaType(typePtr.getP(0), loaded, onUnknown);
+      assertSchemaType(typePtr.getP(0, "struct"), loaded, onUnknown);
+      break;
+    default:
+      break;
+  }
+}
+
+const UNREACHABLE = "Supposedly-unreachable branch executed.";
+
+/**
+ * Type walk of C++ `makeDep`, which runs after validation when the node is
+ * stored. A type tag or AnyPointer kind outside its switch is unreachable
+ * there, although the Validator accepts it.
+ */
+function assertDepType(typePtr: Ptr): void {
+  let type = typePtr;
+  for (;;) {
+    const tag = type.getU16(0);
+    if (tag <= TypeKind.Data) return;
+    switch (tag) {
+      case TypeKind.List:
+        type = type.getP(0, "struct");
+        continue;
+      case TypeKind.Enum:
+      case TypeKind.Struct:
+      case TypeKind.Interface:
+        assertDepBrand(type.getP(0, "struct"));
+        return;
+      case TypeKind.AnyPointer:
+        // AnyPointer: unconstrained = 0, parameter = 1, implicitMethodParameter = 2.
+        assertCapnp(type.getU16(8) <= 2, "SCHEMA", UNREACHABLE);
+        return;
+      default:
+        throw new CapnpError("SCHEMA", UNREACHABLE);
+    }
+  }
+}
+
+/** C++ `makeBranded` reads the type of every bound binding. */
+function assertDepBrand(brandPtr: Ptr): void {
+  const scopes = readStructList(brandPtr, 0);
+  for (let i = 0; i < scopes.listLen(); i++) {
+    const scope = scopes.listGetStruct(i);
+    if (scope.getU16(8) !== 0) continue;
+    const bindings = readStructList(scope, 0);
+    for (let j = 0; j < bindings.listLen(); j++) {
+      const binding = bindings.listGetStruct(j);
+      if (binding.getU16(0) === 1) assertDepType(binding.getP(0, "struct"));
+    }
+  }
+}
+
+/** The types C++ `makeBrandedDependencies` passes to `makeDep` for a node. */
+function assertNodeDeps(raw: RawNodeRecord): void {
+  switch (raw.which) {
+    case "const":
+      if (raw.constTypePtr) assertDepType(raw.constTypePtr);
+      break;
+    case "struct":
+      for (const field of raw.fields) {
+        if (field.typePtr && field.proto.getU16(8) === 0) assertDepType(field.typePtr);
+      }
+      break;
+    case "interface":
+      for (const superclass of raw.superclasses) assertDepBrand(superclass.brandPtr);
+      for (const method of raw.methods) {
+        assertDepBrand(method.paramBrandPtr);
+        assertDepBrand(method.resultBrandPtr);
+      }
       break;
     default:
       break;
@@ -862,7 +1054,7 @@ function assertStructNode(
     const fieldWhich = field.proto.getU16(8);
     if (fieldWhich === 0) {
       assertSchemaType(field.typePtr, loaded, onUnknown);
-      const layout = assertValueMatches(field.typePtr, field.proto.getP(3));
+      const layout = assertValueMatches(field.typePtr, field.proto.getP(3, "struct"));
       const offsetEnd = field.offset + 1;
       assertCapnp(
         layout.bits * offsetEnd <= dataSizeInBits &&
@@ -964,7 +1156,7 @@ function validateLoadedNode(
   groupScopeOk: boolean,
   groupReferenceOk: (groupId: bigint, parentId: bigint) => boolean,
 ): void {
-  if (raw.parameters.length > 0) {
+  if (raw.parameterCount > 0) {
     assertCapnp(
       raw.isGeneric,
       "SCHEMA",
@@ -990,7 +1182,7 @@ function validateLoadedNode(
       break;
     case "const":
       assertSchemaType(raw.constTypePtr, loaded, onUnknown);
-      assertValueMatches(raw.constTypePtr, raw.proto.getP(4));
+      assertValueMatches(raw.constTypePtr, raw.proto.getP(4, "struct"));
       break;
     case "annotation":
       assertSchemaType(raw.annotationTypePtr, loaded, onUnknown);
@@ -1462,7 +1654,7 @@ export class Schema {
   /** @internal */
   readonly brandKey: string;
   private _annotations: readonly AppliedAnnotation[] | null = null;
-  private _annotationSrc: readonly RawAnnotationRecord[] | null = null;
+  private _annotationSrc: Lazy<readonly RawAnnotationRecord[]> | null = null;
   private _selfType: Type | null = null;
 
   /** @internal */
@@ -1511,11 +1703,11 @@ export class Schema {
   }
 
   get parameters(): readonly string[] {
-    return this.raw.parameters;
+    return this.raw.parameters.get();
   }
 
   get nestedNodes(): readonly NestedNodeInfo[] {
-    return this.raw.nestedNodes;
+    return this.raw.nestedNodes.get();
   }
 
   getProto(): Ptr {
@@ -1546,7 +1738,7 @@ export class Schema {
   getAnnotations(): readonly AppliedAnnotation[] {
     if (!this._annotations || this._annotationSrc !== this.raw.annotations) {
       this._annotationSrc = this.raw.annotations;
-      this._annotations = this.raw.annotations.map(
+      this._annotations = this.raw.annotations.get().map(
         (a) => new AppliedAnnotation(this.loader, a, this.brandMap),
       );
     }
@@ -1715,7 +1907,7 @@ export class StructField {
 
   getAnnotations(): readonly AppliedAnnotation[] {
     if (!this._annotations) {
-      this._annotations = this.raw.annotations.map(
+      this._annotations = this.raw.annotations.get().map(
         (a) => new AppliedAnnotation(this.parent.loader, a, this.parent.brandMap),
       );
     }
@@ -1917,7 +2109,7 @@ export class Enumerant {
 
   getAnnotations(): readonly AppliedAnnotation[] {
     if (!this._annotations) {
-      this._annotations = this.raw.annotations.map(
+      this._annotations = this.raw.annotations.get().map(
         (a) => new AppliedAnnotation(this.parent.loader, a, this.parent.brandMap),
       );
     }
@@ -2018,7 +2210,7 @@ export class InterfaceMethod {
   }
 
   get implicitParameters(): readonly string[] {
-    return this.raw.implicitParameters;
+    return this.raw.implicitParameters.get();
   }
 
   getProto(): Ptr {
@@ -2057,7 +2249,7 @@ export class InterfaceMethod {
 
   getAnnotations(): readonly AppliedAnnotation[] {
     if (!this._annotations) {
-      this._annotations = this.raw.annotations.map(
+      this._annotations = this.raw.annotations.get().map(
         (a) => new AppliedAnnotation(this.parent.loader, a, this.parent.brandMap),
       );
     }
@@ -2301,7 +2493,7 @@ class SchemaCompat {
       "SCHEMA",
       "kind of declaration changed",
     );
-    this.noteCount(this.existing.parameters.length, this.replacement.parameters.length);
+    this.noteCount(this.existing.parameterCount, this.replacement.parameterCount);
     switch (this.existing.which) {
       case "struct":
         this.checkStruct();
@@ -2641,7 +2833,17 @@ export class SchemaLoader {
   }
 
   loadNode(nodePtr: Ptr): Schema {
-    return this.get(this.ingest(nodePtr, false));
+    return this.get(this.ingestReaderNode(nodePtr));
+  }
+
+  /**
+   * C++ `SchemaLoader::load` copies the node before it validates the copy.
+   * The copy checks every pointer, and the copy is read without limits.
+   */
+  private ingestReaderNode(nodePtr: Ptr): bigint {
+    if (nodePtr.kind !== PtrKind.Struct) return this.ingest(nodePtr, false);
+    assertNodeCopies(nodePtr);
+    return this.ingest(uncheckedNode(nodePtr), false);
   }
 
   private ingest(nodePtr: Ptr, isPlaceholder: boolean): bigint {
@@ -2726,6 +2928,7 @@ export class SchemaLoader {
   ): void {
     const existing = this.rawNodes.get(raw.id);
     if (!existing) {
+      assertNodeDeps(raw);
       this.rawNodes.set(raw.id, raw);
       if (isPlaceholder) this.placeholders.add(raw.id);
       this.commitGroupRefs(groupRefs);
@@ -2739,6 +2942,7 @@ export class SchemaLoader {
     const preferReplacement = wasPlaceholder && !this.initialized.has(existing.id);
     const shouldReplace = preferReplacement ? direction !== "older" : direction === "newer";
     if (shouldReplace) {
+      assertNodeDeps(raw);
       overwriteRaw(existing, raw);
       this.commitGroupRefs(groupRefs);
     }
@@ -2897,7 +3101,7 @@ export class SchemaLoader {
     const nodesList = root.getP(0);
     if (nodesList.kind === PtrKind.List) {
       for (let i = 0; i < nodesList.listLen(); i++) {
-        this.ingest(nodesList.listGetP(i), false);
+        this.ingestReaderNode(nodesList.listGetP(i));
       }
     }
 
@@ -3134,7 +3338,7 @@ export class SchemaLoader {
   lookupChild(scopeId: bigint, name: string): bigint | null {
     const scope = this.rawNodes.get(scopeId);
     if (!scope) return null;
-    for (const nn of scope.nestedNodes) {
+    for (const nn of scope.nestedNodes.get()) {
       if (nn.name === name) return nn.id;
     }
     return null;
