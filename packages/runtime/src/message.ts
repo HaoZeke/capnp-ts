@@ -1513,7 +1513,7 @@ export class Ptr {
   }
 
   /**
-   * C++ `readListPointer` element-size check (capnp 1.6.1).
+   * C++ `readListPointer` element-size check, with its messages in 1.6.1.
    * `expectedBits` is 1 for Bool and 8/16/32/64 for data. `expectedPointers`
    * is 1 for a pointer list. Promotions and Bool-to-data reads throw SCHEMA.
    * A Bool reader may view a wider data list; the bool accessor then ignores step.
@@ -1523,19 +1523,27 @@ export class Ptr {
       if (expectedBits === 1 && expectedPointers === 0) {
         throw new CapnpError(
           "SCHEMA",
-          "Schema mismatch: Found struct list where bit list was expected; upgrading boolean lists to structs is no longer supported.",
+          "Found struct list where bit list was expected; upgrading boolean lists to structs is no longer supported.",
         );
       }
       if (expectedBits > 0 && this.dwords <= 0) {
         throw new CapnpError(
           "SCHEMA",
-          "Schema mismatch: Expected a primitive list, but got a list of pointer-only structs.",
+          kjExpected(
+            "tag->structRef.dataSize.get() > ZERO * WORDS",
+            "Schema mismatch: Expected a primitive list, but got a list of pointer-only structs.",
+            `${this.dwords} > 0`,
+          ),
         );
       }
       if (expectedPointers > this.pwords) {
         throw new CapnpError(
           "SCHEMA",
-          "Schema mismatch: Expected a pointer list, but got a list of data-only structs.",
+          kjExpected(
+            "tag->structRef.ptrCount.get() > ZERO * POINTERS",
+            "Schema mismatch: Expected a pointer list, but got a list of data-only structs.",
+            `${this.pwords} > 0`,
+          ),
         );
       }
       return;
@@ -1544,16 +1552,30 @@ export class Ptr {
     if (this.esize === ElemSize.Bit && !(expectedBits === 1 && expectedPointers === 0)) {
       throw new CapnpError(
         "SCHEMA",
-        "Schema mismatch: Found bit list where struct list was expected; upgrading boolean lists to structs is no longer supported.",
+        "Found bit list where struct list was expected; upgrading boolean lists to structs is no longer supported.",
       );
     }
 
     const dataBits = listDataBits(this.esize);
     const pointers = this.esize === ElemSize.Pointer ? 1 : 0;
-    if (expectedBits > dataBits || expectedPointers > pointers) {
+    if (expectedBits > dataBits) {
       throw new CapnpError(
         "SCHEMA",
-        "Schema mismatch: Message contained list with incompatible element type.",
+        kjExpected(
+          "expectedDataBitsPerElement <= dataSize",
+          "Schema mismatch: Message contained list with incompatible element type.",
+          `${expectedBits} <= ${dataBits}`,
+        ),
+      );
+    }
+    if (expectedPointers > pointers) {
+      throw new CapnpError(
+        "SCHEMA",
+        kjExpected(
+          "expectedPointersPerElement <= pointerCount",
+          "Schema mismatch: Message contained list with incompatible element type.",
+          `${expectedPointers} <= ${pointers}`,
+        ),
       );
     }
   }

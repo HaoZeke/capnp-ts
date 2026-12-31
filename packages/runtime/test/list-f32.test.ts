@@ -102,7 +102,9 @@ describe("Float32 lists", () => {
     const narrow = rootList(U16_LIST);
     const want = errorOf(() => narrow.listGetU32(0));
     expect(want.code).toBe("SCHEMA");
-    expect(want.message).toBe("Schema mismatch: Message contained list with incompatible element type.");
+    expect(want.message).toBe(
+      "expected expectedDataBitsPerElement <= dataSize [32 <= 16]; Schema mismatch: Message contained list with incompatible element type.",
+    );
     for (const f of [
       () => narrow.listGetF32(0),
       () => narrow.listGetF32(99),
