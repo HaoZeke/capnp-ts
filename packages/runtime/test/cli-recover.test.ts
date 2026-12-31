@@ -92,3 +92,7 @@ describe("convert ends on packed input that capnp never finishes", () => {
     }
   });
 });
+
+describe("convert recovers from JSON values capnp recovers from", () => {
+  checkRecorded((c) => c.suite === "json-decode" || c.suite === "cli-json-recover");
+});

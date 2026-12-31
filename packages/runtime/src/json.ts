@@ -35,6 +35,19 @@ import {
 import { formatKjFloat64, type PrintableDynamic } from "./text.ts";
 import { rawStringByteLength, rawStringToBytes, rawTextToString } from "./utf8.ts";
 
+const EXPECTED_OBJECT_VALUE = {
+  description: "Expected object value",
+  location: "capnp/compat/json.c++:388",
+};
+const EXPECTED_LIST_VALUE = {
+  description: "Expected list value",
+  location: "capnp/compat/json.c++:501",
+};
+const EXPECTED_ENUM_VALUE = {
+  description: "Expected enum value",
+  location: "capnp/compat/json.c++:509",
+};
+
 export const JSON_NAME_ANNOTATION_ID = 0xfa5b1fd61c2e7c3dn;
 export const JSON_FLATTEN_ANNOTATION_ID = 0x82d3e852af0336bfn;
 export const JSON_DISCRIMINATOR_ANNOTATION_ID = 0xcfa794e8d19a0162n;
@@ -1491,6 +1504,41 @@ export class JsonCodec {
     return signed ? DynamicValueReader.fromInt(narrow) : DynamicValueReader.fromUInt(narrow);
   }
 
+  /**
+   * A JSON number stored in an integer field of `bits` bits, as
+   * `checkRoundTripFromFloat` in dynamic.c++ converts it: a value below or
+   * above the range gives the bound, and a fraction is dropped, each with an
+   * error. A value that rounds to 2^63 or 2^64 converts as x86-64 does.
+   */
+  private floatToInteger(value: number, signed: boolean, bits: number): DynamicValueReader {
+    const min = signed ? -(1n << BigInt(bits - 1)) : 0n;
+    const max = signed ? (1n << BigInt(bits - 1)) - 1n : (1n << BigInt(bits)) - 1n;
+    const fmt = formatKjFloat64;
+    const out = (v: bigint): DynamicValueReader =>
+      signed ? DynamicValueReader.fromInt(v) : DynamicValueReader.fromUInt(v);
+    const fail = (cond: string, line: number): void => {
+      const error = {
+        description: `expected ${cond}; Value out-of-range for requested type.; value = ${fmt(value)}`,
+        location: `capnp/dynamic.c++:${line}`,
+      };
+      if (!this.recoverDecode(error)) throw new CapnpError("JSON", error.description);
+    };
+    if (!(value >= Number(min))) {
+      fail(`value >= U(MIN) [${fmt(value)} >= ${fmt(Number(min))}]`, 1752);
+      return out(min);
+    }
+    if (!(value <= Number(max))) {
+      fail(`value <= U(MAX) [${fmt(value)} <= ${fmt(Number(max))}]`, 1755);
+      return out(max);
+    }
+    let result = BigInt(Math.trunc(value));
+    if (result > max) result = signed ? min : 0n;
+    if (Number(result) !== value) {
+      fail(`U(result) == value [${fmt(Number(result))} == ${fmt(value)}]`, 1759);
+    }
+    return out(result);
+  }
+
   setPrettyPrint(enabled: boolean): void {
     this.prettyPrint = enabled;
   }
@@ -1934,6 +1982,7 @@ export class JsonCodec {
     input: JsonAst,
     output: DynamicStructBuilder,
   ): void {
+    if (input.which !== "object" && this.recoverDecode(EXPECTED_OBJECT_VALUE)) return;
     assertCapnp(input.which === "object", "JSON", "expected JSON object");
     const schema = output.getSchema();
     for (const prop of input.value) {
@@ -1987,6 +2036,10 @@ export class JsonCodec {
         output.set(field, th.decode(this, value, fType, output.sb.builder));
         return;
       }
+      if (value.which !== "array" && this.recoverDecode(EXPECTED_LIST_VALUE)) {
+        output.init(field, 0);
+        return;
+      }
       assertCapnp(value.which === "array", "JSON", `expected array for '${field.name}'`);
       const lb = output.init(field, value.value.length).asList();
       this.decodeArrayIntoList(value.value, lb);
@@ -2010,6 +2063,10 @@ export class JsonCodec {
       if (elemType.isStruct()) {
         this.decodeStruct(item, lb.get(i).asStruct());
       } else if (elemType.isList()) {
+        if (item.which !== "array" && this.recoverDecode(EXPECTED_LIST_VALUE)) {
+          lb.init(i, 0);
+          continue;
+        }
         assertCapnp(item.which === "array", "JSON", "expected nested JSON array");
         const sub = lb.init(i, item.value.length).asList();
         this.decodeArrayIntoList(item.value, sub);
@@ -2056,6 +2113,9 @@ export class JsonCodec {
         } else {
           throw new CapnpError("JSON", "expected integer value");
         }
+        if (this.recoverable !== undefined) {
+          return this.floatToInteger(input.value, true, INT_BITS[type.whichCode]!);
+        }
         if (type.whichCode === TypeKind.Int8) r.asInt8();
         else if (type.whichCode === TypeKind.Int16) r.asInt16();
         else if (type.whichCode === TypeKind.Int32) r.asInt32();
@@ -2073,6 +2133,9 @@ export class JsonCodec {
           return this.quotedInteger(input.value, false, INT_BITS[type.whichCode]!);
         } else {
           throw new CapnpError("JSON", "expected unsigned integer value");
+        }
+        if (this.recoverable !== undefined) {
+          return this.floatToInteger(input.value, false, INT_BITS[type.whichCode]!);
         }
         if (type.whichCode === TypeKind.UInt8) r.asUInt8();
         else if (type.whichCode === TypeKind.UInt16) r.asUInt16();
@@ -2116,19 +2179,27 @@ export class JsonCodec {
         return DynamicValueReader.fromData(bytes);
       }
       case TypeKind.List: {
-        assertCapnp(input.which === "array", "JSON", "expected array for list");
+        let elements: readonly JsonAst[] = [];
+        if (input.which === "array") {
+          elements = input.value;
+        } else if (!this.recoverDecode(EXPECTED_LIST_VALUE)) {
+          throw new CapnpError("JSON", "expected array for list");
+        }
         const tmp = new MessageBuilder();
         const slot = tmp.rootSlot();
         const lb = DynamicListBuilder.allocateAtSlot(
           tmp,
           slot,
           type.asList(),
-          input.value.length,
+          elements.length,
         );
-        this.decodeArrayIntoList(input.value, lb);
+        this.decodeArrayIntoList(elements, lb);
         return DynamicValueReader.fromList(lb.asReader());
       }
       case TypeKind.Enum: {
+        if (input.which !== "string" && this.recoverDecode(EXPECTED_ENUM_VALUE)) {
+          return DynamicValueReader.fromEnum(new DynamicEnum(type.asEnum(), 0));
+        }
         assertCapnp(input.which === "string", "JSON", "expected string for enum");
         return DynamicValueReader.fromEnum(
           DynamicEnum.fromEnumerant(type.asEnum().getEnumerantByName(input.value)),
