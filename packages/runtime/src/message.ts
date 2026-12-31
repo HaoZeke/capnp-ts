@@ -13,6 +13,7 @@ import {
   bitsToF64,
   f32ToBits,
   f64ToBits,
+  loadF32,
   loadF64,
   loadU16,
   loadU32,
@@ -1624,6 +1625,14 @@ export class Ptr {
     return at < 0 ? dflt : loadU32(this.bytes(), at);
   }
 
+  listGetF32(index: number, dflt = 0): number {
+    const at =
+      this.kind === PtrKind.List && this.esize === ElemSize.FourBytes && typeof index === "number" && (index >>> 0) === index && index < this.count
+        ? this.word * WORD_BYTES + index * 4
+        : this.elementAt(index, 32);
+    return at < 0 ? dflt : loadF32(this.bytes(), at);
+  }
+
   // The 64-bit getters read through a cached DataView when all 8 bytes are in
   // the segment.
 
@@ -1677,8 +1686,8 @@ export class Ptr {
    * match the per-element getter of the same width, including a SCHEMA
    * mismatch. A short destination copies what fits. Returns the count copied.
    * When the elements fit in the segment, each one is copied as bytes, so a
-   * Float64 NaN payload stays as it is on the wire. A little-endian host
-   * copies a packed list in one call.
+   * Float32 or Float64 NaN payload stays as it is on the wire. A little-endian
+   * host copies a packed list in one call.
    */
   listCopyU8(dest: Uint8Array, destIndex = 0): number {
     return this.copyElements(dest, destIndex, 8, 1, (buf, off) => buf[off]!);
@@ -1690,6 +1699,10 @@ export class Ptr {
 
   listCopyU32(dest: Uint32Array, destIndex = 0): number {
     return this.copyElements(dest, destIndex, 32, 4, loadU32);
+  }
+
+  listCopyF32(dest: Float32Array, destIndex = 0): number {
+    return this.copyElements(dest, destIndex, 32, 4, loadF32);
   }
 
   listCopyU64(dest: BigUint64Array, destIndex = 0): number {

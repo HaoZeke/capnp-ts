@@ -15,6 +15,7 @@ import {
   Message,
   PtrKind,
   listGetBool,
+  listGetF32,
   listGetF64,
   listGetStruct,
   listGetText,
@@ -336,11 +337,13 @@ describe("list downgrade views (composite -> prim/Text field @0)", () => {
   });
 });
 
-test("there is no listGetF32", () => {
-  expect("listGetF32" in api).toBe(false);
-  const words = [wpMakeStruct(0, 0, 1), wpMakeList(0, ElemSize.FourBytes, 1), 0n];
+test("listGetF32 sits beside the other list getters", () => {
+  expect(typeof api.listGetF32).toBe("function");
+  expect(typeof api.listCopyF32).toBe("function");
+  expect(typeof api.listViewF32).toBe("function");
+  const words = [wpMakeStruct(0, 0, 1), wpMakeList(0, ElemSize.FourBytes, 1), 0x3fc00000n];
   const list = msgFromWords(words).root().getP(0);
-  expect("listGetF64" in list).toBe(true);
-  expect("listGetU32" in list).toBe(true);
-  expect("listGetF32" in list).toBe(false);
+  expect(list.listGetF32(0)).toBe(1.5);
+  expect(listGetF32(list, 0)).toBe(1.5);
+  expect(list.listGetU32(0)).toBe(0x3fc00000);
 });

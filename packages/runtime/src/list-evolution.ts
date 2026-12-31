@@ -9,7 +9,7 @@
  * |------------------------------|---------------------------------|-----|
  * | List(UInt8/16/32/64)         | List(Struct) scalar @0          | listGetStruct + getU* |
  * | List(pointer) e.g. List(Text)| List(Struct) pointer @0        | listGetStruct + getText/getP |
- * | List(Struct) data word 0     | List(UInt*) field @0            | listGetU8/U16/U32/U64/F64 |
+ * | List(Struct) data word 0     | List(UInt*) field @0            | listGetU8/U16/U32/U64/F32/F64 |
  * | List(Struct) pointer 0       | List(Text) / pointer list       | listGetText |
  * | List(UInt64/32/16/8)         | List(UInt32/16/8) field @0      | listGetU* low-byte demotion |
  *
@@ -58,6 +58,10 @@ export function listGetU32(list: Ptr, index: number, dflt = 0): number {
   return list.listGetU32(index, dflt);
 }
 
+export function listGetF32(list: Ptr, index: number, dflt = 0): number {
+  return list.listGetF32(index, dflt);
+}
+
 export function listGetU64(list: Ptr, index: number, dflt = 0n): bigint {
   return list.listGetU64(index, dflt);
 }
@@ -82,6 +86,10 @@ export function listCopyU16(list: Ptr, dest: Uint16Array, destIndex = 0): number
 
 export function listCopyU32(list: Ptr, dest: Uint32Array, destIndex = 0): number {
   return list.listCopyU32(dest, destIndex);
+}
+
+export function listCopyF32(list: Ptr, dest: Float32Array, destIndex = 0): number {
+  return list.listCopyF32(dest, destIndex);
 }
 
 export function listCopyU64(list: Ptr, dest: BigUint64Array, destIndex = 0): number {

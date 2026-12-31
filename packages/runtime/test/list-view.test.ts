@@ -11,6 +11,7 @@ import {
   MessageBuilder,
   Ptr,
   listViewBool,
+  listViewF32,
   listViewF64,
   listViewU16,
   listViewU32,
@@ -23,8 +24,8 @@ import {
   storeU8,
 } from "../src/index.ts";
 
-type Width = "U8" | "U16" | "U32" | "U64" | "F64" | "Bool";
-const WIDTHS: Width[] = ["U8", "U16", "U32", "U64", "F64", "Bool"];
+type Width = "U8" | "U16" | "U32" | "U64" | "F64" | "F32" | "Bool";
+const WIDTHS: Width[] = ["U8", "U16", "U32", "U64", "F64", "F32", "Bool"];
 
 function makeView(width: Width, list: Ptr): { length: number; get(i: number): unknown } {
   switch (width) {
@@ -38,6 +39,8 @@ function makeView(width: Width, list: Ptr): { length: number; get(i: number): un
       return listViewU64(list);
     case "F64":
       return listViewF64(list);
+    case "F32":
+      return listViewF32(list);
     case "Bool":
       return listViewBool(list);
   }
@@ -55,6 +58,8 @@ function getter(width: Width, list: Ptr, i: number): unknown {
       return list.listGetU64(i);
     case "F64":
       return list.listGetF64(i);
+    case "F32":
+      return list.listGetF32(i);
     case "Bool":
       return list.listGetBool(i);
   }
@@ -174,13 +179,14 @@ describe("list views", () => {
     expect(compareAll(root.getP(0, "list"))).toEqual(["Bool"]);
     expect(compareAll(root.getP(1, "list"))).toEqual(["U8", "Bool"]);
     expect(compareAll(root.getP(2, "list"))).toEqual(["U8", "U16", "Bool"]);
-    expect(compareAll(root.getP(3, "list"))).toEqual(["U8", "U16", "U32", "Bool"]);
+    expect(compareAll(root.getP(3, "list"))).toEqual(["U8", "U16", "U32", "F32", "Bool"]);
     expect(compareAll(root.getP(4, "list"))).toEqual(WIDTHS);
-    expect(compareAll(root.getP(5, "list"))).toEqual(["U8", "U16", "U32", "U64", "F64"]);
+    expect(compareAll(root.getP(5, "list"))).toEqual(["U8", "U16", "U32", "U64", "F64", "F32"]);
     expect(compareAll(root.getP(6, "list"))).toEqual([]);
     expectCode(() => listViewU64(root.getP(3, "list")), "SCHEMA");
     expectCode(() => listViewU8(root.getP(0, "list")), "SCHEMA");
     expectCode(() => listViewBool(root.getP(5, "list")), "SCHEMA");
+    expectCode(() => listViewF32(root.getP(2, "list")), "SCHEMA");
   });
 
   test("known values: wider-to-narrower reads keep the low-order bytes", () => {
@@ -395,7 +401,7 @@ describe("list views", () => {
       const own = new Uint8Array(flat.length + shift);
       own.set(flat, shift);
       const views = validViews(Message.viewFlat(own.subarray(shift))).map(({ list, w }) => makeView(w, list));
-      expect(views.length).toBe(21);
+      expect(views.length).toBe(24);
       structuredClone(own.buffer, { transfer: [own.buffer] });
       for (const v of views) {
         expectCode(() => v.get(0), "SEGMENT");
@@ -465,7 +471,7 @@ describe("list views", () => {
     ];
     for (const shift of [0, 1]) {
       const views = validViews(Message.viewFlat(shifted(flatOf(allSizes), shift)));
-      expect(views.length).toBe(21);
+      expect(views.length).toBe(24);
       for (const { list, w } of views) {
         const view = makeView(w, list) as { get(i: unknown): unknown };
         for (const k of bad) expectCode(() => view.get(k), "BOUNDS");
@@ -487,7 +493,7 @@ describe("list views", () => {
       const old = msg.segs[0]!;
       msg.segs[0] = { data: new StaleLength(ab, old.data.byteOffset, old.data.byteLength), words: old.words };
       const views = validViews(msg).map(({ list, w }) => makeView(w, list));
-      expect(views.length).toBe(21);
+      expect(views.length).toBe(24);
       structuredClone(ab, { transfer: [ab] });
       for (const v of views) {
         expectCode(() => v.get(0), "SEGMENT");
@@ -510,7 +516,7 @@ describe("list views", () => {
       data.set(body);
       const msg = Message.fromSegments([{ data, words: body.length / 8 }]);
       const lists = validViews(msg);
-      expect(lists.length).toBe(21);
+      expect(lists.length).toBe(24);
       const views = lists.map(({ list, w }) => ({ list, w, view: makeView(w, list) }));
       for (const { list, w, view } of views) {
         for (let i = 0; i < view.length; i++) expect(Object.is(view.get(i), getter(w, list, i))).toBe(true);

@@ -849,6 +849,11 @@ listGetU16(index: number, dflt?: number): number
 listGetU32(index: number, dflt?: number): number
 #+end_src
 
+***** capnp.Ptr.listGetF32
+#+begin_src text
+listGetF32(index: number, dflt?: number): number
+#+end_src
+
 ***** capnp.Ptr.listGetU64
 #+begin_src text
 listGetU64(index: number, dflt?: bigint): bigint
@@ -877,6 +882,11 @@ listCopyU16(dest: Uint16Array, destIndex?: number): number
 ***** capnp.Ptr.listCopyU32
 #+begin_src text
 listCopyU32(dest: Uint32Array, destIndex?: number): number
+#+end_src
+
+***** capnp.Ptr.listCopyF32
+#+begin_src text
+listCopyF32(dest: Float32Array, destIndex?: number): number
 #+end_src
 
 ***** capnp.Ptr.listCopyU64
@@ -1119,6 +1129,11 @@ listGetU16(index: number, dflt?: number): number
 listGetU32(index: number, dflt?: number): number
 #+end_src
 
+***** capnp.CapnpPointer.listGetF32
+#+begin_src text
+listGetF32(index: number, dflt?: number): number
+#+end_src
+
 ***** capnp.CapnpPointer.listGetU64
 #+begin_src text
 listGetU64(index: number, dflt?: bigint): bigint
@@ -1147,6 +1162,11 @@ listCopyU16(dest: Uint16Array, destIndex?: number): number
 ***** capnp.CapnpPointer.listCopyU32
 #+begin_src text
 listCopyU32(dest: Uint32Array, destIndex?: number): number
+#+end_src
+
+***** capnp.CapnpPointer.listCopyF32
+#+begin_src text
+listCopyF32(dest: Float32Array, destIndex?: number): number
 #+end_src
 
 ***** capnp.CapnpPointer.listCopyU64
@@ -1193,6 +1213,11 @@ listGetU16(list: Ptr, index: number, dflt?: number): number
 listGetU32(list: Ptr, index: number, dflt?: number): number
 #+end_src
 
+**** capnp.listGetF32
+#+begin_src text
+listGetF32(list: Ptr, index: number, dflt?: number): number
+#+end_src
+
 **** capnp.listGetU64
 #+begin_src text
 listGetU64(list: Ptr, index: number, dflt?: bigint): bigint
@@ -1221,6 +1246,11 @@ listCopyU16(list: Ptr, dest: Uint16Array, destIndex?: number): number
 **** capnp.listCopyU32
 #+begin_src text
 listCopyU32(list: Ptr, dest: Uint32Array, destIndex?: number): number
+#+end_src
+
+**** capnp.listCopyF32
+#+begin_src text
+listCopyF32(list: Ptr, dest: Float32Array, destIndex?: number): number
 #+end_src
 
 **** capnp.listCopyU64
@@ -1287,6 +1317,21 @@ length: number
 get(index: number): number
 #+end_src
 
+**** capnp.ListViewF32
+#+begin_src text
+interface ListViewF32
+#+end_src
+
+***** capnp.ListViewF32.length
+#+begin_src text
+length: number
+#+end_src
+
+***** capnp.ListViewF32.get
+#+begin_src text
+get(index: number): number
+#+end_src
+
 **** capnp.ListViewU64
 #+begin_src text
 interface ListViewU64
@@ -1345,6 +1390,11 @@ listViewU16(list: Ptr): ListViewU16
 **** capnp.listViewU32
 #+begin_src text
 listViewU32(list: Ptr): ListViewU32
+#+end_src
+
+**** capnp.listViewF32
+#+begin_src text
+listViewF32(list: Ptr): ListViewF32
 #+end_src
 
 **** capnp.listViewU64

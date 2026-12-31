@@ -29,7 +29,7 @@
  * list, and reads 0 elements once its buffer is detached or shrunk past it.
  */
 
-import { loadF64, loadU16, loadU32, loadU64 } from "./endian.ts";
+import { loadF32, loadF64, loadU16, loadU32, loadU64 } from "./endian.ts";
 import { CapnpError, ElemSize, PtrKind, WORD_BYTES, WireKind, listStepBits } from "./kinds.ts";
 import type { Message, Ptr, SegmentView } from "./message.ts";
 import { HOST_LE, uint8ByteLength, uint8Bytes, type Uint8Bytes } from "./typed-array.ts";
@@ -45,6 +45,11 @@ export interface ListViewU16 {
 }
 
 export interface ListViewU32 {
+  readonly length: number;
+  get(index: number): number;
+}
+
+export interface ListViewF32 {
   readonly length: number;
   get(index: number): number;
 }
@@ -367,6 +372,69 @@ class U32Bytes extends ViewBase implements ListViewU32 {
   }
 }
 
+class F32Packed extends ViewBase implements ListViewF32 {
+  private declare readonly arr: Float32Array;
+
+  constructor(l: Layout) {
+    super(l);
+    this.arr = new Float32Array(l.buffer, l.byteOffset + l.start, l.count);
+  }
+
+  get(index: number): number {
+    if (typeof index !== "number" || index >>> 0 !== index) throw this.fail(index);
+    const v = this.arr[index];
+    if (v === undefined || this.msg.segs[this.seg] !== this.segRef || this.segRef.data !== this.data) {
+      throw this.fail(index);
+    }
+    return v;
+  }
+}
+
+class F32Strided extends ViewBase implements ListViewF32 {
+  private declare readonly arr: Float32Array;
+  private declare readonly stride: number;
+
+  constructor(l: Layout) {
+    super(l);
+    this.stride = l.step / 4;
+    this.arr = new Float32Array(l.buffer, l.byteOffset + l.start, typedSpan(l, this.stride));
+  }
+
+  get(index: number): number {
+    if (typeof index !== "number" || index >>> 0 !== index || index >= this.length) throw this.fail(index);
+    const v = this.arr[index * this.stride];
+    if (v === undefined || this.msg.segs[this.seg] !== this.segRef || this.segRef.data !== this.data) {
+      throw this.fail(index);
+    }
+    return v;
+  }
+}
+
+class F32Bytes extends ViewBase implements ListViewF32 {
+  private declare readonly arr: Uint8Array;
+  private declare readonly step: number;
+
+  constructor(l: Layout) {
+    super(l);
+    this.arr = new Uint8Array(l.buffer, l.byteOffset + l.start, l.end - l.start);
+    this.step = l.step;
+  }
+
+  get(index: number): number {
+    if (
+      typeof index !== "number" ||
+      index >>> 0 !== index ||
+      index >= this.length ||
+      this.msg.segs[this.seg] !== this.segRef ||
+      this.segRef.data !== this.data ||
+      this.arr.length === 0
+    ) {
+      throw this.fail(index);
+    }
+    return loadF32(this.arr, index * this.step);
+  }
+}
+
 class U64Packed extends ViewBase implements ListViewU64 {
   private declare readonly arr: BigUint64Array;
 
@@ -570,6 +638,14 @@ export function listViewU32(list: Ptr): ListViewU32 {
   if (l === null || l.count === 0) return new EmptyView();
   const t = typedLayout(l, 4);
   return guarded(t === PACKED ? new U32Packed(l) : t === STRIDED ? new U32Strided(l) : new U32Bytes(l), l);
+}
+
+/** Float32 elements of `list`. Same checks and values as `listGetF32`, done once. */
+export function listViewF32(list: Ptr): ListViewF32 {
+  const l = layoutOf(list, 32);
+  if (l === null || l.count === 0) return new EmptyView();
+  const t = typedLayout(l, 4);
+  return guarded(t === PACKED ? new F32Packed(l) : t === STRIDED ? new F32Strided(l) : new F32Bytes(l), l);
 }
 
 /** UInt64 elements of `list` as bigint. Same checks and values as `listGetU64`, done once. */

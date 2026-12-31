@@ -236,7 +236,8 @@ describe.skipIf(!hasCapnp())("list evolution against capnp 1.6.1", () => {
     expect(text.text).toContain("1.5");
     expect(text.text).toContain("-2");
     const list = rootList(bytes);
-    expect("listGetF32" in list).toBe(false);
+    expect(list.listGetF32(0)).toBe(1.5);
+    expect(list.listGetF32(1)).toBe(-2);
     const view = new DataView(new ArrayBuffer(4));
     view.setFloat32(0, 1.5, true);
     const low = view.getUint32(0, true);
