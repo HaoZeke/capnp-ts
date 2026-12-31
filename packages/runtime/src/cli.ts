@@ -1352,7 +1352,9 @@ function splitOutsideParens(expr: string, sep: string): string[] {
  * dotted path of the scope `expr` is written in; a name is looked up there
  * first and then in each enclosing scope. `bindings` maps the generic
  * parameters of the scopes `expr` is written in to the types they are bound
- * to, as in `Gen(Text).Self` where `Self` is `Gen(T)`.
+ * to, as in `Gen(Text).Self` where `Self` is `Gen(T)`. `scopeArgs` is `scope`
+ * with the arguments each generic scope is bound to, such as `Gen(Text)`,
+ * so a name found in an enclosing scope keeps them.
  */
 function expandTypeAliases(
   loader: SchemaLoader,
@@ -1362,6 +1364,7 @@ function expandTypeAliases(
   scope: string,
   budget: { left: number },
   bindings: ReadonlyMap<string, string> = new Map(),
+  scopeArgs: string = scope,
 ): string {
   assertCapnp(budget.left-- > 0, "ARG", `too many aliases in '${expr}'`);
   const trimmed = expr.trim();
@@ -1410,6 +1413,7 @@ function expandTypeAliases(
       });
     }
   };
+  const scopeArgParts = scopeArgs === "" ? [] : splitOutsideParens(scopeArgs, ".");
   for (let k = 0; k < segments.length; k++) {
     const segment = segments[k]!;
     const name = nameOf(segment);
@@ -1422,6 +1426,10 @@ function expandTypeAliases(
     }
     let resolved = false;
     for (const path of searchPaths) {
+      // `path` with the arguments of its generic scopes: a prefix of
+      // `scopeArgs` for the first segment, and the name so far after it.
+      const pathArgs =
+        k === 0 ? scopeArgParts.slice(0, path === "" ? 0 : path.split(".").length).join(".") : out;
       const id = nodeAt(path);
       const childId = id === null ? null : loader.lookupChild(id, name);
       if (childId !== null) {
@@ -1430,14 +1438,23 @@ function expandTypeAliases(
           scopeBindings.set(param, args[i] ?? "AnyPointer");
         });
         const qualified = withArgs(name, args);
-        out = k === 0 ? (path === "" ? qualified : `${path}.${qualified}`) : `${out}.${qualified}`;
+        out = pathArgs === "" ? qualified : `${pathArgs}.${qualified}`;
         curPath = path === "" ? name : `${path}.${name}`;
         resolved = true;
         break;
       }
       const target = aliases.get(path)?.get(name);
       if (target !== undefined) {
-        const base = expandTypeAliases(loader, fileId, aliases, target, path, budget, scopeBindings);
+        const base = expandTypeAliases(
+          loader,
+          fileId,
+          aliases,
+          target,
+          path,
+          budget,
+          scopeBindings,
+          pathArgs,
+        );
         // The expanded target names the type from the file scope, so it
         // replaces the qualified name before it.
         out = withArgs(base, argsOf(segment));
