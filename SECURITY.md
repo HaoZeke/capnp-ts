@@ -3,11 +3,11 @@
 ## Supported versions
 
 Security fixes land on `main` first and are published in semantic-versioned
-release tags (`v0.2.x`).
+release tags (`v0.3.x`).
 
 | Version | Supported |
 | ------- | --------- |
-| 0.2.x / `main` | yes (fixes land here first) |
+| 0.3.x / `main` | yes (fixes land here first) |
 
 ## Reporting a vulnerability
 

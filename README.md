@@ -12,7 +12,7 @@ Pure TypeScript [Cap'n Proto](https://capnproto.org) wire runtime and
 zero-copy segment views, defensive traversal limits, and CLI golden parity
 where claimed.
 
-**Status:** `0.2.7`. Runtime ships a message reader, stream
+**Status:** `0.3.0`. Runtime ships a message reader, stream
 framing, multi-segment builder, packed codec, canonical form, orphans,
 deep-copy, and list upgrade/downgrade views. Packed and canonical match
 Cap'n C++ 1.4.0 AddressBook goldens **byte-for-byte** (see
@@ -167,7 +167,7 @@ canonical form are the same.
 ## Install
 
 Runtime is pure TypeScript ESM (Node ≥ 18 or Bun).
-This tree is 0.2.7.
+This tree is 0.3.0.
 
 ### From the npm registry
 
@@ -184,9 +184,9 @@ The v0.1.0 release publishes the 3 tarballs, and so does each later release exce
 The v0.1.1 release publishes none.
 
 ```console
-$ npm install https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.7/haozeke-capnp-0.2.7.tgz
-$ npm install https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.7/haozeke-capnp-rpc-0.2.7.tgz
-$ npm install --save-dev https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.7/haozeke-capnpc-ts-0.2.7.tgz
+$ npm install https://github.com/HaoZeke/capnp-ts/releases/download/v0.3.0/haozeke-capnp-0.3.0.tgz
+$ npm install https://github.com/HaoZeke/capnp-ts/releases/download/v0.3.0/haozeke-capnp-rpc-0.3.0.tgz
+$ npm install --save-dev https://github.com/HaoZeke/capnp-ts/releases/download/v0.3.0/haozeke-capnpc-ts-0.3.0.tgz
 ```
 
 The runtime comes first. The 2 other packages depend on it, and npm takes the one that
@@ -196,15 +196,15 @@ its address before you add those 2. Bun reads it in `package.json`:
 ```json
 {
   "overrides": {
-    "@haozeke/capnp": "https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.7/haozeke-capnp-0.2.7.tgz"
+    "@haozeke/capnp": "https://github.com/HaoZeke/capnp-ts/releases/download/v0.3.0/haozeke-capnp-0.3.0.tgz"
   }
 }
 ```
 
 ```console
-$ bun add https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.7/haozeke-capnp-0.2.7.tgz
-$ bun add https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.7/haozeke-capnp-rpc-0.2.7.tgz
-$ bun add --dev https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.7/haozeke-capnpc-ts-0.2.7.tgz
+$ bun add https://github.com/HaoZeke/capnp-ts/releases/download/v0.3.0/haozeke-capnp-0.3.0.tgz
+$ bun add https://github.com/HaoZeke/capnp-ts/releases/download/v0.3.0/haozeke-capnp-rpc-0.3.0.tgz
+$ bun add --dev https://github.com/HaoZeke/capnp-ts/releases/download/v0.3.0/haozeke-capnpc-ts-0.3.0.tgz
 ```
 
 Yarn reads the same entry under the name `resolutions`. pnpm reads it in
@@ -213,7 +213,7 @@ which lets the dependencies of every package come from an address:
 
 ```yaml
 overrides:
-  "@haozeke/capnp": https://github.com/HaoZeke/capnp-ts/releases/download/v0.2.7/haozeke-capnp-0.2.7.tgz
+  "@haozeke/capnp": https://github.com/HaoZeke/capnp-ts/releases/download/v0.3.0/haozeke-capnp-0.3.0.tgz
 blockExoticSubdeps: false
 ```
 
@@ -240,7 +240,7 @@ $ bun run build
 `bun run build` builds `@haozeke/capnp`, then `@haozeke/capnpc-ts`, then `@haozeke/capnp-rpc`.
 
 Pack the 3 packages from the checkout.
-`bun pm pack` writes `haozeke-capnp-0.2.7.tgz`, `haozeke-capnpc-ts-0.2.7.tgz`, and `haozeke-capnp-rpc-0.2.7.tgz`.
+`bun pm pack` writes `haozeke-capnp-0.3.0.tgz`, `haozeke-capnpc-ts-0.3.0.tgz`, and `haozeke-capnp-rpc-0.3.0.tgz`.
 
 ```console
 $ mkdir -p "$HOME/capnp-ts-packs"
@@ -255,7 +255,7 @@ Install the runtime tarball in another directory.
 ```console
 $ mkdir -p "$HOME/capnp-ts-app"
 $ cd "$HOME/capnp-ts-app"
-$ npm install "$HOME/capnp-ts-packs/haozeke-capnp-0.2.7.tgz"
+$ npm install "$HOME/capnp-ts-packs/haozeke-capnp-0.3.0.tgz"
 ```
 
 `@haozeke/capnpc-ts` and `@haozeke/capnp-rpc` depend on `@haozeke/capnp`.
@@ -266,14 +266,14 @@ Save this `package.json` in a second directory, and copy the 3 tarballs into `pa
 ```json
 {
   "dependencies": {
-    "@haozeke/capnp": "file:packs/haozeke-capnp-0.2.7.tgz",
-    "@haozeke/capnp-rpc": "file:packs/haozeke-capnp-rpc-0.2.7.tgz"
+    "@haozeke/capnp": "file:packs/haozeke-capnp-0.3.0.tgz",
+    "@haozeke/capnp-rpc": "file:packs/haozeke-capnp-rpc-0.3.0.tgz"
   },
   "devDependencies": {
-    "@haozeke/capnpc-ts": "file:packs/haozeke-capnpc-ts-0.2.7.tgz"
+    "@haozeke/capnpc-ts": "file:packs/haozeke-capnpc-ts-0.3.0.tgz"
   },
   "overrides": {
-    "@haozeke/capnp": "file:packs/haozeke-capnp-0.2.7.tgz"
+    "@haozeke/capnp": "file:packs/haozeke-capnp-0.3.0.tgz"
   }
 }
 ```

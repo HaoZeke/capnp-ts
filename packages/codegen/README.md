@@ -19,7 +19,7 @@ The v0.1.0 release publishes one, and so does each later release except v0.1.1.
 [In a project](../../README.md#in-a-project) installs a release tarball from its address, after the one of `@haozeke/capnp`.
 [From a GitHub checkout](../../README.md#from-a-github-checkout) packs and installs this tree locally.
 That section runs `bun pm pack` after the build.
-This package depends on `@haozeke/capnp`, so the consumer `package.json` puts `haozeke-capnp-0.2.7.tgz` in `overrides`.
+This package depends on `@haozeke/capnp`, so the consumer `package.json` puts `haozeke-capnp-0.3.0.tgz` in `overrides`.
 
 ## Requirements
 

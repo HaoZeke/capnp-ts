@@ -24,7 +24,7 @@ $ bun examples/guide/rpc.ts
 
 In another project, after that build, pack the packages with `bun pm pack` and install the tarballs.
 [From a GitHub checkout](../../README.md#from-a-github-checkout) has the commands.
-This package depends on `@haozeke/capnp`, so the consumer `package.json` puts `haozeke-capnp-0.2.7.tgz` in `overrides`.
+This package depends on `@haozeke/capnp`, so the consumer `package.json` puts `haozeke-capnp-0.3.0.tgz` in `overrides`.
 The packages are ESM. Set `"type": "module"` in that project's `package.json`.
 Node is 18 or newer.
 

@@ -8,6 +8,39 @@ Pre-1.0 minor releases may include breaking API changes.
 
 <!-- towncrier release notes start -->
 
+## [0.3.0] - 2026-12-31
+
+Each time is the median CPU time over 13 interleaved rounds, 1 process per round, on 1 pinned core of 1 host.
+Node.js and Bun CPU time is user plus system from `process.cpuUsage`.
+Cap'n Proto C++ 1.4.0 CPU time is from `clock_gettime(CLOCK_PROCESS_CPUTIME_ID)`.
+
+### Added
+
+- `listViewU8`, `listViewU16`, `listViewU32`, `listViewU64`, `listViewF64` and `listViewBool` return a view of a primitive list with `length` and `get(i)`.
+  A view checks the element size and the segment bounds once, when it is made, and `get(i)` checks only the index and that the message keeps the same segment buffer.
+  `get` throws `BOUNDS` for any index other than the integers 0 to `length - 1`, and `SEGMENT` when the segment was replaced, detached or shrunk, including a resizable buffer shrunk past the segment.
+  A view returns the same values as the `listGet` getter of the same width.
+  A null pointer gives an empty view, a struct or capability pointer throws `KIND`, and segment data of a typed array type other than `Uint8Array` throws `SEGMENT`.
+  Times are per element, reading 1048576 elements.
+  On Node.js 24.24.0, `listViewU32(list).get(i)` takes 4.45 ns, against 15.6 ns for `listGetU32` in 0.2.7 and 11.1 ns now.
+  On Bun 1.4.5 it takes 1.10 ns, against 10.3 ns in 0.2.7 and 6.52 ns now.
+  Cap'n Proto C++ 1.4.0 takes 0.421 ns.
+
+### Changed
+
+- The primitive list getters `listGetU8`, `listGetU16`, `listGetU32`, `listGetU64`, `listGetF64` and `listGetBool` (standalone exports and `Ptr` methods) compute the element offset directly for a list of their exact element size and an index that is an integer number below the length.
+  Every other call runs the same checks as 0.2.7, in the same order, with the same error codes and messages.
+  `listGetU64` and `listGetF64` read through a `DataView` that the message keeps for each segment while the segment's data stays the same `Uint8Array`.
+  Times are per element, reading 1048576 elements, or 262144 for `listGetU64`.
+  On Node.js 24.24.0, `listGetU8` is 1.52 times the speed of 0.2.7 (10.4 ns to 6.89 ns), and `listGetF64` is 1.95 times (21.7 ns to 11.2 ns).
+  On Bun 1.4.5, `listGetU32` is 1.59 times the speed of 0.2.7 (10.3 ns to 6.52 ns), `listGetU64` is 1.81 times (34.6 ns to 19.1 ns), and `listGetU8` is 2.43 times (3.81 ns to 1.57 ns).
+  A call that takes the general path, such as `listGetU32` on a struct list, takes 0.6 ns more on Node.js (14.7 ns to 15.2 ns).
+  Cap'n Proto C++ 1.4.0 reads one `List(UInt32)` element in 0.421 ns on the same core.
+- `DynamicListBuilder.set`, `DynamicListBuilder.get` and the integer range checks of `DynamicStructBuilder.set` build their error messages only when the check fails.
+  The error codes and messages are the same as in 0.2.7.
+  Setting 65536 elements of a `List(Int32)` is 2.40 times the speed of 0.2.7 on Node.js 24.24.0 (165 ns to 68.6 ns per call) and 4.88 times on Bun 1.4.5 (189 ns to 38.6 ns).
+  Setting a `UInt32` field is 1.56 times the speed on Node.js 24.24.0 (236 ns to 151 ns) and 2.24 times on Bun 1.4.5 (180 ns to 80.2 ns).
+
 ## [0.2.7] - 2026-12-30
 
 ### Security
