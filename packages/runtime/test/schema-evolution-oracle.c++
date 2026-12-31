@@ -1,10 +1,15 @@
 // Schema evolution oracle for Cap'n Proto C++ 1.6.1.
 // Each line is `case|writer flat bytes in hex|what the reader schema sees`.
+// With the argument `builder`, each line is
+// `case|writer flat bytes in hex|result|canonical bytes after the write`, where
+// the list is opened for writing with the reader schema and element 0 is set.
 //
 //   capnp compile -oc++ schema-evolution.capnp
 //   g++ -std=c++17 -O2 schema-evolution-oracle.c++ schema-evolution.capnp.c++ -I. \
 //     -I/opt/capnp/1.6.1/include -L/opt/capnp/1.6.1/lib \
 //     -Wl,-rpath,/opt/capnp/1.6.1/lib -lcapnp -lkj -pthread -o oracle
+//   ./oracle > golden/schema-evolution-161.txt
+//   ./oracle builder > golden/schema-evolution-builder-161.txt
 #include "schema-evolution.capnp.h"
 #include <capnp/message.h>
 #include <capnp/serialize.h>
@@ -263,26 +268,113 @@ static std::vector<Writer> listWriters() {
   };
 }
 
+static std::string escapedError(kj::Exception& e);
+
 static void emit(const std::string& name, MessageBuilder& m, const Reader& read) {
   auto flat = messageToFlatArray(m);
   std::string out;
   try {
     out = read(flat);
   } catch (kj::Exception& e) {
-    out = "ERR ";
-    for (char c : e.getDescription()) {
-      char buf[5];
-      if (c >= 0x20 && c < 0x7f && c != '\\' && c != '|') out += c;
-      else {
-        snprintf(buf, sizeof buf, "\\x%02x", (unsigned char)c);
-        out += buf;
-      }
-    }
+    out = escapedError(e);
   }
   printf("%s|%s|%s\n", name.c_str(), hexOf(flat.asBytes()).c_str(), out.c_str());
 }
 
-int main() {
+typedef std::function<std::string(MessageBuilder&)> Write;
+
+template <typename R, typename F>
+static Write writeList(F f) {
+  return [f](MessageBuilder& m) {
+    auto l = m.getRoot<R>().getV();
+    f(l);
+    return "n=" + u(l.size());
+  };
+}
+
+struct NamedWrite {
+  const char* name;
+  Write write;
+};
+
+static std::vector<NamedWrite> listWrites() {
+  return {
+      {"LU8", writeList<LU8>([](List<uint8_t>::Builder l) { l.set(0, 0x5a); })},
+      {"LU16", writeList<LU16>([](List<uint16_t>::Builder l) { l.set(0, 0x5a5b); })},
+      {"LU32", writeList<LU32>([](List<uint32_t>::Builder l) { l.set(0, 0x5a5b5c5d); })},
+      {"LU64", writeList<LU64>([](List<uint64_t>::Builder l) { l.set(0, 0x5a5b5c5d5e5f6061ull); })},
+      {"LF32", writeList<LF32>([](List<float>::Builder l) { l.set(0, 1.25f); })},
+      {"LF64", writeList<LF64>([](List<double>::Builder l) { l.set(0, -3.5); })},
+      {"LBool", writeList<LBool>([](List<bool>::Builder l) { l.set(0, false); })},
+      {"LVoid", writeList<LVoid>([](List<Void>::Builder) {})},
+      {"LText", writeList<LText>([](List<Text>::Builder l) { l.set(0, "zz"); })},
+      {"LData", writeList<LData>([](List<Data>::Builder l) {
+         kj::byte b[1] = {9};
+         l.set(0, Data::Reader(b, 1));
+       })},
+      {"LListU8", writeList<LListU8>([](List<List<uint8_t>>::Builder l) { l.init(0, 1).set(0, 7); })},
+      {"LSU8", writeList<LSU8>([](List<SU8>::Builder l) { l[0].setA(0x5a); })},
+      {"LSU16", writeList<LSU16>([](List<SU16>::Builder l) { l[0].setA(0x5a5b); })},
+      {"LSU32", writeList<LSU32>([](List<SU32>::Builder l) {
+         l[0].setA(0x5a5b5c5d);
+         l[0].setT("zz");
+       })},
+      {"LSU64", writeList<LSU64>([](List<SU64>::Builder l) { l[0].setA(0x5a5b5c5d5e5f6061ull); })},
+      {"LSF32", writeList<LSF32>([](List<SF32>::Builder l) { l[0].setA(1.25f); })},
+      {"LSBool", writeList<LSBool>([](List<SBool>::Builder l) { l[0].setB(false); })},
+      {"LSText", writeList<LSText>([](List<SText>::Builder l) {
+         l[0].setT("zz");
+         l[0].setN(7);
+       })},
+      {"LSData", writeList<LSData>([](List<SData>::Builder l) {
+         kj::byte b[1] = {9};
+         l[0].setT(Data::Reader(b, 1));
+       })},
+      {"LSListU8", writeList<LSListU8>([](List<SListU8>::Builder l) { l[0].initT(1).set(0, 7); })},
+      {"LSVoid", writeList<LSVoid>([](List<SVoid>::Builder l) { l[0].setN(7); })},
+      {"LSPtrOnly", writeList<LSPtrOnly>([](List<SPtrOnly>::Builder l) { l[0].setT("zz"); })},
+      {"LSDataOnly", writeList<LSDataOnly>([](List<SDataOnly>::Builder l) { l[0].setA(0x5a); })},
+  };
+}
+
+static std::string escapedError(kj::Exception& e) {
+  std::string out = "ERR ";
+  for (char c : e.getDescription()) {
+    char buf[5];
+    if (c >= 0x20 && c < 0x7f && c != '\\' && c != '|') out += c;
+    else {
+      snprintf(buf, sizeof buf, "\\x%02x", (unsigned char)c);
+      out += buf;
+    }
+  }
+  return out;
+}
+
+static int builderRows() {
+  auto writes = listWrites();
+  for (auto& w : listWriters()) {
+    for (auto& r : writes) {
+      MallocMessageBuilder m;
+      w.build(m);
+      auto before = messageToFlatArray(m);
+      std::string out;
+      try {
+        out = r.write(m);
+      } catch (kj::Exception& e) {
+        out = escapedError(e);
+      }
+      auto after = messageToFlatArray(m);
+      FlatArrayMessageReader reader(after);
+      auto canon = reader.getRoot<AnyStruct>().canonicalize();
+      printf("%s>%s|%s|%s|%s\n", w.name, r.name, hexOf(before.asBytes()).c_str(), out.c_str(),
+             hexOf(canon.asBytes()).c_str());
+    }
+  }
+  return 0;
+}
+
+int main(int argc, char** argv) {
+  if (argc > 1 && strcmp(argv[1], "builder") == 0) return builderRows();
   auto readers = listReaders();
   for (auto& w : listWriters()) {
     for (auto& r : readers) {

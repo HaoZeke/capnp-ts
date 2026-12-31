@@ -12,6 +12,10 @@
  *   ./oracle > golden/schema-evolution-161.txt
  *   capnp compile -o- schema-evolution.capnp > golden/schema-evolution.cgr.bin
  *
+ * golden/schema-evolution-builder-161.txt comes from `./oracle builder`. Each
+ * row opens the list of a message for writing with another schema, sets
+ * element 0, and records the result and the canonical bytes afterwards.
+ *
  * The test reads each message through the dynamic API with the reader schema,
  * and through the Ptr list getters for primitive and Text lists, and formats
  * the result as the oracle does. An error row matches when the CapnpError
@@ -25,16 +29,20 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   CapnpError,
+  type DynamicListBuilder,
   type DynamicListReader,
   type DynamicStructReader,
   type DynamicValueReader,
   Message,
+  MessageBuilder,
   type Type,
   type Ptr,
   SchemaLoader,
+  canonicalize,
   f32ToBits,
   f64ToBits,
   readDynamicRoot,
+  upgradeDynamicRoot,
 } from "../src/index.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -63,6 +71,19 @@ const rows: Row[] = readFileSync(join(here, "golden", "schema-evolution-161.txt"
     const [name, hex, expected] = line.split("|") as [string, string, string];
     const [writer, reader] = name.split(">") as [string, string];
     return { name, writer, reader, bytes: hexBytes(hex), expected };
+  });
+
+interface BuilderRow extends Row {
+  canonical: string;
+}
+
+const builderRows: BuilderRow[] = readFileSync(join(here, "golden", "schema-evolution-builder-161.txt"), "utf8")
+  .split("\n")
+  .filter((line) => line.length > 0)
+  .map((line) => {
+    const [name, hex, expected, canonical] = line.split("|") as [string, string, string, string];
+    const [writer, reader] = name.split(">") as [string, string];
+    return { name, writer, reader, bytes: hexBytes(hex), expected, canonical };
   });
 
 const hex = (n: number | bigint, width: number) => n.toString(16).padStart(width, "0");
@@ -248,6 +269,52 @@ function outcome(f: () => string): string {
   }
 }
 
+const WRITES: Record<string, (l: DynamicListBuilder) => void> = {
+  LU8: (l) => l.set(0, 0x5a),
+  LU16: (l) => l.set(0, 0x5a5b),
+  LU32: (l) => l.set(0, 0x5a5b5c5d),
+  LU64: (l) => l.set(0, 0x5a5b5c5d5e5f6061n),
+  LF32: (l) => l.set(0, 1.25),
+  LF64: (l) => l.set(0, -3.5),
+  LBool: (l) => l.set(0, false),
+  LVoid: () => {},
+  LText: (l) => l.set(0, "zz"),
+  LData: (l) => l.set(0, new Uint8Array([9])),
+  LListU8: (l) => l.init(0, 1).asList().set(0, 7),
+  LSU8: (l) => l.get(0).asStruct().set("a", 0x5a),
+  LSU16: (l) => l.get(0).asStruct().set("a", 0x5a5b),
+  LSU32: (l) => {
+    const s = l.get(0).asStruct();
+    s.set("a", 0x5a5b5c5d);
+    s.set("t", "zz");
+  },
+  LSU64: (l) => l.get(0).asStruct().set("a", 0x5a5b5c5d5e5f6061n),
+  LSF32: (l) => l.get(0).asStruct().set("a", 1.25),
+  LSBool: (l) => l.get(0).asStruct().set("b", false),
+  LSText: (l) => {
+    const s = l.get(0).asStruct();
+    s.set("t", "zz");
+    s.set("n", 7);
+  },
+  LSData: (l) => l.get(0).asStruct().set("t", new Uint8Array([9])),
+  LSListU8: (l) => l.get(0).asStruct().init("t", 1).asList().set(0, 7),
+  LSVoid: (l) => l.get(0).asStruct().set("n", 7),
+  LSPtrOnly: (l) => l.get(0).asStruct().set("t", "zz"),
+  LSDataOnly: (l) => l.get(0).asStruct().set("a", 0x5a),
+};
+
+/** Opens the list of `bytes` for writing with schema `reader`, sets element 0, and returns the result and the canonical bytes. */
+function builderWrite(row: BuilderRow): { result: string; canonical: string } {
+  const b = new MessageBuilder();
+  const root = upgradeDynamicRoot(b, Message.fromFlat(row.bytes), loader.resolveStruct(row.reader));
+  const result = outcome(() => {
+    const l = root.get("v").asList();
+    WRITES[row.reader]!(l);
+    return `n=${l.size()}`;
+  });
+  return { result, canonical: Buffer.from(canonicalize(Message.fromFlat(b.toFlat()))).toString("hex") };
+}
+
 describe("schema evolution matches Cap'n Proto C++ 1.6.1", () => {
   test("the table has every writer and reader", () => {
     expect(rows.length).toBe(497);
@@ -260,6 +327,20 @@ describe("schema evolution matches Cap'n Proto C++ 1.6.1", () => {
       expect(`dynamic ${dyn}`).toBe(`dynamic ${row.expected}`);
       const ptr = outcome(() => ptrRead(row.reader, msg) ?? row.expected);
       expect(`ptr ${ptr}`).toBe(`ptr ${row.expected}`);
+    });
+  }
+});
+
+describe("lists opened for writing with another schema match Cap'n Proto C++ 1.6.1", () => {
+  test("the table has every writer and reader", () => {
+    expect(builderRows.length).toBe(483);
+  });
+
+  for (const row of builderRows) {
+    test(row.name, () => {
+      const { result, canonical } = builderWrite(row);
+      expect(`builder ${result}`).toBe(`builder ${row.expected}`);
+      expect(canonical).toBe(row.canonical);
     });
   }
 });

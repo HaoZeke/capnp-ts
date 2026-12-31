@@ -692,25 +692,27 @@ describe("dynamic list builder storage", () => {
     expect(loadU32(smallBytes, smallBase)).toBe(0x11111111);
     expect(loadU32(smallBytes, smallBase + 8)).toBe(0x22222222);
 
-    const blobs = DynamicList.Builder.fromResolvedOrphan(
-      small,
-      ListSchema.of(Type.DATA),
-      small.resolveSlot(smallRoot.slot(0)),
+    // C++ 1.6.1 getWritableListPointer refuses to open these lists at all.
+    expectSchema(() =>
+      DynamicList.Builder.fromResolvedOrphan(
+        small,
+        ListSchema.of(Type.DATA),
+        small.resolveSlot(smallRoot.slot(0)),
+      ),
     );
-    expectSchema(() => blobs.init(0, 4));
-    expectSchema(() => blobs.set(0, new Uint8Array([1, 2, 3, 4])));
     expect(loadU32(smallBytes, smallBase)).toBe(0x11111111);
     expect(loadU32(smallBytes, smallBase + 8)).toBe(0x22222222);
 
     const pointers = new MessageBuilder();
     const pointerRoot = pointers.initRoot(0, 1);
     pointerRoot.initCompositeList(0, 2, 0, 1);
-    const nums = DynamicList.Builder.fromResolvedOrphan(
-      pointers,
-      ListSchema.of(Type.UINT32),
-      pointers.resolveSlot(pointerRoot.slot(0)),
+    expectSchema(() =>
+      DynamicList.Builder.fromResolvedOrphan(
+        pointers,
+        ListSchema.of(Type.UINT32),
+        pointers.resolveSlot(pointerRoot.slot(0)),
+      ),
     );
-    expectSchema(() => nums.set(0, 0x12345678));
     const pointerTags = DynamicList.Builder.fromResolvedOrphan(
       pointers,
       ListSchema.of(tag.asType()),
@@ -744,38 +746,25 @@ describe("dynamic list builder storage", () => {
     expect([...dataList.get(1).asData()]).toEqual([1, 2, 3, 4]);
   });
 
-  test("bool set rejects pointer and void lists without writing", () => {
+  test("a pointer or void list does not open as List(Bool) and is not written", () => {
+    const nonBit =
+      "expected oldSize == ElementSize::BIT [(can't stringify) == (can't stringify)]; Schema mismatch: Found non-bit list where bit list was expected.";
     const b = new MessageBuilder();
     const root = b.initRoot(0, 2);
     const pointers = root.initPointerList(0, 1);
     b.storeW(pointers.seg, pointers.word, 0xdeadbeef12345678n);
-    const boolOnPtr = DynamicList.Builder.fromResolvedOrphan(
-      b,
-      ListSchema.of(Type.BOOL),
-      b.resolveSlot(root.slot(0)),
-    );
-    const ptrBefore = b.loadW(pointers.seg, pointers.word);
-    expect(() => boolOnPtr.set(0, true)).toThrow(CapnpError);
-    try {
-      boolOnPtr.set(0, true);
-    } catch (e) {
-      expect(e).toBeInstanceOf(CapnpError);
-      expect((e as CapnpError).code).toBe("SCHEMA");
-    }
-    expect(b.loadW(pointers.seg, pointers.word)).toBe(ptrBefore);
-
     root.initPrimList(1, ElemSize.Void, 4, 0);
-    const boolOnVoid = DynamicList.Builder.fromResolvedOrphan(
-      b,
-      ListSchema.of(Type.BOOL),
-      b.resolveSlot(root.slot(1)),
-    );
     const segBefore = b.segBytes(0).slice();
-    expect(() => boolOnVoid.set(0, true)).toThrow(CapnpError);
-    try {
-      boolOnVoid.set(0, true);
-    } catch (e) {
-      expect((e as CapnpError).code).toBe("SCHEMA");
+    for (const slot of [0, 1]) {
+      let err: unknown;
+      try {
+        DynamicList.Builder.fromResolvedOrphan(b, ListSchema.of(Type.BOOL), b.resolveSlot(root.slot(slot)));
+      } catch (e) {
+        err = e;
+      }
+      expect(err).toBeInstanceOf(CapnpError);
+      expect((err as CapnpError).code).toBe("SCHEMA");
+      expect((err as CapnpError).message).toBe(nonBit);
     }
     expect([...b.segBytes(0)]).toEqual([...segBefore]);
 

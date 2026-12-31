@@ -2127,6 +2127,59 @@ function copyDynamicStructFields(
   }
 }
 
+const LIST_NOT_WRITABLE = "Schema mismatch: Existing list value is incompatible with expected type.";
+
+/** C++ `getWritableListPointer` checks for an existing struct list opened as a list of `kind`. */
+function assertWritableStructList(kind: number, dataWords: number, pointerWords: number): void {
+  const [bits, pointers] = expectedListShape(kind);
+  if (kind === TypeKind.Bool) {
+    throw new CapnpError(
+      "SCHEMA",
+      "Schema mismatch: Found struct list where bit list was expected; upgrading boolean lists to structs is no longer supported.",
+    );
+  }
+  if (bits > 0 && dataWords < 1) {
+    throw new CapnpError("SCHEMA", `expected dataSize >= ONE * WORDS [${dataWords} >= 1]; ${LIST_NOT_WRITABLE}`);
+  }
+  if (pointers > 0 && pointerWords < 1) {
+    throw new CapnpError("SCHEMA", `expected pointerCount >= ONE * POINTERS [${pointerWords} >= 1]; ${LIST_NOT_WRITABLE}`);
+  }
+}
+
+/** C++ `getWritableListPointer` checks for an existing list of `esize` opened as a list of `kind`. */
+function assertWritablePrimitiveList(kind: number, esize: number): void {
+  if (kind === TypeKind.Bool) {
+    if (esize !== ElemSize.Bit) {
+      throw new CapnpError(
+        "SCHEMA",
+        "expected oldSize == ElementSize::BIT [(can't stringify) == (can't stringify)]; Schema mismatch: Found non-bit list where bit list was expected.",
+      );
+    }
+    return;
+  }
+  if (esize === ElemSize.Bit) {
+    throw new CapnpError(
+      "SCHEMA",
+      "expected oldSize != ElementSize::BIT [(can't stringify) != (can't stringify)]; Schema mismatch: Found bit list where non-bit list was expected.",
+    );
+  }
+  const [bits, pointers] = expectedListShape(kind);
+  const dataSize = esize === ElemSize.Pointer ? 0 : listStepBits(esize);
+  const pointerCount = esize === ElemSize.Pointer ? 1 : 0;
+  if (dataSize < bits) {
+    throw new CapnpError(
+      "SCHEMA",
+      `expected dataSize >= dataBitsPerElement(elementSize) * ELEMENTS [${dataSize} >= ${bits}]; ${LIST_NOT_WRITABLE}`,
+    );
+  }
+  if (pointerCount < pointers) {
+    throw new CapnpError(
+      "SCHEMA",
+      `expected pointerCount >= pointersPerElement(elementSize) * ELEMENTS [${pointerCount} >= ${pointers}]; ${LIST_NOT_WRITABLE}`,
+    );
+  }
+}
+
 /**
  * Data bits and pointers per element a list reader expects for an element
  * type, the inputs of C++ `readListPointer`'s element size check.
@@ -2437,11 +2490,13 @@ export class DynamicListBuilder implements Iterable<DynamicValueBuilder> {
     schema: ListSchema,
     orphan: Orphan,
   ): DynamicListBuilder {
+    const elementType = schema.getElementType();
     if (orphan.esize === ElemSize.Composite) {
       const tag = builder.loadW(orphan.seg, orphan.word);
       const nelem = wpCompositeElementCount(tag);
       const dw = Number((tag >> 32n) & 0xffffn);
       const pw = Number((tag >> 48n) & 0xffffn);
+      if (!elementType.isStruct()) assertWritableStructList(elementType.whichCode, dw, pw);
       return new DynamicListBuilder({
         builder,
         schema,
@@ -2453,6 +2508,7 @@ export class DynamicListBuilder implements Iterable<DynamicValueBuilder> {
         elemPwords: pw,
       });
     }
+    if (!elementType.isStruct()) assertWritablePrimitiveList(elementType.whichCode, orphan.esize);
     return new DynamicListBuilder({
       builder,
       schema,
@@ -3339,7 +3395,10 @@ function upgradeStructListAtSlot(
   }
 
   if (resolved.esize === ElemSize.Bit) {
-    throw new CapnpError("KIND", "List(Bool) cannot upgrade to struct list");
+    throw new CapnpError(
+      "SCHEMA",
+      "expected oldSize != ElementSize::BIT [(can't stringify) != (can't stringify)]; Schema mismatch: Found bit list where struct list was expected; upgrading boolean lists to structs is no longer supported.",
+    );
   }
 
   const elemBytes =
