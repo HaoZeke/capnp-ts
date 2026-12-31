@@ -411,8 +411,12 @@ function canonicalizeFresh(fresh: Message): Uint8Array {
   if (handler === undefined) return canonicalCopy(fresh);
   let recorded = false;
   const startLeft = fresh.traversalLeft;
+  // Copy-phase texts of the first-pass reports, with how many are pending.
+  const pending = new Map<string, number>();
   fresh.onRecoverable = (error) => {
     recorded = true;
+    const text = copyPointerError(error).description;
+    pending.set(text, (pending.get(text) ?? 0) + 1);
     handler(error);
   };
   let out: Uint8Array;
@@ -425,7 +429,14 @@ function canonicalizeFresh(fresh: Message): Uint8Array {
   const overran = copyOverran;
   copyOverran = false;
   if (recorded || overran) {
-    const copied = cppCopy(fresh, startLeft, recorded ? undefined : handler);
+    // The copy reads the pointers the first pass reported again; a copy
+    // report whose text is still pending is that fault and is not repeated.
+    const copied = cppCopy(fresh, startLeft, (error) => {
+      const left = pending.get(error.description);
+      if (left === undefined) return handler(error);
+      if (left === 1) pending.delete(error.description);
+      else pending.set(error.description, left - 1);
+    });
     if (copied !== null) out = copied;
     else if (overran) chargeCopyReads(fresh);
     const built = Message.fromSegments([out], {

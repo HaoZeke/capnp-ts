@@ -74,3 +74,17 @@ RESULT	canon 0000000000000200000000000000000000000000010000000400000001000000
 RESULT	left 5
 RESULT	rec Exceeded message traversal limit.  See capnp::ReaderOptions.
 RESULT	rec expected boundsCheck(srcSegment, ptr, wordCount + POINTER_SIZE_IN_WORDS); Message contains out-of-bounds list pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema.
+CASE	an out-of-bounds struct beside a List(Void) copy past the budget	1000	64	00000000050000000000000000000300a00f00000100000005000000f8ffffff00000000010000000700000000000000
+RESULT	canon 00000000000003000000000000000000000000000000000000000000010000000700000000000000
+RESULT	left 997
+RESULT	rec expected boundsCheck(segment, ptr, ref->structRef.wordSize()); Message contained out-of-bounds struct pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema.
+RESULT	rec expected boundsCheck(srcSegment, ptr, src->structRef.wordSize()); Message contained out-of-bounds struct pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema.
+RESULT	rec Exceeded message traversal limit.  See capnp::ReaderOptions.
+RESULT	rec expected amplifiedRead(srcSegment, elementCount * (ONE * WORDS / ELEMENTS)); Message contains amplified list pointer.
+CASE	a List(Void) copy past the budget beside an out-of-bounds struct, left out of canonical form	1000	64	0000000003000000000000000000020005000000f8ffffffa00f000001000000
+RESULT	canon THROW expected builder.isCanonical()
+RESULT	left 998
+RESULT	rec expected boundsCheck(segment, ptr, ref->structRef.wordSize()); Message contained out-of-bounds struct pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema.
+RESULT	rec Exceeded message traversal limit.  See capnp::ReaderOptions.
+RESULT	rec expected amplifiedRead(srcSegment, elementCount * (ONE * WORDS / ELEMENTS)); Message contains amplified list pointer.
+RESULT	rec expected boundsCheck(srcSegment, ptr, src->structRef.wordSize()); Message contained out-of-bounds struct pointer. This usually indicates that the input data was corrupted, used a different encoding than specified (e.g. packed vs. non-packed), or was not a Cap'n Proto message to begin with. Note that this error is NOT due to a schema mismatch; the input is invalid regardless of schema.
