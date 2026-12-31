@@ -99,7 +99,8 @@ jobs:
           test -s addressbook.ts
 
   # Packed streams, canonicalize on large and shared lists, and the CLI, each
-  # read by the built packages and by capnp 1.6.1. The seed and the case
+  # read by the built packages and by capnp 1.6.1. The CLI cases include
+  # streams and messages that capnp rejects. The seed and the case
   # counts are fixed; scripts/diff-fuzz/run.mjs lists the variables that
   # change them for a longer run.
   diff-fuzz:
@@ -139,6 +140,8 @@ jobs:
         run: bun run build
 
       - name: Built packages match capnp 1.6.1 on fuzzed input
+        env:
+          FUZZ_CLI_MALFORMED: "1"
         run: bash scripts/diff-fuzz.sh
 
   node-smoke:

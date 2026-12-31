@@ -22,8 +22,7 @@
 //   FUZZ_CLI_CANON   CLI cases built from canon messages C++ reads (default 60)
 //   FUZZ_CLI_MALFORMED  1 to also give the CLI cut packed streams and messages
 //                    with a null or non-struct root or pointers C++ rejects
-//                    (default 0; the CLI does not yet write the placeholder
-//                    messages C++ writes for them)
+//                    (default 0; the CI job sets 1)
 //   FUZZ_ONLY        regular expression on family names
 //   FUZZ_JOBS        CLI cases run at once (default: available CPUs)
 //   FUZZ_TS_TIMEOUT_MS  limit for the capnp-ts side of a library family (default 120000)
