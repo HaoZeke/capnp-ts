@@ -31,7 +31,7 @@ import {
   splitJsonMessages,
 } from "./json.ts";
 import { Message, type RecoverableReadError } from "./message.ts";
-import { pack, unpack } from "./packed.ts";
+import { pack, readPackedFrame, unpack } from "./packed.ts";
 import { SchemaLoader, StructSchema, Type } from "./schema.ts";
 import {
   encodeTextBytes,
@@ -52,6 +52,9 @@ export type WireFormat =
 
 /** `capnp` lifts the traversal and nesting limits, being a debug tool. */
 const CLI_READ_LIMITS = { traversalWords: Infinity, depthLimit: Infinity };
+
+/** Most words a packed input may unpack to. `capnp` lifts the limit; this keeps memory bounded. */
+const CLI_MAX_PACKED_WORDS = 1_073_741_824;
 
 const VALID_FORMATS = new Set<string>([
   "binary",
@@ -134,6 +137,19 @@ function* iterateFramedMessages(input: Uint8Array): Generator<Message> {
       maxSegments: 511,
     });
     offset += frameBytes;
+  }
+}
+
+/** `capnp` reads each packed message with `PackedMessageReader` until the input ends. */
+function* iteratePackedMessages(input: Uint8Array): Generator<Message> {
+  let offset = 0;
+  while (offset < input.byteLength) {
+    const { frame, end } = readPackedFrame(input, {
+      offset,
+      traversalWords: CLI_MAX_PACKED_WORDS,
+    });
+    yield Message.viewFlat(frame, CLI_READ_LIMITS);
+    offset = end;
   }
 }
 
@@ -453,7 +469,7 @@ function* iterateMessagesInFormat(
     case "binary":
       return yield* wrap(iterateFramedMessages(input));
     case "packed":
-      return yield* wrap(iterateFramedMessages(unpack(input, { maxWords: 1_073_741_824 })));
+      return yield* wrap(iteratePackedMessages(input));
     case "flat": {
       const wordBytes = (input.byteLength >>> 3) * WORD_BYTES;
       assertCapnp(wordBytes > 0, "FRAMING", "flat input shorter than one word");
@@ -463,7 +479,7 @@ function* iterateMessagesInFormat(
       return;
     }
     case "flat-packed": {
-      const raw = unpack(input, { maxWords: 1_073_741_824 });
+      const raw = unpack(input, { maxWords: CLI_MAX_PACKED_WORDS });
       yield { message: messageFromRawSegment(raw, CLI_READ_LIMITS) };
       return;
     }
