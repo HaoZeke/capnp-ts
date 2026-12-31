@@ -179,6 +179,8 @@ export class Message {
   /**
    * Set while `canonicalize` reads the message as the C++ copy alone reads
    * it, after `totalSize`: copy reads charge only what `copyPointer` charges.
+   * A recovering copy sets it with `withCopyOnly` for each pointer it reads,
+   * and `onRecoverable` handlers run with it unset.
    * @internal
    */
   copyOnly = false;

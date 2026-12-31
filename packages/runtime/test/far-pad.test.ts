@@ -23,7 +23,9 @@ import {
   DynamicStructReader,
   Message,
   MessageBuilder,
+  type Ptr,
   PtrKind,
+  type RecoverableReadError,
   SchemaLoader,
   initDynamicRoot,
   wpMakeCap,
@@ -149,5 +151,96 @@ describe("far pointer checks charge the landing pad like C++ 1.6.1", () => {
       return [got, ...reports].join("\t") !== expected.join("\t");
     });
     expect(wrong.map((cols) => cols.slice(1, 7).join(" "))).toEqual([]);
+  });
+
+  test("a recovery handler called during a recovering copy reads as it does outside the copy", () => {
+    const seg = (ws: bigint[]) => {
+      const b = new Uint8Array(ws.length * 8);
+      const dv = new DataView(b.buffer);
+      for (let i = 0; i < ws.length; i++) dv.setBigUint64(i * 8, ws[i]!, true);
+      return b;
+    };
+    // Holder: ptr 0 = s, a double-far Inner one level down; ptr 6 = a, a far pointer to a missing segment.
+    const segs = [
+      seg([wpMakeStruct(0, 0, 7), wpMakeFar(true, 0, 1), 0n, 0n, 0n, 0n, 0n, wpMakeFar(false, 0, 9)]),
+      seg([wpMakeFar(false, 0, 2), wpMakeStruct(0, 1, 1)]),
+      seg([42n, 0n]),
+    ];
+    const open = () => {
+      const msg = Message.fromSegments(segs, { traversalWords: 1000, depthLimit: 1 });
+      return { msg, root: msg.root("struct") };
+    };
+    const missingSegment = (e: RecoverableReadError) => e.location === "capnp/layout.c++:580";
+    // `s` read as a struct at the nesting limit, with the reports and words of that read alone.
+    const readS = (msg: Message, root: Ptr) => {
+      const recs: string[] = [];
+      const handler = msg.onRecoverable;
+      msg.onRecoverable = (e) => recs.push(e.location);
+      const left = msg.traversalLeft;
+      try {
+        root.readStructPointer(0);
+      } finally {
+        msg.onRecoverable = handler;
+      }
+      return { recs, charged: left - msg.traversalLeft };
+    };
+    const copyAny = (root: Ptr) =>
+      initDynamicRoot(new MessageBuilder(), Holder).set("a", new DynamicStructReader(Holder, root).get("a"));
+    const copyRoot = (root: Ptr) => DynamicStruct.setRoot(new MessageBuilder(), new DynamicStructReader(Holder, root));
+
+    // C++ `readStructPointer` checks the nesting limit before `followFars`, so no pad is charged.
+    const outside = (() => {
+      const { msg, root } = open();
+      return readS(msg, root);
+    })();
+    expect(outside).toEqual({ recs: ["capnp/layout.c++:2186"], charged: 0 });
+
+    for (const copy of [copyAny, copyRoot]) {
+      const { msg, root } = open();
+      let inside = null as ReturnType<typeof readS> | null;
+      msg.onRecoverable = (e) => {
+        if (missingSegment(e) && inside === null) inside = readS(msg, root);
+      };
+      copy(root);
+      expect(inside).toEqual(outside);
+    }
+
+    // The handler of a second message's copy, started from the first message's handler, reads the first message.
+    for (const copy of [copyAny, copyRoot]) {
+      const first = open();
+      const second = open();
+      let inside = null as ReturnType<typeof readS> | null;
+      second.msg.onRecoverable = (e) => {
+        if (missingSegment(e) && inside === null) inside = readS(first.msg, first.root);
+      };
+      let started = false;
+      first.msg.onRecoverable = (e) => {
+        if (missingSegment(e) && !started) {
+          started = true;
+          copy(second.root);
+        }
+      };
+      copy(first.root);
+      expect(inside).toEqual(outside);
+    }
+
+    // A handler that throws leaves no copy state behind, for the copy's caller or for an outer handler.
+    for (const copy of [copyAny, copyRoot]) {
+      const first = open();
+      const second = open();
+      second.msg.onRecoverable = (e) => {
+        if (missingSegment(e)) throw new Error("stop");
+      };
+      expect(() => copy(second.root)).toThrow("stop");
+      expect(readS(second.msg, second.root)).toEqual(outside);
+      let inside = null as ReturnType<typeof readS> | null;
+      first.msg.onRecoverable = (e) => {
+        if (!missingSegment(e) || inside !== null) return;
+        expect(() => copy(second.root)).toThrow("stop");
+        inside = readS(first.msg, first.root);
+      };
+      copy(first.root);
+      expect(inside).toEqual(outside);
+    }
   });
 });

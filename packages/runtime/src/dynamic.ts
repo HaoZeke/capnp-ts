@@ -14,7 +14,7 @@ import {
 } from "./builder.ts";
 import { writeData, writeTextBytes } from "./blob.ts";
 import { deepCopyPtrToSlot } from "./copy.ts";
-import { recoveringCopyRead } from "./copy-reads.ts";
+import { recoveringCopyRead, withCopyOnly } from "./copy-reads.ts";
 import { nestingLimitMessage } from "./limits.ts";
 import { hiOf, loOf } from "./halves.ts";
 import { writeCap, zeroObject, zeroPointerAndFars } from "./zero-object.ts";
@@ -839,13 +839,7 @@ class AnyPointerField {
     if (m.onRecoverable === undefined) return this.read();
     // `copyPointer` follows a far pointer once (charging its pad once) before
     // checking the nesting limit on structs and lists, and not on capabilities.
-    const prev = m.copyOnly;
-    m.copyOnly = true;
-    try {
-      return recoveringCopyRead(() => this.read("copy"));
-    } finally {
-      m.copyOnly = prev;
-    }
+    return withCopyOnly(m, () => recoveringCopyRead(() => this.read("copy")));
   }
 }
 

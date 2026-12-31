@@ -1,4 +1,4 @@
-import type { Ptr, RecoverableReadError } from "./message.ts";
+import type { Message, Ptr, RecoverableReadError } from "./message.ts";
 
 /**
  * Reads of the copy path, recorded while `canonicalize` walks a copy that
@@ -16,9 +16,30 @@ export const copyReadLog: { reads: number[] | null } = { reads: null };
  */
 export const sizeWalkState: { recovering: boolean } = { recovering: false };
 
+/** Messages that `withCopyOnly` has set `copyOnly` on, innermost last. */
+const copyOnlyMessages: Message[] = [];
+
+/**
+ * Run `read` with `copyOnly` set on `m`, so that it reads as C++
+ * `copyPointer` alone reads: a far pad is charged once, and the nesting
+ * limit is checked after the far hop.
+ */
+export function withCopyOnly<T>(m: Message, read: () => T): T {
+  const prev = m.copyOnly;
+  m.copyOnly = true;
+  copyOnlyMessages.push(m);
+  try {
+    return read();
+  } finally {
+    copyOnlyMessages.pop();
+    m.copyOnly = prev;
+  }
+}
+
 /**
  * Call an `onRecoverable` handler with the state above set aside, so that
- * reads of another message inside the handler read as they do outside it.
+ * reads of the same or another message inside the handler read as they do
+ * outside it.
  */
 export function callRecoverable(
   handler: (error: RecoverableReadError) => void,
@@ -26,13 +47,16 @@ export function callRecoverable(
 ): void {
   const recovering = sizeWalkState.recovering;
   const reads = copyReadLog.reads;
+  const copying = copyOnlyMessages.filter((m) => m.copyOnly);
   sizeWalkState.recovering = false;
   copyReadLog.reads = null;
+  for (const m of copying) m.copyOnly = false;
   try {
     handler(error);
   } finally {
     sizeWalkState.recovering = recovering;
     copyReadLog.reads = reads;
+    for (const m of copying) m.copyOnly = true;
   }
 }
 
