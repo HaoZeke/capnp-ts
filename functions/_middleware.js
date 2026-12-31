@@ -66,8 +66,11 @@ export async function onRequest(context) {
 
   if (url.pathname.startsWith("/.well-known/")) {
     const response = await context.next();
+    if (response.status === 304) {
+      return response;
+    }
     const contentType = response.headers.get("Content-Type") || "";
-    if (!response.ok || contentType.includes("text/html")) {
+    if (response.status === 404 || (response.ok && contentType.includes("text/html"))) {
       return new Response("Not Found\n", {
         status: 404,
         headers: {
