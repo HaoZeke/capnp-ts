@@ -1450,14 +1450,14 @@ function expandTypeAliases(
   const bound = bindings.get(trimmed);
   if (bound !== undefined) return bound;
   if (trimmed.startsWith("List(") && trimmed.endsWith(")")) {
-    return `List(${expandTypeAliases(loader, fileId, aliases, trimmed.slice(5, -1), scope, budget, bindings)})`;
+    return `List(${expandTypeAliases(loader, fileId, aliases, trimmed.slice(5, -1), scope, budget, bindings, scopeArgs)})`;
   }
   const segments = splitOutsideParens(trimmed.startsWith(".") ? trimmed.slice(1) : trimmed, ".");
   const argsOf = (segment: string): string[] => {
     const open = segment.indexOf("(");
     if (open < 0) return [];
     const args = splitOutsideParens(segment.slice(open + 1, segment.lastIndexOf(")")), ",");
-    return args.map((a) => expandTypeAliases(loader, fileId, aliases, a, scope, budget, bindings));
+    return args.map((a) => expandTypeAliases(loader, fileId, aliases, a, scope, budget, bindings, scopeArgs));
   };
   const withArgs = (name: string, args: readonly string[]): string =>
     args.length === 0 ? name : `${name}(${args.join(", ")})`;

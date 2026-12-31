@@ -1746,6 +1746,18 @@ describe("root type names that use aliases like capnp 1.6.1", () => {
       "0000000003000000000000000000010001000000120000007800000000000000"],
     ["Shadow(Text).M", "(o = \"x\")",
       "0000000003000000000000000000010001000000120000007800000000000000"],
+    ["Holder(Text).WrapItem", "(u = (x = \"hi\"))",
+      "000000000400000000000000000001000000000000000100010000001a0000006869000000000000"],
+    ["Holder(Text).WrapListItem", "(u = [(x = \"hi\")])",
+      "00000000050000000000000000000100010000000f0000000400000000000100010000001a0000006869000000000000"],
+    ["Holder(Text).WrapItemAlias", "(u = (x = \"hi\"))",
+      "000000000400000000000000000001000000000000000100010000001a0000006869000000000000"],
+    ["TextHolder.WrapItem", "(u = (x = \"hi\"))",
+      "000000000400000000000000000001000000000000000100010000001a0000006869000000000000"],
+    ["Holder(Text).Sub(Data).WrapOuterItem", "(u = (x = \"hi\"))",
+      "000000000400000000000000000001000000000000000100010000001a0000006869000000000000"],
+    ["Holder(Text).Sub(Data).WrapListOuterItem", "(u = [(x = \"hi\")])",
+      "00000000050000000000000000000100010000000f0000000400000000000100010000001a0000006869000000000000"],
   ])("%s keeps the arguments of its scopes", async (type, text, hex) => {
     const ts = await execCliInMemory(["encode", generic, type], new TextEncoder().encode(text));
     expect([ts.code, Buffer.from(ts.stdout).toString("hex"), ts.stderr]).toEqual([0, hex, ""]);

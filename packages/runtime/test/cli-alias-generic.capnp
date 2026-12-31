@@ -62,3 +62,24 @@ struct Shadow(T) {
   }
   using M = N(Data).Up;
 }
+
+struct Wrap(U) {
+  u @0 :U;
+}
+
+struct Holder(T) {
+  struct Item {
+    x @0 :T;
+  }
+  using WrapItem = Wrap(Item);
+  using WrapListItem = Wrap(List(Item));
+  using ItemAlias = Item;
+  using WrapItemAlias = Wrap(ItemAlias);
+  struct Sub(V) {
+    v @0 :V;
+    using WrapOuterItem = Wrap(Item);
+    using WrapListOuterItem = Wrap(List(Item));
+  }
+}
+
+using TextHolder = Holder(Text);
