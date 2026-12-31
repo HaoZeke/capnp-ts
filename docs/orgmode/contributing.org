@@ -11,7 +11,7 @@
 | examples/guide | Runnable samples for the guides |
 | examples/pi-admit-harness | AddressBook reader used as a small application |
 | interop | Cap'n Proto C++ 1.6.1 peer and the scripts that call it. Also the comparison with =c-capnproto= |
-| scripts | Fixture regen and release checks. Also the Cap'n Proto 1.6.1 installer |
+| scripts | Fixture regen and release checks. Also the Cap'n Proto 1.6.1 installer and the differential fuzz job |
 | docs/orgmode | Manual sources. The site exports them to =docs/source/*.rst= |
 | docs/newsfragments | Towncrier fragments |
 
@@ -76,6 +76,18 @@ $ bash interop/run_c_twin.sh ../c-capnproto
 
 =--random N= and =--seed S= choose the random messages.
 =--write= renews =interop/golden/c_twin.txt=, which =packages/runtime/test/c-twin.test.ts= reads.
+
+The differential fuzz job in =.github/workflows/ci.yml= compares the built packages with Cap'n Proto 1.6.1 on seeded input:
+
+#+begin_src console
+$ bun run build
+$ bun run diff-fuzz
+#+end_src
+
+It needs =capnp= 1.6.1 on =PATH= with its headers and libraries under the same prefix, and a C++20 compiler for the oracle in =scripts/diff-fuzz/oracle.c++=.
+It reads packed streams with =readPackedMessage=, =readPackedFrame= and =unpack=, canonicalizes messages with large, shared and deeply nested objects, and runs =capnp-ts= and =capnp= with the same arguments and input.
+=FUZZ_SEED=, =FUZZ_PACKED=, =FUZZ_CANON= and =FUZZ_CLI_MSGS= set the seed and the case counts, and =scripts/diff-fuzz/run.mjs= lists the other variables.
+Inputs that differ are written to =build-fuzz/mismatch/=, and the same seed gives the same inputs.
 
 =prek run -a= is the lint job in =.github/workflows/ci_prek.yml=.
 It runs the hooks in =prek.toml=, including typecheck via =bun run build= when TypeScript or JSON changes.
