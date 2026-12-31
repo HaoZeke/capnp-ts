@@ -1,7 +1,8 @@
 /**
  * SchemaLoader loads against Cap'n Proto C++ 1.6.1 `SchemaLoader::load`:
- * reloading a struct whose field has a `which` past group, and a streaming
- * method that loads the built-in StreamResult node.
+ * reloading a struct whose field has a `which` past group, a streaming
+ * method that loads the built-in StreamResult node, and a node list encoded
+ * as a list of 8, 16 or 32 bit values, whose elements read as one-word nodes.
  *
  * golden/schema-loader-load-161.tsv is the output of
  * schema-loader-load-oracle.c++ linked against capnp 1.6.1, for the requests
@@ -58,7 +59,7 @@ describe("SchemaLoader loads like C++ 1.6.1", () => {
   test("each request sequence gives the C++ status and loaded set", () => {
     const cases = rows("schema-loader-load-cases.tsv");
     const expected = rows("schema-loader-load-161.tsv");
-    expect(cases.length).toBe(10);
+    expect(cases.length).toBe(13);
     const got = cases.map(run);
     expect(got.filter((line, i) => line !== expected[i])).toEqual([]);
   });

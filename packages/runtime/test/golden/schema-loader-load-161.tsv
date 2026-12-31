@@ -8,3 +8,6 @@ stream-result	ok n=2	{995f9a3377c0b16e:1:0/0,b1b1b1b1b1b1b1b1:3,b2b2b2b2b2b2b2b2
 plain-result	ok n=2	{b1b1b1b1b1b1b1b1:3,b2b2b2b2b2b2b2b2:1:0/0}	
 stream-result-then-node	ok n=2	ok n=1	{995f9a3377c0b16e:1:0/0,b1b1b1b1b1b1b1b1:3,b2b2b2b2b2b2b2b2:1:0/0}	
 stream-node-then-result	ok n=1	ok n=2	{995f9a3377c0b16e:1:0/0,b1b1b1b1b1b1b1b1:3,b2b2b2b2b2b2b2b2:1:0/0}	
+node-list-u16	ok n=2	{1234:0,5:0}	
+node-list-u8	ok n=2	{12:0,5:0}	
+node-list-u32	ok n=2	{12345678:0,5:0}	

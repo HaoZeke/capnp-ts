@@ -7,7 +7,7 @@
  */
 
 import { MessageBuilder, type StructBuilder } from "./builder.ts";
-import { CapnpError, ElemSize, PtrKind, assertCapnp } from "./kinds.ts";
+import { CapnpError, ElemSize, PtrKind, WORD_BYTES, assertCapnp } from "./kinds.ts";
 import { Message, Ptr } from "./message.ts";
 
 export const SchemaNodeKind = {
@@ -726,7 +726,7 @@ const uncheckedViews = new WeakMap<Message, Message>();
 
 /** The node over its segments with no nesting or traversal limit, as C++ reads its copy. */
 function uncheckedNode(node: Ptr): Ptr {
-  if (node.bodyByte !== 0 || node.dataBits !== 0) return node;
+  if (node.bodyByte !== 0 || node.dataBits !== 0) return widenedNode(node);
   let view = uncheckedViews.get(node.msg);
   if (!view) {
     view = Message.fromSegments(
@@ -740,6 +740,18 @@ function uncheckedNode(node: Ptr): Ptr {
     uncheckedViews.set(node.msg, view);
   }
   return Ptr.struct(view, node.seg, node.word, node.dwords, node.pwords, -1);
+}
+
+/**
+ * A sub-word node (an element of a data list) in a one-word data section
+ * holding its bits, as C++ `copyStruct` widens it.
+ */
+function widenedNode(node: Ptr): Ptr {
+  const data = new Uint8Array(WORD_BYTES);
+  const at = node.word * WORD_BYTES + node.bodyByte;
+  data.set(node.msg.segs[node.seg]!.data.subarray(at, at + node.dataBits / 8));
+  const view = Message.fromSegments([{ data, words: 1 }], { segmentLimit: 1 });
+  return Ptr.struct(view, 0, 0, 1, 0, -1);
 }
 
 /** Copy a decoded node onto the record Schema objects already reference. */
