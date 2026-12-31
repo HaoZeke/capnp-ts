@@ -21,6 +21,7 @@ import {
   Orphan,
   wpMakeCap,
   wpMakeFar,
+  wpMakeList,
   wpMakeStruct,
 } from "../../runtime/src/index.ts";
 
@@ -386,6 +387,11 @@ async function sameBytes(frame: Uint8Array, closed: boolean, vat?: Vat, then?: U
   }
 }
 
+/** Join whose keyPart is the word `keyPart`, followed by the words `rest`. */
+function joinKeyWords(keyPart: bigint, ...rest: bigint[]): Uint8Array {
+  return flatSegments([[wpMakeStruct(0, 1, 1), BigInt(Message.join), wpMakeStruct(0, 1, 2), 1n, 0n, keyPart, ...rest]]);
+}
+
 describe("unimplemented echo against a C++ 1.6.1 vat", () => {
   const follow = joinQuestion();
 
@@ -469,6 +475,21 @@ describe("unimplemented echo against a C++ 1.6.1 vat", () => {
     const root = CapnpMessage.fromFlat(local([frame]).replies[0]!).root();
     expect(root.getP(0) && Exception_getReason(root.getP(0))).toBe(CAP);
     expect(local([frame]).replies[0]!.byteLength).toBe(104);
+  });
+
+  test("a malformed keyPart aborts with the C++ size walk error", async () => {
+    const cases: [Uint8Array, string][] = [
+      [
+        joinKeyWords(wpMakeList(0, ElemSize.Composite, 1), wpMakeList(1, ElemSize.Byte, 0), 5n),
+        "expected elementTag->kind() == WirePointer::STRUCT [1 == 0]; Don't know how to handle non-STRUCT inline composite.",
+      ],
+      [joinKeyWords(7n), "Unknown pointer type."],
+    ];
+    for (const [frame, reason] of cases) {
+      await sameBytes(frame, true);
+      const root = CapnpMessage.fromFlat(local([frame]).replies[0]!).root();
+      expect(Exception_getReason(root.getP(0))).toBe(reason);
+    }
   });
 
   test("a copy whose segments land on the traversal limit is refused", async () => {

@@ -213,7 +213,10 @@ export function echoCopy(src: Message, builder: MessageBuilder, slot: BuilderPoi
       steps.push(claim);
       const tag = read(landed.seg, landed.word);
       if (wpKind(tag) !== WireKind.Struct) {
-        throw new CapnpError("KIND", "Don't know how to handle non-STRUCT inline composite.");
+        throw new CapnpError(
+          "KIND",
+          `expected elementTag->kind() == WirePointer::STRUCT [${wpKind(tag)} == 0]; Don't know how to handle non-STRUCT inline composite.`,
+        );
       }
       const n = wpCompositeElementCount(tag);
       const dwords = wpStructDwords(tag);
