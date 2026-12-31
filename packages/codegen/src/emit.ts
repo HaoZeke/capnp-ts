@@ -370,15 +370,40 @@ const STRUCT_BUILDER = runtimeName("StructBuilder");
 const PTR_KIND = runtimeName("PtrKind");
 const CAPNP_MESSAGE = runtimeName("CapnpMessage");
 
+/**
+ * Types that a generated module declares for AnyPointer and brand parameters.
+ * A top-level enum, union struct or const, or a type parameter, can have one
+ * of these names. The emitter writes each with `H`, and `resolveGlobals` then
+ * writes the name, or `__capnp_<name>` when the module declares that name.
+ */
+const HELPER_TYPES = [
+  "CapnpAnyPointer",
+  "CapnpAnyStruct",
+  "CapnpAnyList",
+  "CapnpCapability",
+  "CapnpBranded",
+  "CapnpText",
+  "CapnpData",
+  "CapnpList",
+] as const;
+
+const H = Object.fromEntries(HELPER_TYPES.map((name) => [name, `\u0001h${name}\u0001`])) as Record<
+  (typeof HELPER_TYPES)[number],
+  string
+>;
+
 /** Line of the module where `resolveGlobals` puts the aliases. */
 const GLOBAL_ALIASES = "\u0001aliases\u0001";
 
 function resolveGlobals(source: string): string {
   const declared = declaredNames(source);
   const typeParams = new Set<string>(declared);
-  for (const m of source.matchAll(/([A-Za-z_$][\w$]*) extends CapnpAnyPointer\b/g)) {
+  for (const m of source.matchAll(/([A-Za-z_$][\w$]*) extends \u0001hCapnpAnyPointer\u0001/g)) {
     typeParams.add(m[1]!);
   }
+  source = source.replace(/\u0001h(\w+)\u0001/g, (_, name: string) =>
+    typeParams.has(name) ? `__capnp_${name}` : name,
+  );
   const hidden = (name: RuntimeName): boolean =>
     RUNTIME_NAMES[name].type ? typeParams.has(name) : declared.has(name);
   source = source.replace(/\u0001([ri])(\w+)\u0001/g, (_, kind: string, raw: string) => {
@@ -573,7 +598,7 @@ function ownerGenericClause(owner: NodeAst, extra?: string): string {
     parts.push(clause);
   };
   for (const name of paramNames(owner)) {
-    add(`${name} extends CapnpAnyPointer = CapnpAnyPointer`);
+    add(`${name} extends ${H.CapnpAnyPointer} = ${H.CapnpAnyPointer}`);
   }
   if (extra) add(extra);
   return parts.length === 0 ? "" : `<${parts.join(", ")}>`;
@@ -603,11 +628,11 @@ function tsBrandArg(
 ): string {
   switch (t.which) {
     case "text":
-      return "CapnpText";
+      return H.CapnpText;
     case "data":
-      return "CapnpData";
+      return H.CapnpData;
     case "list":
-      return `CapnpList<${tsBrandArg(t.elementType, ctx, owner, method)}>`;
+      return `${H.CapnpList}<${tsBrandArg(t.elementType, ctx, owner, method)}>`;
     case "struct":
       return ptrTypeForStruct(t.typeId, ctx, t.brand, owner, method);
     case "interface":
@@ -625,16 +650,16 @@ function tsBrandArg(
       }
       switch (t.constraint.anyKind) {
         case "struct":
-          return "CapnpAnyStruct";
+          return H.CapnpAnyStruct;
         case "list":
-          return "CapnpAnyList";
+          return H.CapnpAnyList;
         case "capability":
-          return "CapnpCapability";
+          return H.CapnpCapability;
         default:
-          return "CapnpAnyPointer";
+          return H.CapnpAnyPointer;
       }
     default:
-      return "CapnpAnyPointer";
+      return H.CapnpAnyPointer;
   }
 }
 
@@ -656,12 +681,12 @@ function brandArgList(
     if (names.length > 0 && names.every((name) => inScope.has(name))) {
       return `<${names.join(", ")}>`;
     }
-    return `<${names.map(() => "CapnpAnyPointer").join(", ")}>`;
+    return `<${names.map(() => H.CapnpAnyPointer).join(", ")}>`;
   }
   const binds = scope.bind ?? [];
   const args = params.map((_, i) => {
     const b = binds[i];
-    return b ? tsBrandArg(b, ctx, owner, method) : "CapnpAnyPointer";
+    return b ? tsBrandArg(b, ctx, owner, method) : H.CapnpAnyPointer;
   });
   return `<${args.join(", ")}>`;
 }
@@ -802,7 +827,7 @@ function methodTypeParamClause(
   for (const raw of m.implicitParameters ?? []) add(ident(raw) || raw);
   if (names.length === 0) return "";
   return `<${names
-    .map((name) => `${name} extends CapnpAnyPointer = CapnpAnyPointer`)
+    .map((name) => `${name} extends ${H.CapnpAnyPointer} = ${H.CapnpAnyPointer}`)
     .join(", ")}>`;
 }
 
@@ -854,25 +879,25 @@ function anyPointerTsType(
     const paramName = ident(rawName) || `T${t.constraint.parameterIndex}`;
     return {
       typeName: paramName,
-      genericParam: `${paramName} extends CapnpAnyPointer = CapnpAnyPointer`,
+      genericParam: `${paramName} extends ${H.CapnpAnyPointer} = ${H.CapnpAnyPointer}`,
     };
   }
   if (t.constraint.which === "implicitMethodParameter") {
     const paramName = `M${t.constraint.parameterIndex}`;
     return {
       typeName: paramName,
-      genericParam: `${paramName} extends CapnpAnyPointer = CapnpAnyPointer`,
+      genericParam: `${paramName} extends ${H.CapnpAnyPointer} = ${H.CapnpAnyPointer}`,
     };
   }
   switch (t.constraint.anyKind) {
     case "struct":
-      return { typeName: "CapnpAnyStruct" };
+      return { typeName: H.CapnpAnyStruct };
     case "list":
-      return { typeName: "CapnpAnyList" };
+      return { typeName: H.CapnpAnyList };
     case "capability":
-      return { typeName: "CapnpCapability" };
+      return { typeName: H.CapnpCapability };
     default:
-      return { typeName: "CapnpAnyPointer" };
+      return { typeName: H.CapnpAnyPointer };
   }
 }
 
@@ -1937,8 +1962,8 @@ function emitInterface(
     `export const ${upper}_INTERFACE_ID = 0x${node.id.toString(16)}n;`,
     paramNames(node).length > 0
       ? `export type ${typeName}_Capability<${paramNames(node)
-          .map((name) => `${name} extends CapnpAnyPointer = CapnpAnyPointer`)
-          .join(", ")}> = ${PTR} & CapnpBranded<[${paramNames(node).join(", ")}]>;`
+          .map((name) => `${name} extends ${H.CapnpAnyPointer} = ${H.CapnpAnyPointer}`)
+          .join(", ")}> = ${PTR} & ${H.CapnpBranded}<[${paramNames(node).join(", ")}]>;`
       : `export type ${typeName}_Capability = ${PTR};`,
     ``,
   );
@@ -2262,11 +2287,11 @@ function emitStruct(
   const builderAlias = structAliasName(node, "Builder", ctx.byId);
   if (names.length > 0) {
     const clause = names
-      .map((name) => `${name} extends CapnpAnyPointer = CapnpAnyPointer`)
+      .map((name) => `${name} extends ${H.CapnpAnyPointer} = ${H.CapnpAnyPointer}`)
       .join(", ");
     lines.push(
-      `export type ${ptrAlias}<${clause}> = ${PTR} & CapnpBranded<[${names.join(", ")}]>;`,
-      `export type ${builderAlias}<${clause}> = ${STRUCT_BUILDER} & CapnpBranded<[${names.join(", ")}]>;`,
+      `export type ${ptrAlias}<${clause}> = ${PTR} & ${H.CapnpBranded}<[${names.join(", ")}]>;`,
+      `export type ${builderAlias}<${clause}> = ${STRUCT_BUILDER} & ${H.CapnpBranded}<[${names.join(", ")}]>;`,
     );
   } else {
     lines.push(`export type ${ptrAlias} = ${PTR};`, `export type ${builderAlias} = ${STRUCT_BUILDER};`);
@@ -2481,10 +2506,10 @@ export function emitModuleSource(
     if (names.length > 0) {
       needsLocalGenericAlias = true;
       const clause = names
-        .map((name) => `${name} extends CapnpAnyPointer = CapnpAnyPointer`)
+        .map((name) => `${name} extends ${H.CapnpAnyPointer} = ${H.CapnpAnyPointer}`)
         .join(", ");
       localExternalAliases.push(
-        `export type ${key}<${clause}> = ${PTR} & CapnpBranded<[${names.join(", ")}]>;`,
+        `export type ${key}<${clause}> = ${PTR} & ${H.CapnpBranded}<[${names.join(", ")}]>;`,
       );
     } else {
       localExternalAliases.push(`export type ${key} = ${PTR};`);
@@ -2620,17 +2645,17 @@ export function emitModuleSource(
     nodes.some((n) => (n.parameters?.length ?? 0) > 0 || nodeMentionsBrand(n));
   if (needsAnyPointerWrappers || needsBrandHelpers) {
     lines.push(
-      `export type CapnpAnyPointer = ${PTR};`,
-      `export type CapnpAnyStruct = ${PTR};`,
-      `export type CapnpAnyList = ${PTR};`,
-      `export type CapnpCapability = ${PTR};`,
+      `export type ${H.CapnpAnyPointer} = ${PTR};`,
+      `export type ${H.CapnpAnyStruct} = ${PTR};`,
+      `export type ${H.CapnpAnyList} = ${PTR};`,
+      `export type ${H.CapnpCapability} = ${PTR};`,
     );
     if (needsBrandHelpers) {
       lines.push(
-        `export type CapnpBranded<T> = { readonly __capnpBrand?: T };`,
-        `export type CapnpText = ${PTR};`,
-        `export type CapnpData = ${PTR};`,
-        `export type CapnpList<T = CapnpAnyPointer> = ${PTR} & CapnpBranded<[T]>;`,
+        `export type ${H.CapnpBranded}<T> = { readonly __capnpBrand?: T };`,
+        `export type ${H.CapnpText} = ${PTR};`,
+        `export type ${H.CapnpData} = ${PTR};`,
+        `export type ${H.CapnpList}<T = ${H.CapnpAnyPointer}> = ${PTR} & ${H.CapnpBranded}<[T]>;`,
       );
     }
     lines.push(``);

@@ -12,7 +12,10 @@
  * after each global the generated code refers to.
  * fixtures/name-collisions-runtime-enum.capnp and -union.capnp declare the
  * runtime names Ptr, StructBuilder, PtrKind and CapnpMessage, and a type
- * parameter named Ptr. fixtures/name-collisions-reserved.capnp names consts with
+ * parameter named Ptr. fixtures/name-collisions-helpers-enum.capnp and
+ * -union.capnp declare top-level nodes and type parameters named after the
+ * types a module declares for AnyPointer and brand parameters, such as
+ * CapnpAnyPointer. fixtures/name-collisions-reserved.capnp names consts with
  * words a module cannot declare. Each `.cgr.bin` is
  * `capnp compile -o- <schema>`.
  */
@@ -54,6 +57,8 @@ const globalStems = ["enum", "union"].map((kind) => `name-collisions-globals-${k
 const globalCases = await Promise.all(globalStems.map((stem) => emit(stem)));
 const runtimeStems = ["enum", "union"].map((kind) => `name-collisions-runtime-${kind}`);
 const runtimeCases = await Promise.all(runtimeStems.map((stem) => emit(stem)));
+const helperStems = ["enum", "union"].map((kind) => `name-collisions-helpers-${kind}`);
+const helperCases = await Promise.all(helperStems.map((stem) => emit(stem)));
 const reservedCase = await emit("name-collisions-reserved");
 const gen = (await import(main.file)) as Gen;
 const utf8 = new TextEncoder();
@@ -305,6 +310,43 @@ describe("added accessor names", () => {
     }
   });
 
+  test("helper types a schema declares are declared under an alias", async () => {
+    const [enums, unions] = helperCases as [{ src: string; file: string }, { src: string; file: string }];
+    const helpers = [
+      "CapnpAnyPointer",
+      "CapnpAnyStruct",
+      "CapnpAnyList",
+      "CapnpCapability",
+      "CapnpBranded",
+      "CapnpText",
+      "CapnpData",
+      "CapnpList",
+    ];
+    const g = (await import(enums.file)) as Gen;
+    for (const name of helpers) {
+      expect(g[name]).toEqual({ a: 0 });
+      expect(enums.src).toMatch(new RegExp(`^export type __capnp_${name}\\b`, "m"));
+    }
+    expect(enums.src).toContain("export function Box_getA<T extends __capnp_CapnpAnyPointer = __capnp_CapnpAnyPointer>(");
+    const u = (await import(unions.file)) as Gen;
+    for (const name of ["CapnpAnyPointer", "CapnpText", "CapnpList"]) expect(u[name]).toEqual({ a: 0, b: 1 });
+    // A type parameter hides the helper as well; the others keep their names.
+    expect(unions.src).toContain("export type __capnp_CapnpBranded<T> =");
+    expect(unions.src).toContain("export type CapnpData = Ptr;");
+    expect(unions.src).toContain(
+      "export type Box_Ptr<CapnpAnyPointer extends __capnp_CapnpAnyPointer = __capnp_CapnpAnyPointer, CapnpBranded extends __capnp_CapnpAnyPointer = __capnp_CapnpAnyPointer> = Ptr & __capnp_CapnpBranded<[CapnpAnyPointer, CapnpBranded]>;",
+    );
+    const builder = new MessageBuilder();
+    builder.initRoot(g.Holder_dataWordCount, g.Holder_pointerCount);
+    const r = Message.fromFlat(builder.toFlat()).root();
+    expect(g.Box_getT(g.Holder_getB(r))).toBe("");
+    expect(u.Holder_getAnyReader(r).isNull()).toBe(true);
+    for (const { src } of [enums, unions]) expect(src).not.toContain("\u0001");
+    for (const { src } of [main, ptrCase, listCase, ...importCases, ...globalCases, ...runtimeCases]) {
+      expect(src).not.toContain("__capnp_Capnp");
+    }
+  });
+
   test("a const named with a reserved word is exported with '_' appended", async () => {
     const g = (await import(reservedCase.file)) as Gen;
     expect(g.new_).toBe("fresh");
@@ -342,6 +384,7 @@ describe("added accessor names", () => {
           ...importStems.map((stem) => `${stem}.ts`),
           ...globalStems.map((stem) => `${stem}.ts`),
           ...runtimeStems.map((stem) => `${stem}.ts`),
+          ...helperStems.map((stem) => `${stem}.ts`),
           "name-collisions-reserved.ts",
         ],
       }),

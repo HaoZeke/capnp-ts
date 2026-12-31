@@ -179,6 +179,8 @@ A top-level enum, union struct or const, or a type parameter, can have one of th
 The module then declares =__capnp_Array= or the like from =globalThis= and uses it in place of the global.
 Modules of other schemas keep their exact output.
 The same holds for the runtime exports =Ptr=, =StructBuilder=, =PtrKind= and =Message= (imported as =CapnpMessage=): a module whose schema declares one of those names, or a type parameter named =Ptr= or =StructBuilder=, imports it as =__capnp_Ptr=, =__capnp_StructBuilder=, =__capnp_PtrKind= or =__capnp_Message=.
+A module that needs them declares the types =CapnpAnyPointer=, =CapnpAnyStruct=, =CapnpAnyList=, =CapnpCapability=, =CapnpBranded=, =CapnpText=, =CapnpData= and =CapnpList= for AnyPointer and brand parameters.
+When the schema declares one of those names, as a top-level enum, union struct or const or as a type parameter, the module declares that type as =__capnp_CapnpAnyPointer= or the like.
 A const named with a word that a module cannot declare, such as =class=, =new=, =default=, =await= or =eval=, is exported with =_= appended, as =class_=, as capnpc-c++ does for a name that is a C++ keyword.
 A nested enum or a nested struct with a union named =Builder= or =Ptr= declares the type =T_Builder= or =T_Ptr= itself, so the struct aliases are then =T_Builder_= and =T_Ptr_=.
 capnpc-c++ 1.6.1 output for a nested node named =Builder= does not compile.
