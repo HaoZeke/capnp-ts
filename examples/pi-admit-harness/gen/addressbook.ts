@@ -8,7 +8,8 @@
  * Enums are const maps (Bun strip-safe). UInt64/Int64 use getU64/bigint.
  */
 
-import type { Ptr, StructBuilder } from "@haozeke/capnp";
+import type { Orphan, Ptr, StructBuilder } from "@haozeke/capnp";
+import { ElemSize, ListBuilder } from "@haozeke/capnp";
 
 export const __capnpcTsMeta = {
   schemaPath: "schema/addressbook.capnp",
@@ -69,12 +70,30 @@ export function Person_getPhonesAt(ptr: Ptr, index: number): Person_PhoneNumber_
   return Person_getPhones(ptr).listGetStruct(index) as Person_PhoneNumber_Ptr;
 }
 
+const PERSON_PHONES_SHAPE = { esize: ElemSize.Composite, dwords: 1, pwords: 1 } as const;
+
 export function Person_setPhones(ptr: StructBuilder, value: Ptr): void {
   ptr.setP(2, value);
 }
 
 export function Person_initPhones(ptr: StructBuilder, count: number): StructBuilder {
   return ptr.initList(2, count, 1, 1);
+}
+
+export function Person_hasPhones(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(2);
+}
+
+export function Person_getPhonesBuilder(ptr: StructBuilder): ListBuilder {
+  return ListBuilder.open(ptr, 2, PERSON_PHONES_SHAPE);
+}
+
+export function Person_disownPhones(ptr: StructBuilder): Orphan {
+  return ptr.disown(2);
+}
+
+export function Person_adoptPhones(ptr: StructBuilder, value: Orphan): void {
+  ptr.adopt(2, value);
 }
 
 /** Group field `employment` — same wire Ptr as parent; see group node helpers. */
@@ -176,10 +195,28 @@ export function AddressBook_getPeopleAt(ptr: Ptr, index: number): Person_Ptr {
   return AddressBook_getPeople(ptr).listGetStruct(index) as Person_Ptr;
 }
 
+const ADDRESS_BOOK_PEOPLE_SHAPE = { esize: ElemSize.Composite, dwords: 1, pwords: 4 } as const;
+
 export function AddressBook_setPeople(ptr: StructBuilder, value: Ptr): void {
   ptr.setP(0, value);
 }
 
 export function AddressBook_initPeople(ptr: StructBuilder, count: number): StructBuilder {
   return ptr.initList(0, count, 1, 4);
+}
+
+export function AddressBook_hasPeople(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function AddressBook_getPeopleBuilder(ptr: StructBuilder): ListBuilder {
+  return ListBuilder.open(ptr, 0, ADDRESS_BOOK_PEOPLE_SHAPE);
+}
+
+export function AddressBook_disownPeople(ptr: StructBuilder): Orphan {
+  return ptr.disown(0);
+}
+
+export function AddressBook_adoptPeople(ptr: StructBuilder, value: Orphan): void {
+  ptr.adopt(0, value);
 }

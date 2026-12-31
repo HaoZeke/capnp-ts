@@ -8,7 +8,8 @@
  * Enums are const maps (Bun strip-safe). UInt64/Int64 use getU64/bigint.
  */
 
-import type { Ptr, StructBuilder } from "@haozeke/capnp";
+import type { Orphan, Ptr, StructBuilder } from "@haozeke/capnp";
+import { ElemSize, ListBuilder } from "@haozeke/capnp";
 
 export const __capnpcTsMeta = {
   schemaPath: "rpc.capnp",
@@ -850,12 +851,30 @@ export function Payload_getCapTableAt(ptr: Ptr, index: number): CapDescriptor_Pt
   return Payload_getCapTable(ptr).listGetStruct(index) as CapDescriptor_Ptr;
 }
 
+const PAYLOAD_CAP_TABLE_SHAPE = { esize: ElemSize.Composite, dwords: 1, pwords: 1 } as const;
+
 export function Payload_setCapTable(ptr: StructBuilder, value: Ptr): void {
   ptr.setP(1, value);
 }
 
 export function Payload_initCapTable(ptr: StructBuilder, count: number): StructBuilder {
   return ptr.initList(1, count, 1, 1);
+}
+
+export function Payload_hasCapTable(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(1);
+}
+
+export function Payload_getCapTableBuilder(ptr: StructBuilder): ListBuilder {
+  return ListBuilder.open(ptr, 1, PAYLOAD_CAP_TABLE_SHAPE);
+}
+
+export function Payload_disownCapTable(ptr: StructBuilder): Orphan {
+  return ptr.disown(1);
+}
+
+export function Payload_adoptCapTable(ptr: StructBuilder, value: Orphan): void {
+  ptr.adopt(1, value);
 }
 
 /** Struct rpc.capnp:PromisedAnswer. */
@@ -885,12 +904,30 @@ export function PromisedAnswer_getTransformAt(ptr: Ptr, index: number): Promised
   return PromisedAnswer_getTransform(ptr).listGetStruct(index) as PromisedAnswer_Op_Ptr;
 }
 
+const PROMISED_ANSWER_TRANSFORM_SHAPE = { esize: ElemSize.Composite, dwords: 1, pwords: 0 } as const;
+
 export function PromisedAnswer_setTransform(ptr: StructBuilder, value: Ptr): void {
   ptr.setP(0, value);
 }
 
 export function PromisedAnswer_initTransform(ptr: StructBuilder, count: number): StructBuilder {
   return ptr.initList(0, count, 1, 0);
+}
+
+export function PromisedAnswer_hasTransform(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function PromisedAnswer_getTransformBuilder(ptr: StructBuilder): ListBuilder {
+  return ListBuilder.open(ptr, 0, PROMISED_ANSWER_TRANSFORM_SHAPE);
+}
+
+export function PromisedAnswer_disownTransform(ptr: StructBuilder): Orphan {
+  return ptr.disown(0);
+}
+
+export function PromisedAnswer_adoptTransform(ptr: StructBuilder, value: Orphan): void {
+  ptr.adopt(0, value);
 }
 
 /** Struct rpc.capnp:PromisedAnswer.Op. */

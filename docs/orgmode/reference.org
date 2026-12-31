@@ -1943,6 +1943,16 @@ setBool(bitOffset: number, value: boolean, dflt?: boolean): void
 slot(ptrIndex: number): BuilderPointer
 #+end_src
 
+***** capnp.StructBuilder.getU16
+#+begin_src text
+getU16(byteOffset: number, dflt?: number): number
+#+end_src
+
+***** capnp.StructBuilder.isNullP
+#+begin_src text
+isNullP(ptrIndex: number): boolean
+#+end_src
+
 ***** capnp.StructBuilder.disown
 #+begin_src text
 disown(ptrIndex: number): Orphan
@@ -5494,6 +5504,288 @@ decodeJson(input: string | Uint8Array, schema: StructSchema, opts?: { annotation
 splitJsonMessages(input: string): string[]
 #+end_src
 
+** capnp list-builder.ts
+
+**** capnp.ListShape
+#+begin_src text
+interface ListShape
+#+end_src
+
+***** capnp.ListShape.esize
+#+begin_src text
+esize: number
+#+end_src
+
+***** capnp.ListShape.dwords
+#+begin_src text
+dwords: number | undefined
+#+end_src
+
+***** capnp.ListShape.pwords
+#+begin_src text
+pwords: number | undefined
+#+end_src
+
+***** capnp.ListShape.element
+#+begin_src text
+element: ListShape | undefined
+#+end_src
+
+**** capnp.ListBuilder
+#+begin_src text
+class ListBuilder
+#+end_src
+
+***** capnp.ListBuilder.init
+#+begin_src text
+static init(sb: StructBuilder, ptrIndex: number, shape: ListShape, count: number): ListBuilder
+#+end_src
+
+***** capnp.ListBuilder.open
+#+begin_src text
+static open(sb: StructBuilder, ptrIndex: number, shape: ListShape, dflt?: Ptr | null): ListBuilder
+#+end_src
+
+***** capnp.ListBuilder.initAt
+#+begin_src text
+static initAt(slot: BuilderPointer, shape: ListShape, count: number): ListBuilder
+#+end_src
+
+***** capnp.ListBuilder.openAt
+#+begin_src text
+static openAt(slot: BuilderPointer, shape: ListShape, dflt?: Ptr | null): ListBuilder
+#+end_src
+
+***** capnp.ListBuilder.builder
+#+begin_src text
+builder: MessageBuilder
+#+end_src
+
+***** capnp.ListBuilder.shape
+#+begin_src text
+shape: ListShape
+#+end_src
+
+***** capnp.ListBuilder.seg
+#+begin_src text
+seg: number
+#+end_src
+
+***** capnp.ListBuilder.word
+#+begin_src text
+word: number
+#+end_src
+
+***** capnp.ListBuilder.esize
+#+begin_src text
+esize: number
+#+end_src
+
+***** capnp.ListBuilder.count
+#+begin_src text
+count: number
+#+end_src
+
+***** capnp.ListBuilder.elemDwords
+#+begin_src text
+elemDwords: number
+#+end_src
+
+***** capnp.ListBuilder.elemPwords
+#+begin_src text
+elemPwords: number
+#+end_src
+
+***** capnp.ListBuilder.size
+#+begin_src text
+size(): number
+#+end_src
+
+***** capnp.ListBuilder.length
+#+begin_src text
+length: number
+#+end_src
+
+***** capnp.ListBuilder.asReader
+#+begin_src text
+asReader(): Ptr
+#+end_src
+
+***** capnp.ListBuilder.getBool
+#+begin_src text
+getBool(index: number): boolean
+#+end_src
+
+***** capnp.ListBuilder.setBool
+#+begin_src text
+setBool(index: number, value: boolean): void
+#+end_src
+
+***** capnp.ListBuilder.getI8
+#+begin_src text
+getI8(index: number): number
+#+end_src
+
+***** capnp.ListBuilder.getU8
+#+begin_src text
+getU8(index: number): number
+#+end_src
+
+***** capnp.ListBuilder.setI8
+#+begin_src text
+setI8(index: number, value: number): void
+#+end_src
+
+***** capnp.ListBuilder.setU8
+#+begin_src text
+setU8(index: number, value: number): void
+#+end_src
+
+***** capnp.ListBuilder.getI16
+#+begin_src text
+getI16(index: number): number
+#+end_src
+
+***** capnp.ListBuilder.getU16
+#+begin_src text
+getU16(index: number): number
+#+end_src
+
+***** capnp.ListBuilder.setI16
+#+begin_src text
+setI16(index: number, value: number): void
+#+end_src
+
+***** capnp.ListBuilder.setU16
+#+begin_src text
+setU16(index: number, value: number): void
+#+end_src
+
+***** capnp.ListBuilder.getI32
+#+begin_src text
+getI32(index: number): number
+#+end_src
+
+***** capnp.ListBuilder.getU32
+#+begin_src text
+getU32(index: number): number
+#+end_src
+
+***** capnp.ListBuilder.setI32
+#+begin_src text
+setI32(index: number, value: number): void
+#+end_src
+
+***** capnp.ListBuilder.setU32
+#+begin_src text
+setU32(index: number, value: number): void
+#+end_src
+
+***** capnp.ListBuilder.getI64
+#+begin_src text
+getI64(index: number): bigint
+#+end_src
+
+***** capnp.ListBuilder.getU64
+#+begin_src text
+getU64(index: number): bigint
+#+end_src
+
+***** capnp.ListBuilder.setI64
+#+begin_src text
+setI64(index: number, value: bigint): void
+#+end_src
+
+***** capnp.ListBuilder.setU64
+#+begin_src text
+setU64(index: number, value: bigint): void
+#+end_src
+
+***** capnp.ListBuilder.getF32
+#+begin_src text
+getF32(index: number): number
+#+end_src
+
+***** capnp.ListBuilder.setF32
+#+begin_src text
+setF32(index: number, value: number): void
+#+end_src
+
+***** capnp.ListBuilder.getF64
+#+begin_src text
+getF64(index: number): number
+#+end_src
+
+***** capnp.ListBuilder.setF64
+#+begin_src text
+setF64(index: number, value: number): void
+#+end_src
+
+***** capnp.ListBuilder.getStruct
+#+begin_src text
+getStruct(index: number): StructBuilder
+#+end_src
+
+***** capnp.ListBuilder.getText
+#+begin_src text
+getText(index: number): string
+#+end_src
+
+***** capnp.ListBuilder.setText
+#+begin_src text
+setText(index: number, value: string): void
+#+end_src
+
+***** capnp.ListBuilder.setTextBytes
+#+begin_src text
+setTextBytes(index: number, value: Uint8Array): void
+#+end_src
+
+***** capnp.ListBuilder.getData
+#+begin_src text
+getData(index: number): Uint8Array
+#+end_src
+
+***** capnp.ListBuilder.setData
+#+begin_src text
+setData(index: number, value: Uint8Array): void
+#+end_src
+
+***** capnp.ListBuilder.initData
+#+begin_src text
+initData(index: number, size: number): Uint8Array
+#+end_src
+
+***** capnp.ListBuilder.setPointer
+#+begin_src text
+setPointer(index: number, value: Ptr): void
+#+end_src
+
+***** capnp.ListBuilder.initList
+#+begin_src text
+initList(index: number, count: number): ListBuilder
+#+end_src
+
+***** capnp.ListBuilder.getList
+#+begin_src text
+getList(index: number): ListBuilder
+#+end_src
+
+***** capnp.ListBuilder.isNull
+#+begin_src text
+isNull(index: number): boolean
+#+end_src
+
+***** capnp.ListBuilder.disown
+#+begin_src text
+disown(index: number): Orphan
+#+end_src
+
+***** capnp.ListBuilder.adopt
+#+begin_src text
+adopt(index: number, orphan: Orphan): void
+#+end_src
+
 * @haozeke/capnp/cli
 
 Programmatic entry for the =capnp-ts= binary. =runCli= and =main= read schema files and byte streams. An input that cannot be the requested format returns status 1. An empty-struct root passed to convert binary:json reports that the bytes are not in binary format and look like flat format. =main= returns that status. =convertStream= throws =ImplausibleInputError= for those bytes. That error is a =CapnpError= with code =ARG=. An empty stream returns status 1. The stderr line is =capnp-ts: Premature EOF=.
@@ -5760,7 +6052,7 @@ type RequestedFileAst = { id: bigint; filename: string; imports?: RequestedFileI
 
 ** capnpc-ts emit.ts
 
-TypeScript module emit. Generated list helpers cover composite structs and Text elements. Primitive-list and pointer-list element builders are left to =StructBuilder=.
+TypeScript module emit. Each list field gets =initX=, =getXBuilder=, =setX= from an array or a reader, =hasX=, =disownX= and =adoptX=, as C++ 1.6.1 generates them.
 
 **** capnpc-ts.emitFromAst
 #+begin_src text

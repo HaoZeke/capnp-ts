@@ -1005,6 +1005,22 @@ export class StructBuilder {
     return new BuilderPointer(this.builder, this.seg, pw);
   }
 
+  /** Read the `UInt16` at `byteOffset`, XOR `dflt`, as `Ptr.getU16` does; past the data section it is `dflt`. */
+  getU16(byteOffset: number, dflt = 0): number {
+    if (!((byteOffset | 0) === byteOffset && byteOffset >= 0 && byteOffset + 2 <= this.dwords * WORD_BYTES)) {
+      return dflt;
+    }
+    const data = this.builder.segs[this.seg]!.data;
+    const at = this.word * WORD_BYTES + byteOffset;
+    return ((data[at]! | (data[at + 1]! << 8)) ^ dflt) & 0xffff;
+  }
+
+  /** Whether pointer field `ptrIndex` is null, like C++ `PointerBuilder::isNull`. */
+  isNullP(ptrIndex: number): boolean {
+    if (!(ptrIndex >= 0 && ptrIndex < this.pwords)) return true;
+    return this.builder.loadW(this.seg, this.word + this.dwords + ptrIndex) === 0n;
+  }
+
   /**
    * Detach pointer field `ptrIndex` (slot zeroed; object storage intact).
    * Re-link with adopt on any slot of the same MessageBuilder.

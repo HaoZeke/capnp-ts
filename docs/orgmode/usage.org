@@ -114,9 +114,26 @@ console.log(`${people.listLen()} ${prim.listGetU32(1)} ${texts.listGetText(0)}`)
 
 The process prints =2 20 alpha=.
 
-Generated code emits =init= and element readers for =List(Struct)= and element readers for =List(Text)=.
+Generated code emits element readers for =List(Struct)= and =List(Text)=.
 A loop over an element reader such as =AddressBook_getPeopleAt(book, i)= follows the pointer of the list once, and its words count once towards the traversal limit.
-Primitive-list and pointer-list element builders stay on =StructBuilder=.
+
+Each list field also gets the builder accessors that C++ 1.6.1 generates.
+For a field =xs= of struct =T=, =T_initXs(b, n)= allocates a list of =n= elements and =T_getXsBuilder(b)= opens the list that is there.
+Both return a =ListBuilder= with =size()=, typed getters and setters such as =getI32= and =setI32=, =setText=, =setData=, =initList= for a nested list and =getStruct= for a struct element.
+=T_getXsBuilder= on a null field copies the schema default first, and on a null field without a default it returns an empty builder and allocates nothing, as C++ does.
+=T_setXs(b, [1, 2, 3])= writes a primitive, enum, Void, Text, Data or nested list from an array, and =T_setXs(b, ptr)= still copies a list from a reader.
+=T_hasXs=, =T_disownXs= and =T_adoptXs= follow =hasXs=, =disownXs= and =adoptXs= of C++.
+=hasXs= of a union arm is false while another arm is set.
+For =List(Struct)=, =T_initXs= still returns the first element, and =T_getXsBuilder(b).getStruct(i)= returns element =i=.
+With the module generated from =packages/codegen/test/fixtures/list-builders.capnp=:
+
+#+begin_src typescript
+const root = builder.initRoot(Root_dataWordCount, Root_pointerCount);
+Root_setI32s(root, [-7, 8]);
+const nested = Root_initNested(root, 2);
+nested.initList(0, 1).setI16(0, 3);
+Root_getIntsBuilder(root).setI32(0, 9);
+#+end_src
 
 * Text and Data
 

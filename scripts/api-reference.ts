@@ -207,7 +207,7 @@ The rejected text is ={"a":{"b":{"c":{"d":1}}}}=.
   "cgr-walk.ts":
     "Code-generator request walk. =walkCgr= uses the runtime reader. =summarizeViaHandWalk= is the offset walk used when only a summary is required.",
   "emit.ts":
-    "TypeScript module emit. Generated list helpers cover composite structs and Text elements. Primitive-list and pointer-list element builders are left to =StructBuilder=.",
+    "TypeScript module emit. Each list field gets =initX=, =getXBuilder=, =setX= from an array or a reader, =hasX=, =disownX= and =adoptX=, as C++ 1.6.1 generates them.",
   "transport.ts":
     "Frame transport. =send= on =MemoryTransportPair= copies the frame. =receive= returns the next frame. It returns null when none is waiting.",
   "socket.ts":

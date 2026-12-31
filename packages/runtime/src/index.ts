@@ -15,6 +15,7 @@ export * from "./serialize.ts";
 export * from "./packed.ts";
 export * from "./canonical.ts";
 export * from "./builder.ts";
+export * from "./list-builder.ts";
 export * from "./blob.ts";
 export * from "./copy.ts";
 export * from "./schema.ts";

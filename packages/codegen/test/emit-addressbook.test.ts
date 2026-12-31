@@ -3,7 +3,7 @@
  * Critical paths use offline CGR fixtures (no silent pass when capnp missing).
  * Live `capnp compile -o capnpc-ts` is gated with test.skipIf, not soft-return.
  */
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import {
   mkdirSync,
   mkdtempSync,
@@ -41,6 +41,19 @@ const pluginBin = join(repoRoot, "packages", "codegen", "bin", "capnpc-ts.mjs");
 
 const hasCapnp = Bun.spawnSync(["which", "capnp"]).exitCode === 0;
 
+/** A directory where a generated module can import "@haozeke/capnp" by package name. */
+const moduleDirs: string[] = [];
+function moduleDir(prefix: string): string {
+  const scratch = join(repoRoot, ".tmp-codegen-tests");
+  mkdirSync(scratch, { recursive: true });
+  const dir = mkdtempSync(join(scratch, prefix));
+  moduleDirs.push(dir);
+  return dir;
+}
+afterAll(() => {
+  for (const dir of moduleDirs) rmSync(dir, { recursive: true, force: true });
+});
+
 let cachedPluginEnv: Record<string, string | undefined> | undefined;
 function pluginSpawnEnv(): Record<string, string | undefined> {
   if (cachedPluginEnv) return cachedPluginEnv;
@@ -75,8 +88,7 @@ describe("generated AddressBook decode", () => {
     const ast = await loadAddressbookAst();
     const src = emitSourceString(ast);
 
-    // Write into a temp dir that can resolve @haozeke/capnp via workspace root.
-    const outDir = mkdtempSync(join(tmpdir(), "capnpc-ts-ab-"));
+    const outDir = moduleDir("capnpc-ts-ab-");
     const outFile = join(outDir, "addressbook.ts");
     writeFileSync(outFile, src, "utf8");
 
@@ -115,7 +127,7 @@ describe("generated AddressBook decode", () => {
 
   test("generated builders create an AddressBook without hand offsets", async () => {
     const src = emitSourceString(await loadAddressbookAst());
-    const outDir = mkdtempSync(join(tmpdir(), "capnpc-ts-ab-builder-"));
+    const outDir = moduleDir("capnpc-ts-ab-builder-");
     const outFile = join(outDir, "addressbook.ts");
     writeFileSync(outFile, src, "utf8");
     const gen = await import(outFile);
@@ -152,7 +164,7 @@ describe("generated AddressBook decode", () => {
 
   test("a loop over the element helpers reads a long list", async () => {
     const src = emitSourceString(await loadAddressbookAst());
-    const outDir = mkdtempSync(join(tmpdir(), "capnpc-ts-ab-long-"));
+    const outDir = moduleDir("capnpc-ts-ab-long-");
     const outFile = join(outDir, "addressbook.ts");
     writeFileSync(outFile, src, "utf8");
     const gen = await import(outFile);
@@ -207,7 +219,7 @@ describe("generated AddressBook decode", () => {
         throw new Error("schema or plugin bin missing");
       }
 
-      const outDir = mkdtempSync(join(tmpdir(), "capnpc-ts-compile-"));
+      const outDir = moduleDir("capnpc-ts-compile-");
       const proc = Bun.spawn(
         [
           "capnp",
@@ -599,7 +611,7 @@ describe("generated scalar builders", () => {
     );
     expect(src).toMatch(/Probe_setSecond[\s\S]*?ptr\.setU16\(8, 1\)/);
 
-    const outDir = mkdtempSync(join(tmpdir(), "capnpc-ts-builder-"));
+    const outDir = moduleDir("capnpc-ts-builder-");
     const outFile = join(outDir, "synth.ts");
     writeFileSync(outFile, src, "utf8");
     const gen = await import(outFile);
@@ -667,8 +679,8 @@ describe("List(Text) emit helper unit", () => {
   });
 });
 
-describe("primitive and pointer list element builders", () => {
-  test("primitive and pointer lists do not emit element builders", async () => {
+describe("list field builders", () => {
+  test("every list kind gets the C++ list accessors and no per-element setters", async () => {
     const { emitModuleSource } = await import("../src/emit.ts");
     const synthetic = {
       nodes: [
@@ -788,20 +800,44 @@ describe("primitive and pointer list element builders", () => {
       .map((match) => match[1]!)
       .sort();
     expect(fns).toEqual([
+      "Root_adoptCaps",
+      "Root_adoptItems",
+      "Root_adoptPrim",
+      "Root_adoptPtrs",
+      "Root_adoptTexts",
+      "Root_disownCaps",
+      "Root_disownItems",
+      "Root_disownPrim",
+      "Root_disownPtrs",
+      "Root_disownTexts",
       "Root_getCaps",
       "Root_getCapsAt",
+      "Root_getCapsBuilder",
       "Root_getCapsLen",
       "Root_getItems",
       "Root_getItemsAt",
+      "Root_getItemsBuilder",
       "Root_getItemsLen",
       "Root_getPrim",
+      "Root_getPrimBuilder",
       "Root_getPtrs",
       "Root_getPtrsAt",
+      "Root_getPtrsBuilder",
       "Root_getPtrsLen",
       "Root_getTexts",
       "Root_getTextsAt",
+      "Root_getTextsBuilder",
       "Root_getTextsLen",
+      "Root_hasCaps",
+      "Root_hasItems",
+      "Root_hasPrim",
+      "Root_hasPtrs",
+      "Root_hasTexts",
+      "Root_initCaps",
       "Root_initItems",
+      "Root_initPrim",
+      "Root_initPtrs",
+      "Root_initTexts",
       "Root_setCaps",
       "Root_setItems",
       "Root_setPrim",
@@ -810,11 +846,8 @@ describe("primitive and pointer list element builders", () => {
     ]);
     expect(src).toContain("Root_getPtrsAt");
     expect(src).toContain("listGetPointerElement(index)");
-    expect(src).not.toContain("Root_initPrim");
     expect(src).not.toContain("Root_setPrimAt");
-    expect(src).not.toContain("Root_initPtrs");
     expect(src).not.toContain("Root_setPtrsAt");
-    expect(src).not.toContain("Root_initCaps");
     expect(src).not.toContain("Root_setCapsAt");
   });
 });

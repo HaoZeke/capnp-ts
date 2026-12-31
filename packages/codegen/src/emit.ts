@@ -1145,6 +1145,90 @@ function emitFieldGetter(
   }
 }
 
+/** `ListShape` literal for list elements of type `elem`. */
+function listShapeLiteral(elem: TypeAst, ctx: ModuleEmitContext): string {
+  switch (elem.which) {
+    case "void":
+      return "{ esize: ElemSize.Void }";
+    case "bool":
+      return "{ esize: ElemSize.Bit }";
+    case "int8":
+    case "uint8":
+      return "{ esize: ElemSize.Byte }";
+    case "int16":
+    case "uint16":
+    case "enum":
+      return "{ esize: ElemSize.TwoBytes }";
+    case "int32":
+    case "uint32":
+    case "float32":
+      return "{ esize: ElemSize.FourBytes }";
+    case "int64":
+    case "uint64":
+    case "float64":
+      return "{ esize: ElemSize.EightBytes }";
+    case "struct": {
+      const s = ctx.byId.get(elem.typeId)?.struct;
+      return `{ esize: ElemSize.Composite, dwords: ${s?.dataWordCount ?? 0}, pwords: ${s?.pointerCount ?? 0} }`;
+    }
+    case "list":
+      return `{ esize: ElemSize.Pointer, element: ${listShapeLiteral(elem.elementType, ctx)} }`;
+    default:
+      return "{ esize: ElemSize.Pointer }";
+  }
+}
+
+/**
+ * Element type and `ListBuilder` write for the array form of a list setter,
+ * as C++ `setX(kj::ArrayPtr<const T>)`. C++ has no such form for lists of
+ * structs, capabilities or AnyPointer.
+ */
+function listItems(
+  elem: TypeAst,
+): { type: string; write?: (value: string) => string } | undefined {
+  const call = (method: string) => (value: string) => `list.${method}(i, ${value});`;
+  switch (elem.which) {
+    case "void":
+      return { type: "undefined" };
+    case "bool":
+      return { type: "boolean", write: call("setBool") };
+    case "int8":
+      return { type: "number", write: call("setI8") };
+    case "uint8":
+      return { type: "number", write: call("setU8") };
+    case "int16":
+      return { type: "number", write: call("setI16") };
+    case "uint16":
+    case "enum":
+      return { type: "number", write: call("setU16") };
+    case "int32":
+      return { type: "number", write: call("setI32") };
+    case "uint32":
+      return { type: "number", write: call("setU32") };
+    case "float32":
+      return { type: "number", write: call("setF32") };
+    case "int64":
+      return { type: "bigint", write: call("setI64") };
+    case "uint64":
+      return { type: "bigint", write: call("setU64") };
+    case "float64":
+      return { type: "number", write: call("setF64") };
+    case "text":
+      return {
+        type: "(string | Uint8Array)",
+        write: (value) => {
+          return `{\n    const v = ${value};\n    if (typeof v === "string") list.setText(i, v);\n    else list.setTextBytes(i, v);\n  }`;
+        },
+      };
+    case "data":
+      return { type: "Uint8Array", write: call("setData") };
+    case "list":
+      return { type: "Ptr", write: call("setPointer") };
+    default:
+      return undefined;
+  }
+}
+
 function emitFieldSetter(
   owner: NodeAst,
   typeName: string,
@@ -1258,8 +1342,32 @@ function emitFieldSetter(
       return;
     }
     case "list": {
-      emit(`ptr: StructBuilder, value: Ptr`, `ptr.setP(${off}, value);`);
+      const shape = `${upperSnake(typeName)}_${upperSnake(fname)}_SHAPE`;
+      lines.push(`const ${shape} = ${listShapeLiteral(t.elementType, ctx)} as const;`, ``);
       const elem = t.elementType;
+      const items = listItems(elem);
+      if (items) {
+        const fill = items.write
+          ? [`  for (let i = 0; i < items.length; i++) ${items.write("items[i]!")}`]
+          : [];
+        lines.push(
+          `export function ${fn}(ptr: StructBuilder, value: Ptr | readonly ${items.type}[]): void {`,
+          ...select,
+          `  if (!Array.isArray(value)) {`,
+          `    ptr.setP(${off}, value as Ptr);`,
+          `    return;`,
+          `  }`,
+          `  const items = value as readonly ${items.type}[];`,
+          items.write
+            ? `  const list = ListBuilder.init(ptr, ${off}, ${shape}, items.length);`
+            : `  ListBuilder.init(ptr, ${off}, ${shape}, items.length);`,
+          ...fill,
+          `}`,
+          ``,
+        );
+      } else {
+        emit(`ptr: StructBuilder, value: Ptr`, `ptr.setP(${off}, value);`);
+      }
       const target =
         elem.which === "struct" ? ctx.byId.get(elem.typeId)?.struct : undefined;
       if (target) {
@@ -1270,7 +1378,43 @@ function emitFieldSetter(
           `}`,
           ``,
         );
+      } else if (elem.which !== "struct") {
+        lines.push(
+          `export function ${initFn}(ptr: StructBuilder, count: number): ListBuilder {`,
+          ...select,
+          `  return ListBuilder.init(ptr, ${off}, ${shape}, count);`,
+          `}`,
+          ``,
+        );
       }
+      const stem = `${fname[0]!.toUpperCase()}${fname.slice(1)}`;
+      const dflt = fieldPointerDefaultBytes(field)
+        ? `, ${upperSnake(typeName)}_${upperSnake(fname)}_DEFAULT_PTR`
+        : "";
+      const unionCheck =
+        discriminantByte !== undefined && field.discriminant !== NO_DISCRIMINANT
+          ? [`  if (ptr.getU16(${discriminantByte}) !== ${field.discriminant}) return false;`]
+          : [];
+      lines.push(
+        `export function ${typeName}_has${stem}(ptr: Ptr | StructBuilder): boolean {`,
+        ...unionCheck,
+        `  return !ptr.isNullP(${off});`,
+        `}`,
+        ``,
+        `export function ${typeName}_get${stem}Builder(ptr: StructBuilder): ListBuilder {`,
+        `  return ListBuilder.open(ptr, ${off}, ${shape}${dflt});`,
+        `}`,
+        ``,
+        `export function ${typeName}_disown${stem}(ptr: StructBuilder): Orphan {`,
+        `  return ptr.disown(${off});`,
+        `}`,
+        ``,
+        `export function ${typeName}_adopt${stem}(ptr: StructBuilder, value: Orphan): void {`,
+        ...select,
+        `  ptr.adopt(${off}, value);`,
+        `}`,
+        ``,
+      );
       return;
     }
     case "interface": {
@@ -1938,6 +2082,12 @@ export function emitModuleSource(
       ),
   );
 
+  const hasListFields = nodes.some(
+    (n) =>
+      n.which === "struct" &&
+      (n.struct?.fields ?? []).some((f) => f.slot?.type.which === "list"),
+  );
+
   const lines: string[] = [];
   lines.push(`/**`);
   lines.push(` * Generated by @haozeke/capnpc-ts. Do not hand-edit.`);
@@ -1960,11 +2110,14 @@ export function emitModuleSource(
   const hasInterface = nodes.some((n) => n.which === "interface");
   const hasStruct = nodes.some((n) => n.which === "struct");
   lines.push(
-    hasInterface || hasStruct
-      ? `import type { Ptr, StructBuilder } from "@haozeke/capnp";`
-      : `import type { Ptr } from "@haozeke/capnp";`,
+    hasListFields
+      ? `import type { Orphan, Ptr, StructBuilder } from "@haozeke/capnp";`
+      : hasInterface || hasStruct
+        ? `import type { Ptr, StructBuilder } from "@haozeke/capnp";`
+        : `import type { Ptr } from "@haozeke/capnp";`,
   );
   const runtimeValueImports: string[] = [];
+  if (hasListFields) runtimeValueImports.push("ElemSize", "ListBuilder");
   if (needsMessageImport) runtimeValueImports.push("Message as CapnpMessage");
   if (needsPtrKindImport) runtimeValueImports.push("PtrKind");
   if (runtimeValueImports.length > 0) {
