@@ -22,10 +22,15 @@ export const sizeWalkState: { recovering: boolean } = { recovering: false };
  * the C++ `totalSize` text and reads as null.
  */
 export function readCopyChild(parent: Ptr, index: number, fromList: boolean): Ptr {
+  return recoveringCopyRead(() => (fromList ? parent.listGetP(index, "copy") : parent.getP(index, "copy")));
+}
+
+/** Run `read`, a copy read of one pointer, as `readCopyChild` runs its read. */
+export function recoveringCopyRead(read: () => Ptr): Ptr {
   const recovering = sizeWalkState.recovering;
   sizeWalkState.recovering = true;
   try {
-    return fromList ? parent.listGetP(index, "copy") : parent.getP(index, "copy");
+    return read();
   } finally {
     sizeWalkState.recovering = recovering;
   }

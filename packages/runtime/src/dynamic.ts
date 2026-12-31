@@ -14,7 +14,7 @@ import {
 } from "./builder.ts";
 import { writeData, writeTextBytes } from "./blob.ts";
 import { deepCopyPtrToSlot } from "./copy.ts";
-import { readCopyChild } from "./copy-reads.ts";
+import { recoveringCopyRead } from "./copy-reads.ts";
 import { nestingLimitMessage } from "./limits.ts";
 import { hiOf, loOf } from "./halves.ts";
 import { writeCap, zeroObject, zeroPointerAndFars } from "./zero-object.ts";
@@ -721,7 +721,7 @@ export class DynamicValueReader {
   }
 }
 
-/** An AnyPointer field slot, followed on the first `resolve`. */
+/** An AnyPointer struct field or list element, followed on the first `resolve`. */
 class AnyPointerField {
   readonly parent: Ptr;
   readonly index: number;
@@ -733,20 +733,27 @@ class AnyPointerField {
   }
 
   resolve(): Ptr {
-    this.resolved ??= this.parent.getAnyPointer(this.index);
+    this.resolved ??= this.read("any");
     return this.resolved;
+  }
+
+  private read(expected?: "copy" | "any"): Ptr {
+    const parent = this.parent;
+    return parent.kind === PtrKind.List
+      ? parent.listGetPointerElement(this.index, expected)
+      : parent.getP(this.index, expected);
   }
 
   /** The slot read as C++ `copyPointer` reads it, which checks the nesting limit for a byte list too. */
   forCopy(): Ptr {
     const parent = this.parent;
     const m = parent.msg;
-    if (m.onRecoverable === undefined) return parent.getP(this.index);
+    if (m.onRecoverable === undefined) return this.read();
     const depth = parent.depth < 0 ? -1 : parent.depth + 1;
-    if (depth < 0 || depth < m.depthLimit) return readCopyChild(parent, this.index, false);
+    if (depth < 0 || depth < m.depthLimit) return recoveringCopyRead(() => this.read("copy"));
     // `copyPointer` checks the limit after a far hop, with the reader's text, and not for a capability.
     const type = parent.pointerTypeP(this.index);
-    if (type === PtrKind.Cap) return parent.getAnyPointer(this.index);
+    if (type === PtrKind.Cap) return this.read("any");
     if (type === PtrKind.Struct || type === PtrKind.List) {
       m.recoverMismatch(
         "DEPTH",
@@ -2611,10 +2618,8 @@ export class DynamicListReader implements Iterable<DynamicValueReader> {
           readCapabilityWord(p.msg, p.seg, word, elemType.asInterface()),
         );
       }
-      case TypeKind.AnyPointer: {
-        const p = this.ptr.listGetPointerElement(index, "any");
-        return DynamicValueReader.fromAnyPointer(p);
-      }
+      case TypeKind.AnyPointer:
+        return DynamicValueReader.fromAnyPointerField(this.ptr, index);
       default:
         return DynamicValueReader.UNKNOWN;
     }

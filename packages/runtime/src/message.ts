@@ -1820,11 +1820,20 @@ export class Ptr {
   }
 
   /**
-   * The `PtrKind` of pointer slot `ptrIndex`, like C++
-   * `PointerReader::getPointerType`. Far pointers are followed, but the
-   * target object is not resolved or bounds-checked.
+   * The `PtrKind` of pointer slot `ptrIndex` of a struct, or of element
+   * `ptrIndex` of a pointer list or a struct list read as List(AnyPointer),
+   * like C++ `PointerReader::getPointerType`. Far pointers are followed, but
+   * the target object is not resolved or bounds-checked.
    */
   pointerTypeP(ptrIndex: number): number {
+    if (this.kind === PtrKind.List) {
+      const i = this.elementIndex(ptrIndex);
+      if (this.esize === ElemSize.Pointer) return pointerWordType(this.msg, this.seg, this.word + i);
+      if (this.esize === ElemSize.Composite && this.pwords >= 1) {
+        return pointerWordType(this.msg, this.seg, this.word + i * this.stepWords + this.dwords);
+      }
+      throw new CapnpError("KIND", "expected a pointer list");
+    }
     if (this.kind !== PtrKind.Struct || !(ptrIndex >= 0 && ptrIndex < this.pwords)) return PtrKind.Null;
     return pointerWordType(this.msg, this.seg, this.word + this.dwords + ptrIndex);
   }

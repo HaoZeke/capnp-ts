@@ -161,4 +161,21 @@ describe("list elements read like C++ 1.6.1", () => {
     check(["a-bytes-depth", "a-far-bytes-depth", "a-struct-depth", "a-cap-depth"], 24);
     check(["a-far-empty", "a-dfar-empty", "a-dpad-empty"], 6, (step) => step === "a-copy");
   });
+
+  test("a List(AnyPointer) element is read when it is used, not when it is taken", () => {
+    check(
+      [
+        "la-far-empty",
+        "la-dfar-empty",
+        "la-bytes-depth",
+        "la-oob",
+        "la-far-unknown",
+        "la-void-trav",
+        "la-depth",
+        "la-ok",
+        "la-comp",
+      ],
+      58,
+    );
+  });
 });

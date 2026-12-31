@@ -120,7 +120,7 @@ export function totalSize(value: Ptr): MessageSize {
  * `getRoot<AnyPointer>().targetSize()` does. `targetSize(struct, index)` reads
  * pointer field `index` of a struct (a field past the pointer section counts
  * nothing), and `targetSize(list, index)` reads element `index` of a pointer
- * list. The walk charges the message's traversal budget and, unlike
+ * list, or of a struct list read as List(AnyPointer). The walk charges the message's traversal budget and, unlike
  * `totalSize`, gives nothing back.
  */
 export function targetSize(message: Message): MessageSize;
@@ -139,8 +139,11 @@ export function targetSize(source: Message | Ptr, index?: number): MessageSize {
   if (parent.kind === PtrKind.Struct) {
     if (index < 0 || index >= parent.pwords) return { wordCount: 0, capCount: 0 };
     sizeWalk(parent.msg, () => countTarget(parent.getP(index, "copy"), counter));
-  } else if (parent.kind === PtrKind.List && parent.esize === ElemSize.Pointer) {
-    sizeWalk(parent.msg, () => countTarget(parent.listGetP(index, "copy"), counter));
+  } else if (
+    parent.kind === PtrKind.List &&
+    (parent.esize === ElemSize.Pointer || (parent.esize === ElemSize.Composite && parent.pwords >= 1))
+  ) {
+    sizeWalk(parent.msg, () => countTarget(parent.listGetPointerElement(index, "copy"), counter));
   } else {
     throw new CapnpError("KIND", "targetSize needs a struct or a pointer list");
   }
