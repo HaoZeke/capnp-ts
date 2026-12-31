@@ -56,6 +56,18 @@ export function Person_setName(ptr: StructBuilder, value: string | Uint8Array): 
   else ptr.setTextBytes(0, value);
 }
 
+export function Person_hasName(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function Person_disownName(ptr: StructBuilder): Orphan {
+  return ptr.disown(0);
+}
+
+export function Person_adoptName(ptr: StructBuilder, value: Orphan): void {
+  ptr.adopt(0, value);
+}
+
 export function Person_getEmail(ptr: Ptr): string {
   return ptr.getText(1);
 }
@@ -68,6 +80,18 @@ export function Person_getEmailBytes(ptr: Ptr): Uint8Array {
 export function Person_setEmail(ptr: StructBuilder, value: string | Uint8Array): void {
   if (typeof value === "string") ptr.setText(1, value);
   else ptr.setTextBytes(1, value);
+}
+
+export function Person_hasEmail(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(1);
+}
+
+export function Person_disownEmail(ptr: StructBuilder): Orphan {
+  return ptr.disown(1);
+}
+
+export function Person_adoptEmail(ptr: StructBuilder, value: Orphan): void {
+  ptr.adopt(1, value);
 }
 
 export function Person_getPhones(ptr: Ptr): Ptr {
@@ -92,12 +116,12 @@ export function Person_initPhones(ptr: StructBuilder, count: number): StructBuil
   return ptr.initList(2, count, 1, 1);
 }
 
-export function Person_hasPhones(ptr: Ptr | StructBuilder): boolean {
-  return !ptr.isNullP(2);
-}
-
 export function Person_getPhonesBuilder(ptr: StructBuilder): ListBuilder {
   return ListBuilder.open(ptr, 2, PERSON_PHONES_SHAPE);
+}
+
+export function Person_hasPhones(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(2);
 }
 
 export function Person_disownPhones(ptr: StructBuilder): Orphan {
@@ -158,6 +182,20 @@ export function Person_employment_setEmployer(ptr: StructBuilder, value: string 
   else ptr.setTextBytes(3, value);
 }
 
+export function Person_employment_hasEmployer(ptr: Ptr | StructBuilder): boolean {
+  if (ptr.getU16(4) !== 1) return false;
+  return !ptr.isNullP(3);
+}
+
+export function Person_employment_disownEmployer(ptr: StructBuilder): Orphan {
+  return ptr.disown(3);
+}
+
+export function Person_employment_adoptEmployer(ptr: StructBuilder, value: Orphan): void {
+  ptr.setU16(4, 1);
+  ptr.adopt(3, value);
+}
+
 export function Person_employment_getSchool(ptr: Ptr): string {
   return ptr.getText(3);
 }
@@ -171,6 +209,20 @@ export function Person_employment_setSchool(ptr: StructBuilder, value: string | 
   ptr.setU16(4, 2);
   if (typeof value === "string") ptr.setText(3, value);
   else ptr.setTextBytes(3, value);
+}
+
+export function Person_employment_hasSchool(ptr: Ptr | StructBuilder): boolean {
+  if (ptr.getU16(4) !== 2) return false;
+  return !ptr.isNullP(3);
+}
+
+export function Person_employment_disownSchool(ptr: StructBuilder): Orphan {
+  return ptr.disown(3);
+}
+
+export function Person_employment_adoptSchool(ptr: StructBuilder, value: Orphan): void {
+  ptr.setU16(4, 2);
+  ptr.adopt(3, value);
 }
 
 export function Person_employment_setSelfEmployed(ptr: StructBuilder): void {
@@ -196,6 +248,18 @@ export function Person_PhoneNumber_getNumberBytes(ptr: Ptr): Uint8Array {
 export function Person_PhoneNumber_setNumber(ptr: StructBuilder, value: string | Uint8Array): void {
   if (typeof value === "string") ptr.setText(0, value);
   else ptr.setTextBytes(0, value);
+}
+
+export function Person_PhoneNumber_hasNumber(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function Person_PhoneNumber_disownNumber(ptr: StructBuilder): Orphan {
+  return ptr.disown(0);
+}
+
+export function Person_PhoneNumber_adoptNumber(ptr: StructBuilder, value: Orphan): void {
+  ptr.adopt(0, value);
 }
 
 export function Person_PhoneNumber_getType(ptr: Ptr, dflt = 0): number {
@@ -235,12 +299,12 @@ export function AddressBook_initPeople(ptr: StructBuilder, count: number): Struc
   return ptr.initList(0, count, 1, 4);
 }
 
-export function AddressBook_hasPeople(ptr: Ptr | StructBuilder): boolean {
-  return !ptr.isNullP(0);
-}
-
 export function AddressBook_getPeopleBuilder(ptr: StructBuilder): ListBuilder {
   return ListBuilder.open(ptr, 0, ADDRESS_BOOK_PEOPLE_SHAPE);
+}
+
+export function AddressBook_hasPeople(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
 }
 
 export function AddressBook_disownPeople(ptr: StructBuilder): Orphan {

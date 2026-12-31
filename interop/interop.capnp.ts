@@ -8,7 +8,7 @@
  * Enums are const maps (Bun strip-safe). UInt64/Int64 use getU64/bigint.
  */
 
-import type { Ptr, StructBuilder } from "@haozeke/capnp";
+import type { Orphan, Ptr, StructBuilder } from "@haozeke/capnp";
 import * as __capnp_b8630836983feed7 from "./persistent.ts";
 
 export const __capnpcTsMeta = {
@@ -103,6 +103,18 @@ export function Echo_makeCounter_Results_setCounter(ptr: StructBuilder, value: C
   ptr.setP(0, value);
 }
 
+export function Echo_makeCounter_Results_hasCounter(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function Echo_makeCounter_Results_disownCounter(ptr: StructBuilder): Orphan {
+  return ptr.disown(0);
+}
+
+export function Echo_makeCounter_Results_adoptCounter(ptr: StructBuilder, value: Orphan): void {
+  ptr.adopt(0, value);
+}
+
 /** Struct interop.capnp:Echo.makePromise$Params. */
 export const ECHO_MAKE_PROMISE_PARAMS_DWORDS = 0;
 export const ECHO_MAKE_PROMISE_PARAMS_PWORDS = 0;
@@ -123,6 +135,18 @@ export function Echo_makePromise_Results_getCounter(ptr: Ptr): Counter_Capabilit
 
 export function Echo_makePromise_Results_setCounter(ptr: StructBuilder, value: Counter_Capability): void {
   ptr.setP(0, value);
+}
+
+export function Echo_makePromise_Results_hasCounter(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function Echo_makePromise_Results_disownCounter(ptr: StructBuilder): Orphan {
+  return ptr.disown(0);
+}
+
+export function Echo_makePromise_Results_adoptCounter(ptr: StructBuilder, value: Orphan): void {
+  ptr.adopt(0, value);
 }
 
 /** Struct interop.capnp:Echo.resolveLater$Params. */
@@ -228,6 +252,18 @@ export function Echo_callBack_Params_setCap(ptr: StructBuilder, value: Counter_C
   ptr.setP(0, value);
 }
 
+export function Echo_callBack_Params_hasCap(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function Echo_callBack_Params_disownCap(ptr: StructBuilder): Orphan {
+  return ptr.disown(0);
+}
+
+export function Echo_callBack_Params_adoptCap(ptr: StructBuilder, value: Orphan): void {
+  ptr.adopt(0, value);
+}
+
 export function Echo_callBack_Params_getN(ptr: Ptr, dflt = 0): number {
   return ptr.getU32(0, dflt);
 }
@@ -266,6 +302,18 @@ export function Echo_echoCap_Params_setCap(ptr: StructBuilder, value: Counter_Ca
   ptr.setP(0, value);
 }
 
+export function Echo_echoCap_Params_hasCap(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function Echo_echoCap_Params_disownCap(ptr: StructBuilder): Orphan {
+  return ptr.disown(0);
+}
+
+export function Echo_echoCap_Params_adoptCap(ptr: StructBuilder, value: Orphan): void {
+  ptr.adopt(0, value);
+}
+
 /** Struct interop.capnp:Echo.echoCap$Results. */
 export const ECHO_ECHO_CAP_RESULTS_DWORDS = 0;
 export const ECHO_ECHO_CAP_RESULTS_PWORDS = 1;
@@ -279,6 +327,18 @@ export function Echo_echoCap_Results_getCap(ptr: Ptr): Counter_Capability {
 
 export function Echo_echoCap_Results_setCap(ptr: StructBuilder, value: Counter_Capability): void {
   ptr.setP(0, value);
+}
+
+export function Echo_echoCap_Results_hasCap(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function Echo_echoCap_Results_disownCap(ptr: StructBuilder): Orphan {
+  return ptr.disown(0);
+}
+
+export function Echo_echoCap_Results_adoptCap(ptr: StructBuilder, value: Orphan): void {
+  ptr.adopt(0, value);
 }
 
 /** Struct interop.capnp:Echo.fail$Params. */
@@ -317,6 +377,18 @@ export function Echo_brokenCap_Results_setCap(ptr: StructBuilder, value: Counter
   ptr.setP(0, value);
 }
 
+export function Echo_brokenCap_Results_hasCap(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function Echo_brokenCap_Results_disownCap(ptr: StructBuilder): Orphan {
+  return ptr.disown(0);
+}
+
+export function Echo_brokenCap_Results_adoptCap(ptr: StructBuilder, value: Orphan): void {
+  ptr.adopt(0, value);
+}
+
 /** Struct interop.capnp:Echo.hold$Params. */
 export const ECHO_HOLD_PARAMS_DWORDS = 0;
 export const ECHO_HOLD_PARAMS_PWORDS = 1;
@@ -330,6 +402,18 @@ export function Echo_hold_Params_getCap(ptr: Ptr): Counter_Capability {
 
 export function Echo_hold_Params_setCap(ptr: StructBuilder, value: Counter_Capability): void {
   ptr.setP(0, value);
+}
+
+export function Echo_hold_Params_hasCap(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function Echo_hold_Params_disownCap(ptr: StructBuilder): Orphan {
+  return ptr.disown(0);
+}
+
+export function Echo_hold_Params_adoptCap(ptr: StructBuilder, value: Orphan): void {
+  ptr.adopt(0, value);
 }
 
 /** Struct interop.capnp:Echo.hold$Results. */
@@ -389,6 +473,18 @@ export function Echo_promiseOfHeld_Results_getCap(ptr: Ptr): Counter_Capability 
 
 export function Echo_promiseOfHeld_Results_setCap(ptr: StructBuilder, value: Counter_Capability): void {
   ptr.setP(0, value);
+}
+
+export function Echo_promiseOfHeld_Results_hasCap(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function Echo_promiseOfHeld_Results_disownCap(ptr: StructBuilder): Orphan {
+  return ptr.disown(0);
+}
+
+export function Echo_promiseOfHeld_Results_adoptCap(ptr: StructBuilder, value: Orphan): void {
+  ptr.adopt(0, value);
 }
 
 /** Struct interop.capnp:Echo.resolveHeld$Params. */
@@ -471,6 +567,18 @@ export function Echo_openSink_Results_setSink(ptr: StructBuilder, value: Sink_Ca
   ptr.setP(0, value);
 }
 
+export function Echo_openSink_Results_hasSink(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function Echo_openSink_Results_disownSink(ptr: StructBuilder): Orphan {
+  return ptr.disown(0);
+}
+
+export function Echo_openSink_Results_adoptSink(ptr: StructBuilder, value: Orphan): void {
+  ptr.adopt(0, value);
+}
+
 /** Struct interop.capnp:Echo.openKeep$Params. */
 export const ECHO_OPEN_KEEP_PARAMS_DWORDS = 0;
 export const ECHO_OPEN_KEEP_PARAMS_PWORDS = 0;
@@ -493,6 +601,18 @@ export function Echo_openKeep_Results_setKeep(ptr: StructBuilder, value: Keep_Ca
   ptr.setP(0, value);
 }
 
+export function Echo_openKeep_Results_hasKeep(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function Echo_openKeep_Results_disownKeep(ptr: StructBuilder): Orphan {
+  return ptr.disown(0);
+}
+
+export function Echo_openKeep_Results_adoptKeep(ptr: StructBuilder, value: Orphan): void {
+  ptr.adopt(0, value);
+}
+
 /** Struct interop.capnp:Sink.write$Params. */
 export const SINK_WRITE_PARAMS_DWORDS = 0;
 export const SINK_WRITE_PARAMS_PWORDS = 1;
@@ -506,6 +626,18 @@ export function Sink_write_Params_getData(ptr: Ptr): Uint8Array {
 
 export function Sink_write_Params_setData(ptr: StructBuilder, value: Uint8Array): void {
   ptr.setData(0, value);
+}
+
+export function Sink_write_Params_hasData(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function Sink_write_Params_disownData(ptr: StructBuilder): Orphan {
+  return ptr.disown(0);
+}
+
+export function Sink_write_Params_adoptData(ptr: StructBuilder, value: Orphan): void {
+  ptr.adopt(0, value);
 }
 
 /** Struct interop.capnp:Sink.done$Params. */

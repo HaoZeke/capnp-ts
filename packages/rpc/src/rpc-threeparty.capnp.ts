@@ -8,7 +8,7 @@
  * Enums are const maps (Bun strip-safe). UInt64/Int64 use getU64/bigint.
  */
 
-import type { Ptr, StructBuilder } from "@haozeke/capnp";
+import type { Orphan, Ptr, StructBuilder } from "@haozeke/capnp";
 
 export const __capnpcTsMeta = {
   schemaPath: "schema/rpc-threeparty.capnp",
@@ -42,6 +42,18 @@ export function VatId_getHostBytes(ptr: Ptr): Uint8Array {
 export function VatId_setHost(ptr: StructBuilder, value: string | Uint8Array): void {
   if (typeof value === "string") ptr.setText(0, value);
   else ptr.setTextBytes(0, value);
+}
+
+export function VatId_hasHost(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function VatId_disownHost(ptr: StructBuilder): Orphan {
+  return ptr.disown(0);
+}
+
+export function VatId_adoptHost(ptr: StructBuilder, value: Orphan): void {
+  ptr.adopt(0, value);
 }
 
 export function VatId_getPort(ptr: Ptr, dflt = 0): number {
@@ -86,6 +98,18 @@ export function RecipientId_initVat(ptr: StructBuilder): StructBuilder {
   return ptr.initStruct(0, 1, 1);
 }
 
+export function RecipientId_hasVat(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function RecipientId_disownVat(ptr: StructBuilder): Orphan {
+  return ptr.disown(0);
+}
+
+export function RecipientId_adoptVat(ptr: StructBuilder, value: Orphan): void {
+  ptr.adopt(0, value);
+}
+
 export function RecipientId_getNonce(ptr: Ptr, dflt: bigint = 0n): bigint {
   return ptr.getU64(0, dflt);
 }
@@ -111,6 +135,18 @@ export function ThirdPartyCapId_setVat(ptr: StructBuilder, value: VatId_Ptr): vo
 
 export function ThirdPartyCapId_initVat(ptr: StructBuilder): StructBuilder {
   return ptr.initStruct(0, 1, 1);
+}
+
+export function ThirdPartyCapId_hasVat(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function ThirdPartyCapId_disownVat(ptr: StructBuilder): Orphan {
+  return ptr.disown(0);
+}
+
+export function ThirdPartyCapId_adoptVat(ptr: StructBuilder, value: Orphan): void {
+  ptr.adopt(0, value);
 }
 
 export function ThirdPartyCapId_getNonce(ptr: Ptr, dflt: bigint = 0n): bigint {
@@ -181,4 +217,16 @@ export function JoinResult_getCap(ptr: Ptr): CapnpCapability {
 
 export function JoinResult_setCap(ptr: StructBuilder, value: CapnpCapability): void {
   ptr.setP(0, value);
+}
+
+export function JoinResult_hasCap(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function JoinResult_disownCap(ptr: StructBuilder): Orphan {
+  return ptr.disown(0);
+}
+
+export function JoinResult_adoptCap(ptr: StructBuilder, value: Orphan): void {
+  ptr.adopt(0, value);
 }

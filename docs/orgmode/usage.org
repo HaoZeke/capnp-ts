@@ -54,6 +54,12 @@ The process prints =123 Alice alice@example.com=.
 =Message.fromFlat= copies the frame.
 The builder buffer can be reused after =toFlat= returns.
 
+Generated code gives each pointer field =T_hasX=, =T_disownX= and =T_adoptX=, as C++ 1.6.1 does.
+=T_hasX= takes a reader or a builder and is false for a null pointer and for a union arm that is not set.
+=T_disownX= detaches the object and returns an =Orphan=, and =T_adoptX= links it into another pointer field of the same message without copying it.
+=T_adoptX= on a union arm selects that arm.
+=T_disownX= of an unset field with a schema default returns a null orphan, so the field still reads as its default.
+
 * Lists
 
 =initList= allocates a composite =List(Struct)= and returns the first element.

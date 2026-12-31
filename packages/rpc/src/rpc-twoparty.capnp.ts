@@ -8,7 +8,7 @@
  * Enums are const maps (Bun strip-safe). UInt64/Int64 use getU64/bigint.
  */
 
-import type { Ptr, StructBuilder } from "@haozeke/capnp";
+import type { Orphan, Ptr, StructBuilder } from "@haozeke/capnp";
 
 export const __capnpcTsMeta = {
   schemaPath: "rpc-twoparty.capnp",
@@ -136,4 +136,16 @@ export function JoinResult_getCap(ptr: Ptr): CapnpCapability {
 
 export function JoinResult_setCap(ptr: StructBuilder, value: CapnpCapability): void {
   ptr.setP(0, value);
+}
+
+export function JoinResult_hasCap(ptr: Ptr | StructBuilder): boolean {
+  return !ptr.isNullP(0);
+}
+
+export function JoinResult_disownCap(ptr: StructBuilder): Orphan {
+  return ptr.disown(0);
+}
+
+export function JoinResult_adoptCap(ptr: StructBuilder, value: Orphan): void {
+  ptr.adopt(0, value);
 }

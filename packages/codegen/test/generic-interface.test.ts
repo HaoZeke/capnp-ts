@@ -16,6 +16,7 @@ function hasCapnp(): boolean {
 
 const STUB = `
 export class Ptr {
+  isNullP(_index: number): boolean { return true; }
   getU16(_offset: number): number { return 0; }
   getU32(_offset: number): number { return 0; }
   getU64(_offset: number): bigint { return 0n; }
@@ -31,7 +32,12 @@ export class Ptr {
   listGetP(_index: number): Ptr { return this; }
   listGetText(_index: number): string { return ""; }
 }
+export class Orphan {}
 export class StructBuilder {
+  isNullP(_index: number): boolean { return true; }
+  getU16(_byte: number, _dflt?: number): number { return 0; }
+  disown(_index: number): Orphan { return new Orphan(); }
+  adopt(_index: number, _value: Orphan): void {}
   setP(_index: number, _value: Ptr): void {}
   setText(_index: number, _value: string): void {}
   setTextBytes(_index: number, _value: Uint8Array): void {}

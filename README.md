@@ -114,7 +114,7 @@ Security: [SECURITY.md](SECURITY.md).
   `which`, Text/Data setters, shape-aware struct, group, and `List(Struct)`
   initializers, List(Text) via `listGetText`, u64probe-safe `getU64`/`bigint`)
 
-Generated modules cover structs and groups. They cover unions and enums. They cover constants and interfaces. They cover `List(Text)` readers, and each list field gets the `init`, `set`, `has`, `disown` and `adopt` accessors that C++ 1.6.1 generates, through a `ListBuilder`.
+Generated modules cover structs and groups. They cover unions and enums. They cover constants and interfaces. They cover `List(Text)` readers, and each list field gets the `init`, `set`, `has`, `disown` and `adopt` accessors that C++ 1.6.1 generates, through a `ListBuilder`. Every other pointer field gets `has`, `disown` and `adopt` as well.
 
 `@haozeke/capnp-rpc` is the vat: levels 1 and 3, the level 2 `Persistent`
 interface as capnp-C++ has it, with promises, pipelining, Resolve and
