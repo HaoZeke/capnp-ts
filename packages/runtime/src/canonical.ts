@@ -24,7 +24,8 @@ import {
   WORD_BYTES,
   WireKind,
 } from "./kinds.ts";
-import { Message, Ptr, pointerFieldIsNull } from "./message.ts";
+import { Message, Ptr, pointerFieldIsNull, type RecoverableReadError } from "./message.ts";
+import { copyPointerError } from "./recover.ts";
 import { countChildren, totalSize } from "./size.ts";
 import {
   wpCompositeElementCount,
@@ -424,7 +425,7 @@ function canonicalizeFresh(fresh: Message): Uint8Array {
   const overran = copyOverran;
   copyOverran = false;
   if (recorded || overran) {
-    const copied = cppCopy(fresh, startLeft);
+    const copied = cppCopy(fresh, startLeft, recorded ? undefined : handler);
     if (copied !== null) out = copied;
     else if (overran) chargeCopyReads(fresh);
     const built = Message.fromSegments([out], {
@@ -443,7 +444,11 @@ function canonicalizeFresh(fresh: Message): Uint8Array {
  * it can leave other pointers null than the size walk did, or write more than
  * was counted and overrun the buffer. Null when the root cannot be read.
  */
-function cppCopy(fresh: Message, startLeft: number): Uint8Array | null {
+function cppCopy(
+  fresh: Message,
+  startLeft: number,
+  reportCopy?: (error: RecoverableReadError) => void,
+): Uint8Array | null {
   const open = (traversalWords: number) => {
     const m = Message.fromSegments(fresh.segments, {
       traversalWords,
@@ -470,12 +475,23 @@ function cppCopy(fresh: Message, startLeft: number): Uint8Array | null {
     return null;
   }
   copy.copyOnly = true;
+  let handlerThrew = false;
+  if (reportCopy !== undefined) {
+    copy.onRecoverable = (error) => {
+      try {
+        reportCopy(copyPointerError(error));
+      } catch (err) {
+        handlerThrew = true;
+        throw err;
+      }
+    };
+  }
   try {
     const copied = canonicalCopy(copy, buffer);
     fresh.traversalLeft = copy.traversalLeft;
     return copied;
   } catch (e) {
-    if (e instanceof CapnpError && e.message === BUFFER_MSG) {
+    if (handlerThrew || (e instanceof CapnpError && e.message === BUFFER_MSG)) {
       fresh.traversalLeft = copy.traversalLeft;
       throw e;
     }

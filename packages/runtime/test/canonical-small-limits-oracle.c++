@@ -1,6 +1,7 @@
 // Reads one framed message given as hex with traversal limit argv[2] and nesting limit argv[3],
 // with recoverable errors recorded, then canonicalizes its root. Prints "canon <hex>" or
-// "canon THROW <description>", then the traversal budget left.
+// "canon THROW <description>", then the traversal budget left, then "rec <description>" for each
+// recorded error.
 // g++ -std=c++20 -I<capnp 1.6.1 source>/c++/src -I/opt/capnp/1.6.1/include \
 //   canonical-small-limits-oracle.c++ -L/opt/capnp/1.6.1/lib -Wl,-rpath,/opt/capnp/1.6.1/lib \
 //   -lcapnp -lkj -o canonical-small-limits-oracle
@@ -34,7 +35,10 @@ struct Rob {
 template struct Rob<ArenaTag, &capnp::MessageReader::arena>;
 
 struct Recorder : public kj::ExceptionCallback {
-  void onRecoverableException(kj::Exception&& e) override {}
+  std::vector<std::string> records;
+  void onRecoverableException(kj::Exception&& e) override {
+    records.push_back(e.getDescription().cStr());
+  }
 };
 
 int main(int argc, char** argv) {
@@ -62,4 +66,5 @@ int main(int argc, char** argv) {
     printf("canon THROW %s\n", e->getDescription().cStr());
   }
   printf("left %llu\n", (unsigned long long)(reader.*get(ArenaTag()))()->readLimiter.readLimit());
+  for (auto& r : recorder.records) printf("rec %s\n", r.c_str());
 }
