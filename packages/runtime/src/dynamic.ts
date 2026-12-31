@@ -1548,7 +1548,6 @@ export class DynamicStructBuilder {
             DynamicListBuilder.empty(this.sb.builder, listSchema),
           );
         }
-        assertCapnp(resolved.kind === PtrKind.List, "KIND", "slot is not a list");
         if (listSchema.getElementType().isStruct()) {
           const upgraded = upgradeStructListAtSlot(
             this.sb.builder,
@@ -2129,6 +2128,22 @@ function copyDynamicStructFields(
 
 const LIST_NOT_WRITABLE = "Schema mismatch: Existing list value is incompatible with expected type.";
 
+/**
+ * C++ `getWritableListPointer` (or `getWritableStructListPointer` for a list
+ * of structs) refuses an existing struct or capability pointer before it
+ * reads or rewrites anything.
+ */
+function assertWritableListKind(resolved: Orphan, isStructList: boolean): void {
+  if (resolved.kind !== PtrKind.Struct && resolved.kind !== PtrKind.Cap) return;
+  const wireKind = resolved.kind === PtrKind.Cap ? WireKind.Cap : WireKind.Struct;
+  throw new CapnpError(
+    "KIND",
+    isStructList
+      ? `expected oldRef->kind() == WirePointer::LIST [${wireKind} == 1]; Schema mismatch: Called getList{Field,Element}() but existing pointer is not a list.`
+      : `expected ref->kind() == WirePointer::LIST [${wireKind} == 1]; Schema mismatch: Called getWritableListPointer() but existing pointer is not a list.`,
+  );
+}
+
 /** C++ `getWritableListPointer` checks for an existing struct list opened as a list of `kind`. */
 function assertWritableStructList(kind: number, dataWords: number, pointerWords: number): void {
   const [bits, pointers] = expectedListShape(kind);
@@ -2491,6 +2506,7 @@ export class DynamicListBuilder implements Iterable<DynamicValueBuilder> {
     orphan: Orphan,
   ): DynamicListBuilder {
     const elementType = schema.getElementType();
+    assertWritableListKind(orphan, elementType.isStruct());
     if (orphan.esize === ElemSize.Composite) {
       const tag = builder.loadW(orphan.seg, orphan.word);
       const nelem = wpCompositeElementCount(tag);
@@ -3340,6 +3356,7 @@ function upgradeStructListAtSlot(
   listSchema: ListSchema,
   resolved: Orphan,
 ): DynamicListBuilder | null {
+  assertWritableListKind(resolved, true);
   const subSchema = listSchema.getStructElementType();
 
   if (resolved.esize === ElemSize.Composite) {

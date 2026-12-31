@@ -22,6 +22,9 @@ import {
   SchemaLoader,
   Type,
   canonicalizeFlat,
+  WireKind,
+  wpKind,
+  wpMakeCap,
   storeU32,
   deepCopyPtrToSlot,
   newDynamicListOrphan,
@@ -990,5 +993,121 @@ describe("DynamicStruct.Builder.adopt", () => {
     );
     expect(orphan.isAlive).toBe(true);
     expect(stringify(orphan.getReader())).toBe('(key = "far", code = -42)');
+  });
+});
+
+describe("opening a struct or capability pointer as a list for writing", () => {
+  // Expected text and verdicts from C++ 1.6.1 DynamicStruct::Builder::get and
+  // DynamicList::Builder::operator[] on the same shapes, near and behind a far
+  // pointer, before and after a disown and adopt of the slot. In every case
+  // C++ throws and leaves the message bytes unchanged.
+  const loader = SchemaLoader.fromCgr(readGolden("dynamic-kitchen.cgr.bin"));
+  const sinkSchema = loader.resolveStruct("KitchenSink");
+  const tagSchema = loader.resolveStruct("Tag");
+  const listErr = (wireKind: number) =>
+    `expected ref->kind() == WirePointer::LIST [${wireKind} == 1]; Schema mismatch: Called getWritableListPointer() but existing pointer is not a list.`;
+  const structListErr = (wireKind: number) =>
+    `expected oldRef->kind() == WirePointer::LIST [${wireKind} == 1]; Schema mismatch: Called getList{Field,Element}() but existing pointer is not a list.`;
+
+  type Shape = "struct" | "cap" | "far-struct";
+  const shapes: [Shape, number][] = [
+    ["struct", WireKind.Struct],
+    ["cap", WireKind.Cap],
+    ["far-struct", WireKind.Struct],
+  ];
+
+  function newBuilder(shape: Shape): MessageBuilder {
+    return shape === "far-struct"
+      ? new MessageBuilder({ firstWords: 2, fixedSegmentGrowth: true })
+      : new MessageBuilder();
+  }
+
+  /** Put a struct or capability pointer in `slot`. */
+  function fillSlot(b: MessageBuilder, slot: ReturnType<MessageBuilder["rootSlot"]>, shape: Shape): void {
+    if (shape === "cap") {
+      b.storeW(slot.seg, slot.word, wpMakeCap(0));
+      return;
+    }
+    const s = b.initStructAt(slot, 1, 1);
+    s.setU8(0, 77);
+    s.setText(0, "inner");
+    if (shape === "far-struct") expect(wpKind(b.loadW(slot.seg, slot.word))).toBe(WireKind.Far);
+  }
+
+  test("struct fields of list type throw and keep the pointer", () => {
+    for (const [shape, wireKind] of shapes) {
+      for (const [name, expected] of [
+        ["voids", listErr(wireKind)],
+        ["flags", listErr(wireKind)],
+        ["defaultNums", listErr(wireKind)],
+        ["matrix", listErr(wireKind)],
+        ["tags", structListErr(wireKind)],
+      ] as const) {
+        for (const adopt of [false, true]) {
+          const b = newBuilder(shape);
+          const root = b.initRoot(sinkSchema.dataWordCount, sinkSchema.pointerCount);
+          const field = sinkSchema.getFieldByName(name);
+          fillSlot(b, root.slot(field.offset), shape);
+          const before = b.toFlat();
+          const dyn = new DynamicStruct.Builder(sinkSchema, root);
+          if (adopt) dyn.adopt(name, dyn.disown(name));
+          expect(() => dyn.get(name)).toThrow(expected);
+          expect(b.toFlat()).toEqual(before);
+        }
+      }
+    }
+  });
+
+  test("List(List(T)) elements throw and keep the pointer", () => {
+    for (const [shape, wireKind] of shapes) {
+      for (const [inner, expected] of [
+        [ListSchema.of(Type.VOID), listErr(wireKind)],
+        [ListSchema.of(Type.UINT8), listErr(wireKind)],
+        [ListSchema.of(Type.BOOL), listErr(wireKind)],
+        [ListSchema.of(tagSchema.asType()), structListErr(wireKind)],
+      ] as const) {
+        for (const adopt of [false, true]) {
+          const b = newBuilder(shape);
+          const root = b.initRoot(0, 1);
+          fillSlot(b, root.initPointerList(0, 1), shape);
+          const before = b.toFlat();
+          const outer = DynamicListBuilder.fromResolvedOrphan(
+            b,
+            ListSchema.of(inner.asType()),
+            b.resolveSlot(root.slot(0)),
+          );
+          if (adopt) outer.adopt(0, outer.disown(0));
+          expect(() => outer.get(0)).toThrow(expected);
+          expect(b.toFlat()).toEqual(before);
+        }
+      }
+    }
+  });
+
+  test("a List(List(Int32)) field element throws through the struct field", () => {
+    for (const [shape, wireKind] of shapes) {
+      const b = newBuilder(shape);
+      const root = b.initRoot(sinkSchema.dataWordCount, sinkSchema.pointerCount);
+      const field = sinkSchema.getFieldByName("matrix");
+      fillSlot(b, root.initPointerList(field.offset, 1), shape);
+      const before = b.toFlat();
+      const matrix = new DynamicStruct.Builder(sinkSchema, root).get("matrix").asList();
+      expect(() => matrix.get(0)).toThrow(listErr(wireKind));
+      expect(b.toFlat()).toEqual(before);
+    }
+  });
+
+  test("fromResolvedOrphan refuses a struct or capability pointer", () => {
+    for (const [shape, wireKind] of shapes) {
+      const b = newBuilder(shape);
+      const root = b.initRoot(0, 1);
+      const slot = root.slot(0);
+      fillSlot(b, slot, shape);
+      const before = b.toFlat();
+      expect(() =>
+        DynamicListBuilder.fromResolvedOrphan(b, ListSchema.of(tagSchema.asType()), b.resolveSlot(slot)),
+      ).toThrow(structListErr(wireKind));
+      expect(b.toFlat()).toEqual(before);
+    }
   });
 });
