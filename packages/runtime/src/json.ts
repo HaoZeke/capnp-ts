@@ -200,7 +200,7 @@ export function encodeBase64(bytes: Uint8Array): string {
 }
 
 /**
- * Fragment value from kj 1.4.0 `base64_decode_value`: a sextet, -1 for the
+ * Fragment value from kj 1.6.1 `base64_decode_value`: a sextet, -1 for the
  * whitespace bytes it skips (tab, LF, FF, CR, space), -2 for `=`, -3 otherwise.
  */
 function base64Fragment(c: number): number {
@@ -876,7 +876,7 @@ class AnnotatedEnumHandler implements JsonCustomHandler {
   decode(_codec: JsonCodec, input: JsonAst): DynamicValueReader {
     if (input.which === "number") {
       // C++ `static_cast<uint16_t>(input.getNumber())`. The x86-64 capnp
-      // 1.4.0 build truncates through a 32-bit integer, so 2.5 reads as 2,
+      // 1.6.1 build truncates through a 32-bit integer, so 2.5 reads as 2,
       // -1 as 65535, 70000 as 4464, and anything outside Int32 range as 0.
       const t = Math.trunc(input.value);
       const raw = t >= -0x80000000 && t <= 0x7fffffff ? t & 0xffff : 0;
@@ -895,7 +895,7 @@ class AnnotatedEnumHandler implements JsonCustomHandler {
 
 /**
  * `readTextPointer` when the string slot holds a list that is not bytes.
- * Cap'n Proto 1.4.0 prints this from `capnp/layout.c++:2468`.
+ * Cap'n Proto 1.6.1 prints this from `capnp/layout.c++:2468`.
  */
 const DATA_LIST_AS_TEXT: RecoverableReadError = {
   description:
@@ -904,7 +904,7 @@ const DATA_LIST_AS_TEXT: RecoverableReadError = {
 };
 
 /**
- * Release C++ 1.4.0 `getString()` skips its union check. Null, boolean, and
+ * Release C++ 1.6.1 `getString()` skips its union check. Null, boolean, and
  * number leave the pointer slot null, so the text is empty. A list or object
  * is a non-byte list: the library throws, and a convert catcher records the
  * layout error and keeps the empty default.
@@ -1493,7 +1493,7 @@ export class JsonCodec {
    *
    * With `readAnnotations: false`, structs keep the annotated layout (the
    * active union member last, a null default member still written) and no
-   * annotation applies. `capnp eval -o json` 1.4.0 encodes this way.
+   * annotation applies. `capnp eval -o json` 1.6.1 encodes this way.
    */
   handleByAnnotation(schema: Schema, opts?: { readAnnotations?: boolean }): void {
     const readAnnotations = opts?.readAnnotations ?? true;

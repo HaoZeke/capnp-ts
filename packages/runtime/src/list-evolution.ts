@@ -22,7 +22,7 @@
  * - List(Void) (C=0) **does** upgrade: zero-size struct view (no data, no ptrs).
  * - List(Bool) (C=1 bit) **does not** upgrade: listGetStruct throws KIND.
  *
- * Primitive list getters follow C++ ListReader::getList (capnp 1.4.0):
+ * Primitive list getters follow C++ ListReader::getList (capnp 1.6.1):
  * a wider element type than the wire (a promotion) and a Bool list read as
  * data both throw SCHEMA. Demotions read the low-order bytes. A non-bit data
  * list may be read as Bool; that accessor uses the first `count` packed bits

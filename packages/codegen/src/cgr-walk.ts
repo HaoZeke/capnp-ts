@@ -844,7 +844,7 @@ function decodeNode(n: Ptr): NodeAst {
     base.annotation = {
       type: decodeType(n.getp(3)),
       // schema.capnp Node.annotation targetsFile@19 .. targetsAnnotation@30
-      // are bools at data bits 112..123 (capnp 1.4.0 schema.capnp.h).
+      // are bools at data bits 112..123 (capnp 1.6.1 schema.capnp.h).
       // Bit 0 of the mask is targetsFile. displayNamePrefixLength also lives
       // at byte 8 and must not be reused here.
       targetsMask: annotationTargetsMask(n),

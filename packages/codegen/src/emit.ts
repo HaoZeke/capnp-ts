@@ -186,7 +186,7 @@ function scalarDefaultExpr(
     case "float32":
     case "float64":
       if (dv.which === "float32" || dv.which === "float64") {
-        // Generated C++ for Cap'n Proto 1.4.0 passes a mask to getDataField
+        // Generated C++ for Cap'n Proto 1.6.1 passes a mask to getDataField
         // and setDataField only when the float default compares unequal to
         // zero. -0.0 compares equal to zero, so the mask is 0 and the raw
         // bits stay on the wire.

@@ -323,7 +323,7 @@ export function messageFromRawSegment(
 }
 
 /**
- * Cap'n Proto 1.4.0 `MessageReader::isCanonical`: one segment, preorder
+ * Cap'n Proto 1.6.1 `MessageReader::isCanonical`: one segment, preorder
  * layout, truncated struct sections, and zero padding in partial list bytes.
  */
 export function isCanonical(message: Message): boolean {

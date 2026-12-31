@@ -1,5 +1,5 @@
 /**
- * Copy a message the way C++ 1.4.0 answers an unknown RPC message.
+ * Copy a message the way C++ 1.6.1 answers an unknown RPC message.
  *
  * `handleMessage`'s default calls `totalSize` (which unreads the actual
  * size) and then `setUnimplemented` (which copies, charging the source

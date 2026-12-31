@@ -483,7 +483,7 @@ function nonListBlobMessage(blob: "text" | "data", wireKind: number): string {
 }
 
 function nonBytesBlobMessage(blob: "text" | "data"): string {
-  // `ElementSize` is an enum class. capnp-C++ 1.4.0 prints it as "(can't stringify)".
+  // `ElementSize` is an enum class. capnp-C++ 1.6.1 prints it as "(can't stringify)".
   return kjExpected(
     "ref->listRef.elementSize() == ElementSize::BYTE",
     `Schema mismatch: Message contains list pointer of non-bytes where ${blob} was expected.`,
@@ -1535,7 +1535,7 @@ export class Ptr {
   }
 
   /**
-   * C++ `readListPointer` element-size check (capnp 1.4.0).
+   * C++ `readListPointer` element-size check (capnp 1.6.1).
    * `expectedBits` is 1 for Bool and 8/16/32/64 for data. `expectedPointers`
    * is 1 for a pointer list. Promotions and Bool-to-data reads throw SCHEMA.
    * A Bool reader may view a wider data list; the bool accessor then ignores step.

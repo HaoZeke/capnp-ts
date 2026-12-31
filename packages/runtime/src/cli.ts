@@ -1017,7 +1017,7 @@ function parseCInteger(s: string): number | null {
   return m[1] === "-" ? -mag : mag;
 }
 
-// The option tables of `capnp` 1.4.0 and its subcommands.
+// The option tables of `capnp` 1.6.1 and its subcommands.
 const CLI_OPTIONS: readonly CliOption[] = [
   { long: "verbose", commands: "all", apply: (r) => ((r.verbose = true), null) },
   { long: "version", commands: "all", apply: (r) => ((r.version = true), null) },
