@@ -1699,3 +1699,53 @@ describe("root type names that use aliases like capnp 1.6.1", () => {
     expect(ts.stderr).toContain("'Missing' is not defined");
   });
 });
+
+describe("schema loading like capnp 1.6.1", () => {
+  // Expected output is what capnp 1.6.1 prints for the same files.
+  const capnpInclude = (() => {
+    const which = spawnSync("which", ["capnp"], { encoding: "utf-8" });
+    if (which.status !== 0) return null;
+    const dir = join(dirname(which.stdout.trim()), "..", "include");
+    return existsSync(join(dir, "capnp", "c++.capnp")) ? dir : null;
+  })();
+
+  function withTree(files: Record<string, string>, run: (root: string) => Promise<void>) {
+    const root = mkdtempSync(join(tmpdir(), "capnp-ts-schema-load-"));
+    return (async () => {
+      try {
+        for (const [name, body] of Object.entries(files)) {
+          mkdirSync(dirname(join(root, name)), { recursive: true });
+          writeFileSync(join(root, name), body);
+        }
+        await run(root);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    })();
+  }
+
+  test.skipIf(!hasCapnp || capnpInclude === null).each([
+    ["text:binary", "000000000200000000000000010000000700000000000000"],
+    ["text:json", '{"a": 7}\n'],
+    ["text:text", "(a = 7)\n"],
+  ])("convert %s reads a tree that ships its own capnp/c++.capnp", (format, expected) =>
+    withTree(
+      {
+        "capnp/c++.capnp": readFileSync(join(capnpInclude!, "capnp", "c++.capnp"), "utf-8"),
+        "capnp/t.capnp":
+          '@0xc1e2f3a4b5c6d7e1;\nusing Cxx = import "c++.capnp";\n$Cxx.namespace("t");\n' +
+          "interface S { m @0 () -> stream; }\nstruct T { a @0 :UInt8; }\n",
+      },
+      async (root) => {
+        const ts = await execCliInMemory(
+          ["convert", format!, join(root, "capnp", "t.capnp"), "T"],
+          new TextEncoder().encode("(a = 7)"),
+        );
+        const out =
+          format === "text:binary"
+            ? Buffer.from(ts.stdout).toString("hex")
+            : new TextDecoder().decode(ts.stdout);
+        expect([ts.code, out, ts.stderr]).toEqual([0, expected, ""]);
+      },
+    ));
+});

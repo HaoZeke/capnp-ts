@@ -9,7 +9,7 @@
 
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, resolve, sep } from "node:path";
 import { MessageBuilder } from "./builder.ts";
 import { canonicalize, isCanonical, messageFromRawSegment } from "./canonical.ts";
 import { deepCopyPtrToSlot } from "./copy.ts";
@@ -870,6 +870,85 @@ function joinPath(...parts: string[]): string {
   return resolve(...parts);
 }
 
+type CompileResult =
+  | { ok: true; stdout: Buffer }
+  | { ok: false; stderr: string };
+
+function runCapnpCompile(args: readonly string[]): CompileResult {
+  const proc = spawnSync("capnp", args, {
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (proc.error) {
+    throw new CapnpError(
+      "UNSUPPORTED",
+      `failed to execute 'capnp compile': ${proc.error.message}`,
+    );
+  }
+  if (proc.status !== 0) {
+    const errText = proc.stderr ? proc.stderr.toString("utf-8").trim() : "";
+    return {
+      ok: false,
+      stderr: errText || `capnp compile exited with status ${proc.status}`,
+    };
+  }
+  return { ok: true, stdout: proc.stdout };
+}
+
+const DUPLICATE_ID_LINE = /^(.+?):\d+:\d+: error: Duplicate ID (@0x[0-9a-f]+)\.$/;
+const ORIGINAL_ID_LINE =
+  /^(.+?):\d+:\d+: error: ID (@0x[0-9a-f]+) originally used here\.$/;
+
+/**
+ * capnp convert, decode, encode and eval compile lazily and drop annotations,
+ * so a schema tree that ships its own copy of a standard file (such as
+ * capnp/c++.capnp) loads there even though `capnp compile` reports the two
+ * copies as a duplicate ID.
+ * Returns the tree roots that make both imports name the same file, or an
+ * empty list when some duplicate is not of that form.
+ */
+function duplicateIdRoots(
+  stderr: string,
+  includes: readonly string[],
+): string[] {
+  const duplicates = new Map<string, string>();
+  const originals = new Map<string, string>();
+  for (const line of stderr.split("\n")) {
+    const dup = DUPLICATE_ID_LINE.exec(line);
+    if (dup) duplicates.set(dup[2]!, resolve(dup[1]!));
+    const orig = ORIGINAL_ID_LINE.exec(line);
+    if (orig) originals.set(orig[2]!, resolve(orig[1]!));
+  }
+  const roots: string[] = [];
+  for (const [id, dupPath] of duplicates) {
+    const origPath = originals.get(id);
+    if (origPath === undefined) return [];
+    const root =
+      sharedTreeRoot(dupPath, origPath, includes) ??
+      sharedTreeRoot(origPath, dupPath, includes);
+    if (root === null) return [];
+    if (!roots.includes(root)) roots.push(root);
+  }
+  return roots;
+}
+
+function sharedTreeRoot(
+  includedPath: string,
+  otherPath: string,
+  includes: readonly string[],
+): string | null {
+  if (includedPath === otherPath) return null;
+  for (const dir of includes) {
+    const prefix = resolve(dir) + sep;
+    if (!includedPath.startsWith(prefix)) continue;
+    const tail = includedPath.slice(prefix.length);
+    if (otherPath.endsWith(sep + tail)) {
+      const root = otherPath.slice(0, otherPath.length - tail.length - 1);
+      return root === "" ? sep : root;
+    }
+  }
+  return null;
+}
+
 export function loadSchemaFromFile(
   schemaPath: string,
   opts?: SchemaLoadOptions,
@@ -885,39 +964,35 @@ export function loadSchemaFromFile(
     return { loader, fileId: loader.requestedFiles()[0]?.id };
   }
 
-  const args: string[] = ["compile", "-o-"];
-  if (opts?.noStandardImport) {
-    args.push("--no-standard-import");
-  }
-  for (const dir of opts?.importPaths ?? []) {
-    args.push(`-I${dir}`);
-  }
+  let includes: string[] = [...(opts?.importPaths ?? [])];
   if (!opts?.noStandardImport) {
     const envInc = findCapnpStandardInclude();
-    if (envInc) {
-      args.push(`-I${envInc}`);
+    if (envInc) includes.push(envInc);
+  }
+  const compile = (file: string): CompileResult => {
+    const args: string[] = ["compile", "-o-"];
+    if (opts?.noStandardImport) args.push("--no-standard-import");
+    for (const dir of includes) args.push(`-I${dir}`);
+    args.push(file);
+    return runCapnpCompile(args);
+  };
+
+  let result = compile(schemaPath);
+  if (!result.ok) {
+    const roots = duplicateIdRoots(result.stderr, includes);
+    if (roots.length > 0) {
+      const plain = includes;
+      includes = [...roots, ...includes];
+      const retry = compile(schemaPath);
+      if (retry.ok) result = retry;
+      else includes = plain;
     }
   }
-  args.push(schemaPath);
-
-  const proc = spawnSync("capnp", args, {
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  if (proc.error) {
-    throw new CapnpError(
-      "UNSUPPORTED",
-      `failed to execute 'capnp compile': ${proc.error.message}`,
-    );
-  }
-  if (proc.status !== 0) {
-    const errText = proc.stderr ? proc.stderr.toString("utf-8").trim() : "";
-    throw new CapnpError(
-      "ARG",
-      errText || `capnp compile exited with status ${proc.status}`,
-    );
+  if (!result.ok) {
+    throw new CapnpError("ARG", result.stderr);
   }
 
-  const loader = SchemaLoader.fromCgr(new Uint8Array(proc.stdout));
+  const loader = SchemaLoader.fromCgr(new Uint8Array(result.stdout));
   return { loader, fileId: loader.requestedFiles()[0]?.id };
 }
 
