@@ -505,14 +505,17 @@ function pointerWordType(m: Message, seg: number, word: number): number {
         580,
       );
     }
-    if (toff + (isDoubleFar(lo) ? 2 : 1) > m.segs[tseg]!.words) {
-      return recoverNull(
-        m,
-        "expected boundsCheck(segment, ptr, padWords); Message contains out-of-bounds far " +
-          `pointer. ${OUT_OF_BOUNDS_DETAIL}`,
-        587,
-      );
+    const padWords = isDoubleFar(lo) ? 2 : 1;
+    const farOob =
+      "expected boundsCheck(segment, ptr, padWords); Message contains out-of-bounds far " +
+      `pointer. ${OUT_OF_BOUNDS_DETAIL}`;
+    if (toff + padWords > m.segs[tseg]!.words) return recoverNull(m, farOob, 587);
+    // `boundsCheck` charges the pad words, as `followFars` does for every read.
+    if (padWords > m.traversalLeft && m.onRecoverable !== undefined) {
+      m.onRecoverable({ description: TRAVERSAL_MSG, location: "capnp/arena.c++:153" });
+      return recoverNull(m, farOob, 587);
     }
+    m.charge(padWords);
     const target = m.segs[tseg]!.data;
     const pad = loOf(target, toff);
     if (!isDoubleFar(lo)) {
