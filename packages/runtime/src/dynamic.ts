@@ -1450,10 +1450,9 @@ export class DynamicStructReader {
     const slotPtr = (
       expected?: "struct" | "text" | "data" | "copy" | "list" | "any",
     ): Ptr => this.ptr.getP(field.offset, expected);
+    // C++ ignores a default of the AnyPointer kind for every pointer field.
     const pointerFallback = (kind: "struct" | "list"): Ptr | null =>
-      (dval.which === kind || dval.which === "anyPointer") && !dval.ptr.isNull
-        ? dval.ptr
-        : null;
+      dval.which === kind && !dval.ptr.isNull ? dval.ptr : null;
 
     switch (t.whichCode) {
       case TypeKind.Void:
@@ -1531,9 +1530,7 @@ export class DynamicStructReader {
       case TypeKind.Text: {
         const p = slotPtr("text");
         const textDefault = (): Uint8Array =>
-          dval.which === "text" || (dval.which === "anyPointer" && !dval.ptr.isNull)
-            ? readPtrAsTextBytes(dval.ptr)
-            : new Uint8Array(0);
+          dval.which === "text" ? readPtrAsTextBytes(dval.ptr) : new Uint8Array(0);
         if (p.isNull) return DynamicValueReader.fromTextBytes(textDefault());
         return DynamicValueReader.fromTextBytes(readPtrAsTextBytes(p, textDefault));
       }
@@ -1541,9 +1538,6 @@ export class DynamicStructReader {
         const p = slotPtr("data");
         if (p.isNull) {
           if (dval.which === "data") return DynamicValueReader.fromData(dval.value);
-          if (dval.which === "anyPointer" && !dval.ptr.isNull) {
-            return DynamicValueReader.fromData(readPtrAsData(dval.ptr, EMPTY_BYTES));
-          }
           return DynamicValueReader.fromData(EMPTY_BYTES);
         }
         return DynamicValueReader.fromData(readPtrAsData(p, EMPTY_BYTES));
@@ -1571,9 +1565,7 @@ export class DynamicStructReader {
           readCapabilityField(this.ptr, field.offset, t.asInterface()),
         );
       case TypeKind.AnyPointer:
-        if (dval.which === "anyPointer" && !dval.ptr.isNull && this.ptr.isNullP(field.offset)) {
-          return DynamicValueReader.fromAnyPointer(dval.ptr);
-        }
+        // C++ `DynamicStruct::Reader::get` reads the slot and ignores a default.
         return DynamicValueReader.fromAnyPointerField(this.ptr, field.offset);
       default:
         return DynamicValueReader.UNKNOWN;
@@ -1703,10 +1695,7 @@ export class DynamicStructBuilder {
       case TypeKind.Struct: {
         const subSchema = t.asStruct();
         if (resolved.isNull) {
-          if (
-            (dval.which === "struct" || dval.which === "anyPointer") &&
-            !dval.ptr.isNull
-          ) {
+          if (dval.which === "struct" && !dval.ptr.isNull) {
             deepCopyPtrToSlot(this.sb.builder, slot, dval.ptr, 0);
             return this.get(field);
           }
@@ -1778,10 +1767,7 @@ export class DynamicStructBuilder {
       case TypeKind.List: {
         const listSchema = t.asList();
         if (resolved.isNull) {
-          if (
-            (dval.which === "list" || dval.which === "anyPointer") &&
-            !dval.ptr.isNull
-          ) {
+          if (dval.which === "list" && !dval.ptr.isNull) {
             deepCopyPtrToSlot(this.sb.builder, slot, dval.ptr, 0);
             return this.get(field);
           }
