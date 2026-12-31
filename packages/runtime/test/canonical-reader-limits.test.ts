@@ -326,3 +326,36 @@ describe("canonicalize with onRecoverable like capnp 1.6.1", () => {
     expect(recorded[0]!.startsWith(firstRecord)).toBe(true);
   });
 });
+
+describe("canonicalize with onRecoverable past the copy buffer like capnp 1.6.1", () => {
+  // size-oracle (REC=1) linked against capnp 1.6.1: canonicalize of a message
+  // whose totalSize stops on the traversal budget. The copy then writes more
+  // words than the `totalSize() + 1` word buffer holds, or still fits it.
+  const BUFFER = "expected !allocated; FlatMessageBuilder's buffer was not large enough.";
+  const TRAVERSAL = "Exceeded message traversal limit.  See capnp::ReaderOptions.";
+  const listText = "0000000000000100010000000e000000010000001a0000006869000000000000";
+  const listStruct =
+    "0000000000000100010000000e000000010000000f000000040000000000010000000000010000003400000000000000";
+  const cases: [string, string, number, number, string | number, string | undefined][] = [
+    ["a text list in a pointer list, budget 3", listText, 3, 64, BUFFER, TRAVERSAL],
+    ["a text list in a pointer list, budget 4", listText, 4, 64, BUFFER, TRAVERSAL],
+    ["a text list in a pointer list, budget 5", listText, 5, 64, 4, undefined],
+    ["a struct list too deep for the copy, budget 5", listStruct, 5, 3, BUFFER, TRAVERSAL],
+    ["a struct list in a pointer list, budget 4", listStruct, 4, 64, 3, TRAVERSAL],
+    ["a root the budget cannot read", "000000000000020022110000000000004433000000000000", 2, 64, 1, TRAVERSAL],
+  ];
+
+  test.each(cases)("%s", (_name, seg, traversalWords, depthLimit, expected, firstRecord) => {
+    const msg = Message.fromSegments([bytes(seg)], { traversalWords, depthLimit });
+    const recorded: string[] = [];
+    msg.onRecoverable = (e) => void recorded.push(e.description);
+    let got: string | number;
+    try {
+      got = canonicalize(msg).byteLength / 8;
+    } catch (e) {
+      got = (e as Error).message;
+    }
+    expect(got).toBe(expected);
+    expect(recorded[0]).toBe(firstRecord);
+  });
+});

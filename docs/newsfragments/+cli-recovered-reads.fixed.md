@@ -3,3 +3,4 @@ Text and JSON output read the pointer as its default, binary, packed, flat and c
 A root that is a list or another non-struct pointer is reported and converted as the empty struct, and a null root converts as the empty struct.
 Canonical output fails as in C++ when a pointer written as null leaves the copy out of canonical form.
 `canonicalize` reports a pointer it cannot copy through `Message.onRecoverable` when the message has a handler, and writes it as null.
+With `Message.onRecoverable` set, `canonicalize` also fails as C++ does with `expected !allocated; FlatMessageBuilder's buffer was not large enough.` when `totalSize` stops on the traversal budget and the copy writes more words than it counted.

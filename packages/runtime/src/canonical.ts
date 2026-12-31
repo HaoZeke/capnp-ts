@@ -25,7 +25,7 @@ import {
   WireKind,
 } from "./kinds.ts";
 import { Message, Ptr, pointerFieldIsNull } from "./message.ts";
-import { countChildren } from "./size.ts";
+import { countChildren, totalSize } from "./size.ts";
 import {
   wpCompositeElementCount,
   wpKind,
@@ -76,6 +76,9 @@ function hasElementPointer(list: Ptr): boolean {
   return false;
 }
 
+/** Set while `canonicalCopy` models the C++ copy alone, without the `totalSize` checks. */
+let copyOnlyWalk = false;
+
 /**
  * Uniform trimmed element sizes for a composite list: max over all elements
  * (canonical lists share one tag).
@@ -85,6 +88,7 @@ function compositeTrim(list: Ptr): { nd: number; np: number } {
   // non-null element pointer with the list's limit and reports it with its own
   // text, before getStructElement checks the element.
   if (
+    !copyOnlyWalk &&
     list.depth >= 0 &&
     list.depth + 1 >= list.msg.depthLimit &&
     hasElementPointer(list)
@@ -97,6 +101,8 @@ function compositeTrim(list: Ptr): { nd: number; np: number } {
   try {
     first = list.listGetStruct(0);
   } catch (e) {
+    // `getStructElement` past the limit gives an empty struct to the copy.
+    if (copyOnlyWalk) return { nd: 0, np: 0 };
     throw new CopyOnly(e);
   }
   if (list.stepWords === 0) return { nd: 0, np: 0 };
@@ -396,6 +402,7 @@ function canonicalizeFresh(fresh: Message): Uint8Array {
   const handler = fresh.onRecoverable;
   if (handler === undefined) return canonicalCopy(fresh);
   let recorded = false;
+  const startLeft = fresh.traversalLeft;
   fresh.onRecoverable = (error) => {
     recorded = true;
     handler(error);
@@ -407,6 +414,9 @@ function canonicalizeFresh(fresh: Message): Uint8Array {
     fresh.onRecoverable = handler;
   }
   if (recorded) {
+    if (overrunsCppBuffer(fresh, startLeft)) {
+      throw new CapnpError("CANONICAL", "expected !allocated; FlatMessageBuilder's buffer was not large enough.");
+    }
     const built = Message.fromSegments([out], {
       traversalWords: Number.POSITIVE_INFINITY,
       depthLimit: Number.POSITIVE_INFINITY,
@@ -416,7 +426,40 @@ function canonicalizeFresh(fresh: Message): Uint8Array {
   return out;
 }
 
-function canonicalCopy(fresh: Message): Uint8Array {
+/**
+ * C++ canonicalize copies into a buffer of `totalSize() + 1` words. When
+ * `totalSize` stops on the traversal budget it counts less and gives the
+ * counted words back, and the copy that follows can read and write more than
+ * was counted.
+ */
+function overrunsCppBuffer(fresh: Message, startLeft: number): boolean {
+  const open = (traversalWords: number) => {
+    const m = Message.fromSegments(fresh.segments, {
+      traversalWords,
+      depthLimit: fresh.depthLimit,
+      segmentLimit: fresh.segments.length,
+    });
+    m.onRecoverable = () => {};
+    return m;
+  };
+  try {
+    const sized = open(startLeft);
+    let rootFailed = false;
+    sized.onRecoverable = () => void (rootFailed = true);
+    const root = sized.root("struct");
+    if (rootFailed) return false;
+    const rootCharge = startLeft - sized.traversalLeft;
+    sized.onRecoverable = () => {};
+    const buffer = totalSize(root).wordCount + 1;
+    // The copy reads with the budget `totalSize` leaves; `canonicalCopy` reads the root again.
+    const copied = canonicalCopy(open(sized.traversalLeft + rootCharge), true);
+    return copied.byteLength / 8 > buffer;
+  } catch {
+    return false;
+  }
+}
+
+function canonicalCopy(fresh: Message, copyOnly = false): Uint8Array {
   // `getRoot<AnyStruct>` rejects another kind before it reads the object.
   const root = strictRoot(fresh);
   const b = new CanonBuilder(Math.max(64, estimateWords(fresh)));
@@ -424,6 +467,15 @@ function canonicalCopy(fresh: Message): Uint8Array {
   // StructReader::canonicalize of a null struct is the empty-struct pointer.
   if (root.kind === PtrKind.Null) {
     b.storeWord(rootWord, wpMakeStruct(-1, 0, 0));
+    return b.finish();
+  }
+  if (copyOnly) {
+    copyOnlyWalk = true;
+    try {
+      copyPtrToWord(b, rootWord, root, 0);
+    } finally {
+      copyOnlyWalk = false;
+    }
     return b.finish();
   }
   fresh.deferredCopyWords = 0;
