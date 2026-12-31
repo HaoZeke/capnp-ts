@@ -872,7 +872,7 @@ function resolvePtr(
   boundsWord(m, seg, word);
   // Child pointer words are already inside a charged struct or list. The root
   // word is charged twice, matching getRootInternal plus PointerReader::getRoot.
-  if (pointerWords > 0) m.charge(pointerWords);
+  for (let i = 0; i < pointerWords; i++) m.charge(1);
   return resolveWord(m, seg, word, depth, false, expected);
 }
 
