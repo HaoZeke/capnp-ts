@@ -492,6 +492,13 @@ describe("unimplemented echo against a C++ 1.6.1 vat", () => {
     }
   });
 
+  test("a zero-size keyPart pointing outside the segment is echoed", async () => {
+    for (const keyPart of [wpMakeStruct(500, 0, 0), wpMakeStruct(-50, 0, 0)]) {
+      await sameBytes(joinKeyWords(keyPart), false);
+    }
+    await sameBytes(flatSegments([[wpMakeStruct(0, 1, 1), BigInt(Message.join), wpMakeFar(false, 0, 1)], [wpMakeStruct(0, 1, 2), 1n, 0n, wpMakeStruct(9, 0, 0)]]), false);
+  });
+
   test("a copy whose segments land on the traversal limit is refused", async () => {
     // Body words come out to exactly 8388608, which is not strictly under the limit.
     const frame = joinKeyBytes(8_388_599 * 8);
