@@ -21,6 +21,7 @@ import {
   initDynamicRoot,
 } from "./dynamic.ts";
 import { CapnpError, DEFAULT_DEPTH_LIMIT, PtrKind, assertCapnp } from "./kinds.ts";
+import { checkCountLimit } from "./limits.ts";
 import { Message, Ptr, type RecoverableReadError } from "./message.ts";
 import {
   EnumSchema,
@@ -98,6 +99,12 @@ export interface JsonCustomHandler {
 export interface JsonCodecOptions {
   prettyPrint?: boolean;
   hasMode?: HasMode;
+  /**
+   * Most arrays and objects nested in a decoded document (default
+   * {@link DEFAULT_DEPTH_LIMIT}). `Infinity` is no limit. Any other value that
+   * is not a whole number from 0 to `Number.MAX_SAFE_INTEGER` throws
+   * `CapnpError("ARG")`.
+   */
   maxNestingDepth?: number;
   rejectUnknownFields?: boolean;
   /**
@@ -1436,6 +1443,7 @@ export class JsonCodec {
   constructor(opts?: JsonCodecOptions) {
     this.prettyPrint = opts?.prettyPrint ?? false;
     this.hasMode = opts?.hasMode ?? HasMode.NON_NULL;
+    checkCountLimit("maxNestingDepth", opts?.maxNestingDepth);
     this.maxNestingDepth = opts?.maxNestingDepth ?? DEFAULT_DEPTH_LIMIT;
     this.rejectUnknownFields = opts?.rejectUnknownFields ?? false;
     this.recoverable = opts?.onRecoverable;
@@ -1492,7 +1500,9 @@ export class JsonCodec {
     return this.hasMode;
   }
 
+  /** Set `maxNestingDepth`, under the rule of {@link JsonCodecOptions.maxNestingDepth}. */
   setMaxNestingDepth(depth: number): void {
+    checkCountLimit("maxNestingDepth", depth);
     this.maxNestingDepth = depth;
   }
 

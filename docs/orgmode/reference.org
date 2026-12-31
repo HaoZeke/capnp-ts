@@ -5257,7 +5257,7 @@ JSON codec matching =capnp/compat/json.h=. =encodeJson= applies =$Json= annotati
 65 nested arrays throw the same error.
 The default cap is =DEFAULT_DEPTH_LIMIT=, which is 64.
 =decodeJson=, =JsonCodec.decode=, =JsonCodec.decodeStruct=, and =JsonCodec.decodeValue= call =decodeRaw=.
-=JsonCodecOptions.maxNestingDepth= and =JsonCodec.setMaxNestingDepth= set the cap.
+=JsonCodecOptions.maxNestingDepth= and =JsonCodec.setMaxNestingDepth= set the cap. =Infinity= is no limit. Any other value that is not a whole number from 0 to =Number.MAX_SAFE_INTEGER= throws =CapnpError= with code =ARG= before anything is decoded.
 =maxNestingDepth= 3 accepts 3 nested objects and rejects 4.
 The accepted text is ={"a":{"b":{"c":1}}}=.
 The rejected text is ={"a":{"b":{"c":{"d":1}}}}=.
