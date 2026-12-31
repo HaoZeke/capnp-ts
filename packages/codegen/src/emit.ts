@@ -75,6 +75,26 @@ function ident(name: string): string {
   return name.replace(/[^A-Za-z0-9_]/g, "_");
 }
 
+/**
+ * Words that a strict mode module cannot bind as a name. A Cap'n Proto const
+ * can have one of these names, and is exported with "_" appended, as
+ * capnpc-c++ appends "_" to a name that is a C++ keyword. A Cap'n Proto name
+ * cannot contain "_", so the result does not collide with another name.
+ */
+const RESERVED_BINDINGS = new Set([
+  "arguments", "await", "break", "case", "catch", "class", "const", "continue",
+  "debugger", "default", "delete", "do", "else", "enum", "eval", "export",
+  "extends", "false", "finally", "for", "function", "if", "implements", "import",
+  "in", "instanceof", "interface", "let", "new", "null", "package", "private",
+  "protected", "public", "return", "static", "super", "switch", "this", "throw",
+  "true", "try", "typeof", "var", "void", "while", "with", "yield",
+]);
+
+/** `name`, or `name_` when a module cannot declare `name`. */
+function bindingName(name: string): string {
+  return RESERVED_BINDINGS.has(name) ? `${name}_` : name;
+}
+
 /** Upper-snake layout constant prefix from short type name. */
 function upperSnake(name: string): string {
   return name
@@ -319,6 +339,37 @@ function globalType(name: "Uint8Array"): string {
   return `\u0001t${name}\u0001`;
 }
 
+/**
+ * Runtime exports that generated code names, with the name each has in the
+ * runtime package. A top-level enum or union struct declares its name in the
+ * module, and a type parameter declares its name for types, so a schema can
+ * hide one of them. The emitter writes each use with `runtimeName` and each
+ * import specifier with `runtimeImport`. `resolveGlobals` then writes the
+ * usual name, or imports the export as `__capnp_<name>` when the module
+ * declares that name. Types are checked against type parameters as well.
+ */
+const RUNTIME_NAMES = {
+  Ptr: { from: "Ptr", type: true },
+  StructBuilder: { from: "StructBuilder", type: true },
+  PtrKind: { from: "PtrKind", type: false },
+  CapnpMessage: { from: "Message", type: false },
+} as const;
+
+type RuntimeName = keyof typeof RUNTIME_NAMES;
+
+function runtimeName(name: RuntimeName): string {
+  return `\u0001r${name}\u0001`;
+}
+
+function runtimeImport(name: RuntimeName): string {
+  return `\u0001i${name}\u0001`;
+}
+
+const PTR = runtimeName("Ptr");
+const STRUCT_BUILDER = runtimeName("StructBuilder");
+const PTR_KIND = runtimeName("PtrKind");
+const CAPNP_MESSAGE = runtimeName("CapnpMessage");
+
 /** Line of the module where `resolveGlobals` puts the aliases. */
 const GLOBAL_ALIASES = "\u0001aliases\u0001";
 
@@ -328,6 +379,15 @@ function resolveGlobals(source: string): string {
   for (const m of source.matchAll(/([A-Za-z_$][\w$]*) extends CapnpAnyPointer\b/g)) {
     typeParams.add(m[1]!);
   }
+  const hidden = (name: RuntimeName): boolean =>
+    RUNTIME_NAMES[name].type ? typeParams.has(name) : declared.has(name);
+  source = source.replace(/\u0001([ri])(\w+)\u0001/g, (_, kind: string, raw: string) => {
+    const name = raw as RuntimeName;
+    const from = RUNTIME_NAMES[name].from;
+    const local = hidden(name) ? `__capnp_${from}` : name;
+    if (kind === "r") return local;
+    return local === from ? from : `${from} as ${local}`;
+  });
   const values = new Set<GlobalName>();
   const types = new Set<GlobalName>();
   const body = source.replace(/\u0001([vt])(\w+)\u0001/g, (_, kind: string, raw: string) => {
@@ -521,7 +581,7 @@ function ownerGenericClause(owner: NodeAst, extra?: string): string {
 
 function ownerPtrReceiver(owner: NodeAst, ctx: ModuleEmitContext): string {
   const names = paramNames(owner);
-  if (names.length === 0) return "ptr: Ptr";
+  if (names.length === 0) return `ptr: ${PTR}`;
   return `ptr: ${structAliasName(owner, "Ptr", ctx.byId)}<${names.join(", ")}>`;
 }
 
@@ -614,7 +674,7 @@ function ptrTypeForStruct(
   method?: MethodAst,
 ): string {
   const n = ctx.byId.get(typeId);
-  if (!n) return "Ptr";
+  if (!n) return PTR;
   const args = owner ? brandArgList(typeId, brand, ctx, owner, method) : "";
   const external = ctx.externalAliasNames.get(typeId);
   if (external) return external + args;
@@ -633,7 +693,7 @@ function builderTypeForStruct(
   owner?: NodeAst,
 ): string {
   const n = ctx.byId.get(typeId);
-  if (!n || ctx.externalAliasNames.has(typeId)) return "StructBuilder";
+  if (!n || ctx.externalAliasNames.has(typeId)) return STRUCT_BUILDER;
   const args = owner ? brandArgList(typeId, brand, ctx, owner) : "";
   const base = structAliasName(n, "Builder", ctx.byId);
   const fileId = ctx.ownerFileByNodeId.get(typeId) ?? ctx.currentFileId;
@@ -650,7 +710,7 @@ function ptrTypeForInterface(
   method?: MethodAst,
 ): string {
   const n = ctx.byId.get(typeId);
-  if (!n) return "Ptr";
+  if (!n) return PTR;
   const args = owner ? brandArgList(typeId, brand, ctx, owner, method) : "";
   const external = ctx.externalAliasNames.get(typeId);
   if (external) return external + args;
@@ -754,7 +814,7 @@ function structAliasType(
   method?: MethodAst,
 ): string {
   const n = ctx.byId.get(id);
-  if (!n || n.which !== "struct") return "Ptr";
+  if (!n || n.which !== "struct") return PTR;
   const rendered = ptrTypeForStruct(id, ctx, brand, owner, method);
   if (rendered.includes("<")) return rendered;
   const names = effectiveParamNames(n, ctx);
@@ -934,7 +994,8 @@ function emitApplied(
 function emitConst(node: NodeAst, names: AddedNames, lines: string[]): void {
   const c = node.const;
   if (!c) return;
-  const name = ident(shortTypeName(node.displayName));
+  const stem = ident(shortTypeName(node.displayName));
+  const name = bindingName(stem);
   const v = c.value;
   lines.push(
     `/** Const ${node.displayName}: ${formatType(c.type)}. */`,
@@ -943,13 +1004,13 @@ function emitConst(node: NodeAst, names: AddedNames, lines: string[]): void {
     case "void": {
       const expr = globalValue("undefined");
       lines.push(`export const ${name} = ${expr}${constAssertion(expr)};`, ``);
-      emitApplied(upperSnake(name), node.appliedAnnotations, lines);
+      emitApplied(upperSnake(stem), node.appliedAnnotations, lines);
       return;
     }
     case "bool": {
       const expr = v.value ? "true" : "false";
       lines.push(`export const ${name} = ${expr}${constAssertion(expr)};`, ``);
-      emitApplied(upperSnake(name), node.appliedAnnotations, lines);
+      emitApplied(upperSnake(stem), node.appliedAnnotations, lines);
       return;
     }
     case "int8":
@@ -961,21 +1022,21 @@ function emitConst(node: NodeAst, names: AddedNames, lines: string[]): void {
     case "enum": {
       const expr = jsNumberLiteral(v.value);
       lines.push(`export const ${name} = ${expr}${constAssertion(expr)};`, ``);
-      emitApplied(upperSnake(name), node.appliedAnnotations, lines);
+      emitApplied(upperSnake(stem), node.appliedAnnotations, lines);
       return;
     }
     case "int64":
     case "uint64": {
       const expr = `${v.value}n`;
       lines.push(`export const ${name} = ${expr}${constAssertion(expr)};`, ``);
-      emitApplied(upperSnake(name), node.appliedAnnotations, lines);
+      emitApplied(upperSnake(stem), node.appliedAnnotations, lines);
       return;
     }
     case "float32":
     case "float64": {
       const expr = jsNumberLiteral(v.value);
       lines.push(`export const ${name} = ${expr}${constAssertion(expr)};`, ``);
-      emitApplied(upperSnake(name), node.appliedAnnotations, lines);
+      emitApplied(upperSnake(stem), node.appliedAnnotations, lines);
       return;
     }
     case "text": {
@@ -983,10 +1044,10 @@ function emitConst(node: NodeAst, names: AddedNames, lines: string[]): void {
       lines.push(
         `export const ${name} = ${expr}${constAssertion(expr)};`,
         `/** Bytes of ${name} as the schema gives them, without the NUL. ${name} decodes them as UTF-8. */`,
-        `export const ${names.name(`${upperSnake(name)}_BYTES`)} = ${bytesLiteral(textValueBytes(v))};`,
+        `export const ${names.name(`${upperSnake(stem)}_BYTES`)} = ${bytesLiteral(textValueBytes(v))};`,
         ``,
       );
-      emitApplied(upperSnake(name), node.appliedAnnotations, lines);
+      emitApplied(upperSnake(stem), node.appliedAnnotations, lines);
       return;
     }
     case "data":
@@ -994,7 +1055,7 @@ function emitConst(node: NodeAst, names: AddedNames, lines: string[]): void {
         `export const ${name} = new ${globalValue("Uint8Array")}([${Array.from(v.value).join(", ")}]);`,
         ``,
       );
-      emitApplied(upperSnake(name), node.appliedAnnotations, lines);
+      emitApplied(upperSnake(stem), node.appliedAnnotations, lines);
       return;
     case "list":
     case "struct":
@@ -1002,17 +1063,17 @@ function emitConst(node: NodeAst, names: AddedNames, lines: string[]): void {
     case "anyPointer": {
       if (!v.pointerBytes || v.pointerBytes.length === 0) {
         lines.push(`export const ${name} = null as const;`, ``);
-        emitApplied(upperSnake(name), node.appliedAnnotations, lines);
+        emitApplied(upperSnake(stem), node.appliedAnnotations, lines);
         return;
       }
-      const base = upperSnake(name);
+      const base = upperSnake(stem);
       lines.push(
         `const ${base}_BYTES = new ${globalValue("Uint8Array")}([${v.pointerBytes.join(", ")}]);`,
-        `const ${base}_PTR = CapnpMessage.fromFlat(${base}_BYTES).root();`,
-        `export const ${name}: Ptr = ${base}_PTR;`,
+        `const ${base}_PTR = ${CAPNP_MESSAGE}.fromFlat(${base}_BYTES).root();`,
+        `export const ${name}: ${PTR} = ${base}_PTR;`,
         ``,
       );
-      emitApplied(upperSnake(name), node.appliedAnnotations, lines);
+      emitApplied(upperSnake(stem), node.appliedAnnotations, lines);
       return;
     }
     default:
@@ -1214,7 +1275,7 @@ function emitFieldGetter(
     case "struct":
     case "interface":
     case "anyPointer": {
-      let retType = "Ptr";
+      let retType = PTR;
       if (t.which === "struct") {
         retType = ptrTypeForStruct(t.typeId, ctx, t.brand, owner);
       } else if (t.which === "interface") {
@@ -1243,10 +1304,10 @@ function emitFieldGetter(
         const nested = t.which === "struct" || t.which === "list";
         const body = nested
           ? `  return ${readField(`${dflt}_PTR`)} as ${retType};`
-          : `  const p = ${readField(null)};\n  return (p.kind === PtrKind.Null ? ${dflt}_PTR : p) as ${retType};`;
+          : `  const p = ${readField(null)};\n  return (p.kind === ${PTR_KIND}.Null ? ${dflt}_PTR : p) as ${retType};`;
         lines.push(
           `const ${dflt}_BYTES = new ${globalValue("Uint8Array")}([${ptrDefaultBytes.join(", ")}]);`,
-          `const ${dflt}_PTR = CapnpMessage.fromFlat(${dflt}_BYTES).root();`,
+          `const ${dflt}_PTR = ${CAPNP_MESSAGE}.fromFlat(${dflt}_BYTES).root();`,
           `export function ${fn}${generic}(${recv}): ${retType} {`,
           body,
           `}`,
@@ -1273,7 +1334,7 @@ function emitFieldGetter(
               ? ptrTypeForStruct(elem.typeId, ctx, elem.brand, owner)
               : elem.which === "interface"
                 ? ptrTypeForInterface(elem.typeId, ctx, elem.brand, owner)
-                : "Ptr";
+                : PTR;
           // Struct elements are a struct entry. List and interface elements are
           // the pointer itself, including pointer 0 of a composite element.
           const read =
@@ -1420,7 +1481,7 @@ function listElementRead(
         ].join("\n"),
       };
     case "anyPointer":
-      return get(`list.listGetPointerElement(index, "any")`, "Ptr");
+      return get(`list.listGetPointerElement(index, "any")`, PTR);
     default:
       return undefined;
   }
@@ -1471,7 +1532,7 @@ function listItems(
     case "data":
       return { type: globalType("Uint8Array"), write: call("setData") };
     case "list":
-      return { type: "Ptr", write: call("setPointer") };
+      return { type: PTR, write: call("setPointer") };
     default:
       return undefined;
   }
@@ -1512,16 +1573,16 @@ function emitFieldSetter(
         ? [`  if (ptr.getU16(${discriminantByte}) !== ${field.discriminant}) return false;`]
         : [];
     lines.push(
-      `export function ${ctx.names.name(`${typeName}_has${stem}`)}(ptr: Ptr | StructBuilder): boolean {`,
+      `export function ${ctx.names.name(`${typeName}_has${stem}`)}(ptr: ${PTR} | ${STRUCT_BUILDER}): boolean {`,
       ...unionCheck,
       `  return !ptr.isNullP(${off});`,
       `}`,
       ``,
-      `export function ${ctx.names.name(`${typeName}_disown${stem}`)}(ptr: StructBuilder): __capnp_Orphan {`,
+      `export function ${ctx.names.name(`${typeName}_disown${stem}`)}(ptr: ${STRUCT_BUILDER}): __capnp_Orphan {`,
       `  return ptr.disown(${off});`,
       `}`,
       ``,
-      `export function ${ctx.names.name(`${typeName}_adopt${stem}`)}(ptr: StructBuilder, value: __capnp_Orphan): void {`,
+      `export function ${ctx.names.name(`${typeName}_adopt${stem}`)}(ptr: ${STRUCT_BUILDER}, value: __capnp_Orphan): void {`,
       ...select,
       `  ptr.adopt(${off}, value);`,
       `}`,
@@ -1531,18 +1592,18 @@ function emitFieldSetter(
 
   switch (t.which) {
     case "void":
-      if (select.length > 0) emit("ptr: StructBuilder", undefined);
+      if (select.length > 0) emit(`ptr: ${STRUCT_BUILDER}`, undefined);
       return;
     case "bool":
       emit(
-        `ptr: StructBuilder, value: boolean, dflt = ${dfltExpr}`,
+        `ptr: ${STRUCT_BUILDER}, value: boolean, dflt = ${dfltExpr}`,
         `ptr.setBool(${off}, value, dflt);`,
       );
       return;
     case "int8":
     case "uint8":
       emit(
-        `ptr: StructBuilder, value: number, dflt = ${dfltExpr}`,
+        `ptr: ${STRUCT_BUILDER}, value: number, dflt = ${dfltExpr}`,
         `ptr.setU8(${byteOff}, value, dflt);`,
       );
       return;
@@ -1550,46 +1611,46 @@ function emitFieldSetter(
     case "uint16":
     case "enum":
       emit(
-        `ptr: StructBuilder, value: number, dflt = ${dfltExpr}`,
+        `ptr: ${STRUCT_BUILDER}, value: number, dflt = ${dfltExpr}`,
         `ptr.setU16(${byteOff}, value, dflt);`,
       );
       return;
     case "int32":
     case "uint32":
       emit(
-        `ptr: StructBuilder, value: number, dflt = ${dfltExpr}`,
+        `ptr: ${STRUCT_BUILDER}, value: number, dflt = ${dfltExpr}`,
         `ptr.setU32(${byteOff}, value, dflt);`,
       );
       return;
     case "int64":
     case "uint64":
       emit(
-        `ptr: StructBuilder, value: bigint, dflt: bigint = ${dfltExpr}`,
+        `ptr: ${STRUCT_BUILDER}, value: bigint, dflt: bigint = ${dfltExpr}`,
         `ptr.setU64(${byteOff}, value, dflt);`,
       );
       return;
     case "float32":
       emit(
-        `ptr: StructBuilder, value: number, dflt = ${dfltExpr}`,
+        `ptr: ${STRUCT_BUILDER}, value: number, dflt = ${dfltExpr}`,
         `ptr.setF32(${byteOff}, value, dflt);`,
       );
       return;
     case "float64":
       emit(
-        `ptr: StructBuilder, value: number, dflt = ${dfltExpr}`,
+        `ptr: ${STRUCT_BUILDER}, value: number, dflt = ${dfltExpr}`,
         `ptr.setF64(${byteOff}, value, dflt);`,
       );
       return;
     case "text":
       emit(
-        `ptr: StructBuilder, value: string | ${globalType("Uint8Array")}`,
+        `ptr: ${STRUCT_BUILDER}, value: string | ${globalType("Uint8Array")}`,
         `if (typeof value === "string") ptr.setText(${off}, value);\n  else ptr.setTextBytes(${off}, value);`,
       );
       ownership();
       return;
     case "data":
       emit(
-        `ptr: StructBuilder, value: ${globalType("Uint8Array")}`,
+        `ptr: ${STRUCT_BUILDER}, value: ${globalType("Uint8Array")}`,
         `ptr.setData(${off}, value);`,
       );
       ownership();
@@ -1598,7 +1659,7 @@ function emitFieldSetter(
       const valueType = ptrTypeForStruct(t.typeId, ctx, t.brand, owner);
       const g = ownerGenericClause(owner);
       lines.push(
-        `export function ${fn}${g}(ptr: StructBuilder, value: ${valueType}): void {`,
+        `export function ${fn}${g}(ptr: ${STRUCT_BUILDER}, value: ${valueType}): void {`,
         ...select,
         `  ptr.setP(${off}, value);`,
         `}`,
@@ -1607,7 +1668,7 @@ function emitFieldSetter(
       const target = ctx.byId.get(t.typeId)?.struct;
       if (target) {
         lines.push(
-          `export function ${initFn}(ptr: StructBuilder): StructBuilder {`,
+          `export function ${initFn}(ptr: ${STRUCT_BUILDER}): ${STRUCT_BUILDER} {`,
           ...select,
           `  return ptr.initStruct(${off}, ${target.dataWordCount}, ${target.pointerCount});`,
           `}`,
@@ -1627,10 +1688,10 @@ function emitFieldSetter(
           ? [`  for (let i = 0; i < items.length; i++) ${items.write("items[i]!")}`]
           : [];
         lines.push(
-          `export function ${fn}(ptr: StructBuilder, value: Ptr | readonly ${items.type}[]): void {`,
+          `export function ${fn}(ptr: ${STRUCT_BUILDER}, value: ${PTR} | readonly ${items.type}[]): void {`,
           ...select,
           `  if (!${globalValue("Array")}.isArray(value)) {`,
-          `    ptr.setP(${off}, value as Ptr);`,
+          `    ptr.setP(${off}, value as ${PTR});`,
           `    return;`,
           `  }`,
           `  const items = value as readonly ${items.type}[];`,
@@ -1642,13 +1703,13 @@ function emitFieldSetter(
           ``,
         );
       } else {
-        emit(`ptr: StructBuilder, value: Ptr`, `ptr.setP(${off}, value);`);
+        emit(`ptr: ${STRUCT_BUILDER}, value: ${PTR}`, `ptr.setP(${off}, value);`);
       }
       const target =
         elem.which === "struct" ? ctx.byId.get(elem.typeId)?.struct : undefined;
       if (target) {
         lines.push(
-          `export function ${initFn}(ptr: StructBuilder, count: number): StructBuilder {`,
+          `export function ${initFn}(ptr: ${STRUCT_BUILDER}, count: number): ${STRUCT_BUILDER} {`,
           ...select,
           `  return ptr.initList(${off}, count, ${target.dataWordCount}, ${target.pointerCount});`,
           `}`,
@@ -1656,7 +1717,7 @@ function emitFieldSetter(
         );
       } else if (elem.which !== "struct") {
         lines.push(
-          `export function ${ctx.names.name(initFn)}(ptr: StructBuilder, count: number): __capnp_ListBuilder {`,
+          `export function ${ctx.names.name(initFn)}(ptr: ${STRUCT_BUILDER}, count: number): __capnp_ListBuilder {`,
           ...select,
           `  return __capnp_ListBuilder.init(ptr, ${off}, ${shape}, count);`,
           `}`,
@@ -1669,7 +1730,7 @@ function emitFieldSetter(
         : "";
       const builderFn = ctx.names.name(`${typeName}_get${stem}Builder`);
       lines.push(
-        `export function ${builderFn}(ptr: StructBuilder): __capnp_ListBuilder {`,
+        `export function ${builderFn}(ptr: ${STRUCT_BUILDER}): __capnp_ListBuilder {`,
         `  return __capnp_ListBuilder.open(ptr, ${off}, ${shape}${dflt});`,
         `}`,
         ``,
@@ -1678,7 +1739,7 @@ function emitFieldSetter(
         const builderType = builderTypeForStruct(elem.typeId, ctx, elem.brand, owner);
         lines.push(
           `/** Element \`index\` of the list as a struct builder, like C++ \`get${stem}()[index]\`. */`,
-          `export function ${ctx.names.name(`${typeName}_get${stem}BuilderAt`)}${ownerGenericClause(owner)}(ptr: StructBuilder, index: number): ${builderType} {`,
+          `export function ${ctx.names.name(`${typeName}_get${stem}BuilderAt`)}${ownerGenericClause(owner)}(ptr: ${STRUCT_BUILDER}, index: number): ${builderType} {`,
           `  return ${builderFn}(ptr).getStruct(index) as ${builderType};`,
           `}`,
           ``,
@@ -1691,7 +1752,7 @@ function emitFieldSetter(
       const valueType = ptrTypeForInterface(t.typeId, ctx, t.brand, owner);
       const g = ownerGenericClause(owner);
       lines.push(
-        `export function ${fn}${g}(ptr: StructBuilder, value: ${valueType}): void {`,
+        `export function ${fn}${g}(ptr: ${STRUCT_BUILDER}, value: ${valueType}): void {`,
         ...select,
         `  ptr.setP(${off}, value);`,
         `}`,
@@ -1704,7 +1765,7 @@ function emitFieldSetter(
       const anyTy = anyPointerTsType(t, owner, ctx.byId);
       const generic = ownerGenericClause(owner, anyTy.genericParam);
       lines.push(
-        `export function ${fn}${generic}(ptr: StructBuilder, value: ${anyTy.typeName}): void {`,
+        `export function ${fn}${generic}(ptr: ${STRUCT_BUILDER}, value: ${anyTy.typeName}): void {`,
         ...select,
         `  ptr.setP(${off}, value);`,
         `}`,
@@ -1770,8 +1831,8 @@ function emitInterface(
     paramNames(node).length > 0
       ? `export type ${typeName}_Capability<${paramNames(node)
           .map((name) => `${name} extends CapnpAnyPointer = CapnpAnyPointer`)
-          .join(", ")}> = Ptr & CapnpBranded<[${paramNames(node).join(", ")}]>;`
-      : `export type ${typeName}_Capability = Ptr;`,
+          .join(", ")}> = ${PTR} & CapnpBranded<[${paramNames(node).join(", ")}]>;`
+      : `export type ${typeName}_Capability = ${PTR};`,
     ``,
   );
   if (node.parameters && node.parameters.length > 0) {
@@ -1819,7 +1880,7 @@ function emitInterface(
       `  importedCapId: number,`,
       `  interfaceId: bigint,`,
       `  methodId: number,`,
-      `  fillParams?: (params: StructBuilder) => void,`,
+      `  fillParams?: (params: ${STRUCT_BUILDER}) => void,`,
       `  paramsDwords?: number,`,
       `  paramsPwords?: number,`,
       `): number;`,
@@ -1862,7 +1923,7 @@ function emitInterface(
   ): void => {
     lines.push(
       `  /** Send ${ownerName}.${methodName}; returns the questionId. */`,
-      `  ${methodName}(fillParams?: (params: StructBuilder) => void): number {`,
+      `  ${methodName}(fillParams?: (params: ${STRUCT_BUILDER}) => void): number {`,
       `    const m = ${methodsRef}.${methodName};`,
       `    return this.conn.sendCall(`,
       `      this.importedCapId,`,
@@ -1907,7 +1968,7 @@ function emitInterface(
     const clause = methodTypeParamClause(m, owner, ctx);
     const paramsType = structAliasType(m.paramStructType, m.paramBrand, ctx, owner, m);
     lines.push(
-      `  abstract ${m.name}${clause}(params: ${paramsType}, results: StructBuilder): void;`,
+      `  abstract ${m.name}${clause}(params: ${paramsType}, results: ${STRUCT_BUILDER}): void;`,
     );
   };
   for (const m of methods) declareMethod(m, node);
@@ -1920,8 +1981,8 @@ function emitInterface(
     `  dispatch(`,
     `    interfaceId: bigint,`,
     `    methodId: number,`,
-    `    params: Ptr,`,
-    `    results: StructBuilder,`,
+    `    params: ${PTR},`,
+    `    results: ${STRUCT_BUILDER},`,
     `  ): void {`,
     `    if (interfaceId === ${upper}_INTERFACE_ID) {`,
     `      switch (methodId) {`,
@@ -2097,11 +2158,11 @@ function emitStruct(
       .map((name) => `${name} extends CapnpAnyPointer = CapnpAnyPointer`)
       .join(", ");
     lines.push(
-      `export type ${ptrAlias}<${clause}> = Ptr & CapnpBranded<[${names.join(", ")}]>;`,
-      `export type ${builderAlias}<${clause}> = StructBuilder & CapnpBranded<[${names.join(", ")}]>;`,
+      `export type ${ptrAlias}<${clause}> = ${PTR} & CapnpBranded<[${names.join(", ")}]>;`,
+      `export type ${builderAlias}<${clause}> = ${STRUCT_BUILDER} & CapnpBranded<[${names.join(", ")}]>;`,
     );
   } else {
-    lines.push(`export type ${ptrAlias} = Ptr;`, `export type ${builderAlias} = StructBuilder;`);
+    lines.push(`export type ${ptrAlias} = ${PTR};`, `export type ${builderAlias} = ${STRUCT_BUILDER};`);
   }
   if (names.length > 0) {
     const params = names.map((p) => JSON.stringify(p)).join(", ");
@@ -2117,7 +2178,7 @@ function emitStruct(
       `/** Union discriminant byte offset (u16). */`,
       `export const ${typeName}_discriminantOffset = ${discByte};`,
       `export function ${typeName}_which${ownerGenericClause(owner)}(ptr: ${
-        names.length > 0 ? `${ptrAlias}<${names.join(", ")}>` : "Ptr"
+        names.length > 0 ? `${ptrAlias}<${names.join(", ")}>` : PTR
       }): number {`,
       `  return ptr.getU16(${discByte});`,
       `}`,
@@ -2154,7 +2215,7 @@ function emitStruct(
           ? [`  ptr.setU16(${discriminantByte}, ${f.discriminant});`]
           : [];
       const recvType =
-        names.length > 0 ? `${ptrAlias}<${names.join(", ")}>` : "Ptr";
+        names.length > 0 ? `${ptrAlias}<${names.join(", ")}>` : PTR;
       const cleared = groupZeroLines(f.group.typeId, ctx);
       lines.push(
         `/** Group field \`${f.name}\` — same wire Ptr as parent; see group node helpers. */`,
@@ -2162,7 +2223,7 @@ function emitStruct(
         `  return ptr;`,
         `}`,
         ``,
-        `export function ${initFn}(ptr: StructBuilder): StructBuilder {`,
+        `export function ${initFn}(ptr: ${STRUCT_BUILDER}): ${STRUCT_BUILDER} {`,
         ...cleared,
         ...selectGroup,
         `  return ptr;`,
@@ -2316,10 +2377,10 @@ export function emitModuleSource(
         .map((name) => `${name} extends CapnpAnyPointer = CapnpAnyPointer`)
         .join(", ");
       localExternalAliases.push(
-        `export type ${key}<${clause}> = Ptr & CapnpBranded<[${names.join(", ")}]>;`,
+        `export type ${key}<${clause}> = ${PTR} & CapnpBranded<[${names.join(", ")}]>;`,
       );
     } else {
-      localExternalAliases.push(`export type ${key} = Ptr;`);
+      localExternalAliases.push(`export type ${key} = ${PTR};`);
     }
   }
   externalImports.sort((a, b) => a.schemaPath.localeCompare(b.schemaPath));
@@ -2395,15 +2456,15 @@ export function emitModuleSource(
   const hasStruct = nodes.some((n) => n.which === "struct");
   lines.push(
     hasPointerFields
-      ? `import type { Orphan as __capnp_Orphan, Ptr, StructBuilder } from "@haozeke/capnp";`
+      ? `import type { Orphan as __capnp_Orphan, ${runtimeImport("Ptr")}, ${runtimeImport("StructBuilder")} } from "@haozeke/capnp";`
       : hasInterface || hasStruct
-        ? `import type { Ptr, StructBuilder } from "@haozeke/capnp";`
-        : `import type { Ptr } from "@haozeke/capnp";`,
+        ? `import type { ${runtimeImport("Ptr")}, ${runtimeImport("StructBuilder")} } from "@haozeke/capnp";`
+        : `import type { ${runtimeImport("Ptr")} } from "@haozeke/capnp";`,
   );
   const runtimeValueImports: string[] = [];
   if (hasListFields) runtimeValueImports.push("ElemSize as __capnp_ElemSize", "ListBuilder as __capnp_ListBuilder");
-  if (needsMessageImport) runtimeValueImports.push("Message as CapnpMessage");
-  if (needsPtrKindImport) runtimeValueImports.push("PtrKind");
+  if (needsMessageImport) runtimeValueImports.push(runtimeImport("CapnpMessage"));
+  if (needsPtrKindImport) runtimeValueImports.push(runtimeImport("PtrKind"));
   if (runtimeValueImports.length > 0) {
     lines.push(
       `import { ${runtimeValueImports.join(", ")} } from "@haozeke/capnp";`,
@@ -2433,17 +2494,17 @@ export function emitModuleSource(
     nodes.some((n) => (n.parameters?.length ?? 0) > 0 || nodeMentionsBrand(n));
   if (needsAnyPointerWrappers || needsBrandHelpers) {
     lines.push(
-      `export type CapnpAnyPointer = Ptr;`,
-      `export type CapnpAnyStruct = Ptr;`,
-      `export type CapnpAnyList = Ptr;`,
-      `export type CapnpCapability = Ptr;`,
+      `export type CapnpAnyPointer = ${PTR};`,
+      `export type CapnpAnyStruct = ${PTR};`,
+      `export type CapnpAnyList = ${PTR};`,
+      `export type CapnpCapability = ${PTR};`,
     );
     if (needsBrandHelpers) {
       lines.push(
         `export type CapnpBranded<T> = { readonly __capnpBrand?: T };`,
-        `export type CapnpText = Ptr;`,
-        `export type CapnpData = Ptr;`,
-        `export type CapnpList<T = CapnpAnyPointer> = Ptr & CapnpBranded<[T]>;`,
+        `export type CapnpText = ${PTR};`,
+        `export type CapnpData = ${PTR};`,
+        `export type CapnpList<T = CapnpAnyPointer> = ${PTR} & CapnpBranded<[T]>;`,
       );
     }
     lines.push(``);

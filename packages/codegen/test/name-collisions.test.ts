@@ -9,7 +9,11 @@
  * and -union.capnp declares a top-level enum or union struct with the name of a
  * runtime type the generated module imports. fixtures/name-collisions-globals-enum.capnp
  * and -union.capnp declare top-level nodes, consts and a type parameter named
- * after each global the generated code refers to. Each `.cgr.bin` is
+ * after each global the generated code refers to.
+ * fixtures/name-collisions-runtime-enum.capnp and -union.capnp declare the
+ * runtime names Ptr, StructBuilder, PtrKind and CapnpMessage, and a type
+ * parameter named Ptr. fixtures/name-collisions-reserved.capnp names consts with
+ * words a module cannot declare. Each `.cgr.bin` is
  * `capnp compile -o- <schema>`.
  */
 import { afterAll, describe, expect, test } from "bun:test";
@@ -48,6 +52,9 @@ const importStems = ["elemsize", "listbuilder", "orphan"].flatMap((name) =>
 const importCases = await Promise.all(importStems.map((stem) => emit(stem)));
 const globalStems = ["enum", "union"].map((kind) => `name-collisions-globals-${kind}`);
 const globalCases = await Promise.all(globalStems.map((stem) => emit(stem)));
+const runtimeStems = ["enum", "union"].map((kind) => `name-collisions-runtime-${kind}`);
+const runtimeCases = await Promise.all(runtimeStems.map((stem) => emit(stem)));
+const reservedCase = await emit("name-collisions-reserved");
 const gen = (await import(main.file)) as Gen;
 const utf8 = new TextEncoder();
 const bytes = (s: string) => utf8.encode(s);
@@ -271,6 +278,49 @@ describe("added accessor names", () => {
     }
   });
 
+  test("runtime names a schema declares are imported under an alias", async () => {
+    for (const [i, { src, file }] of runtimeCases.entries()) {
+      expect(src).toContain(
+        "import type { Orphan as __capnp_Orphan, Ptr as __capnp_Ptr, StructBuilder as __capnp_StructBuilder } from",
+      );
+      expect(src).toContain("Message as __capnp_Message }");
+      const g = (await import(file)) as Gen;
+      for (const name of ["Ptr", "StructBuilder", "PtrKind", "CapnpMessage"]) {
+        expect(g[name]).toEqual(i === 0 ? { a: 0 } : { a: 0, b: 1 });
+      }
+      expect(g.Inner_getX(g.boxed)).toBe(9);
+      const builder = new MessageBuilder();
+      const root: StructBuilder = builder.initRoot(g.Holder_dataWordCount, g.Holder_pointerCount);
+      g.Holder_setLabel(root, "set");
+      const r = Message.fromFlat(builder.toFlat()).root();
+      expect(g.Inner_getX(g.Holder_getInner(r))).toBe(3);
+      expect(g.Holder_getNumsAt(r, 1)).toBe(2);
+      expect(g.Holder_getLabel(r)).toBe("set");
+      expect(src).not.toContain("\u0001");
+    }
+    for (const { src } of [main, ptrCase, listCase, ...importCases, ...globalCases]) {
+      expect(src).not.toContain("__capnp_Ptr");
+      expect(src).not.toContain("__capnp_StructBuilder");
+      expect(src).not.toContain("__capnp_Message");
+    }
+  });
+
+  test("a const named with a reserved word is exported with '_' appended", async () => {
+    const g = (await import(reservedCase.file)) as Gen;
+    expect(g.new_).toBe("fresh");
+    expect(g.NEW_BYTES).toEqual(bytes("fresh"));
+    expect(g.NEW_APPLIED_ANNOTATIONS[0].value).toBe(1);
+    expect(g.default_).toEqual(new Uint8Array([1, 2]));
+    expect(g.Inner_getX(g.with_)).toBe(5);
+    expect(g.void_).toBeUndefined();
+    const words = [...reservedCase.src.matchAll(/^const (\w+) :UInt32 = (\d+);$/gm)];
+    const schema = readFileSync(join(here, "fixtures", "name-collisions-reserved.capnp"), "utf8");
+    const declared = [...schema.matchAll(/^const (\w+) :UInt32 = (\d+);$/gm)];
+    expect(words.length).toBe(0);
+    expect(declared.length).toBe(44);
+    for (const [, word, value] of declared) expect(g[`${word}_`]).toBe(Number(value));
+  });
+
   test("every module type-checks under strict tsc", () => {
     writeFileSync(
       join(outDir, "tsconfig.json"),
@@ -291,6 +341,8 @@ describe("added accessor names", () => {
           "name-collisions-lists.ts",
           ...importStems.map((stem) => `${stem}.ts`),
           ...globalStems.map((stem) => `${stem}.ts`),
+          ...runtimeStems.map((stem) => `${stem}.ts`),
+          "name-collisions-reserved.ts",
         ],
       }),
     );
