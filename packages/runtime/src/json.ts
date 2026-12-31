@@ -412,11 +412,16 @@ class RawJsonParser {
     this.pos += lit.length;
   }
 
+  private tooDeep(): CapnpError {
+    return new CapnpError(
+      "DEPTH",
+      `expected ++nestingDepth <= maxNestingDepth [${this.depth} <= ${this.maxDepth}]; JSON message nested too deeply.`,
+    );
+  }
+
   private parseArray(): JsonAst {
     this.pos++; // '['
-    if (++this.depth > this.maxDepth) {
-      throw new CapnpError("DEPTH", "JSON message nested too deeply");
-    }
+    if (++this.depth > this.maxDepth) throw this.tooDeep();
     try {
       const items: JsonAst[] = [];
       this.skipWs();
@@ -444,9 +449,7 @@ class RawJsonParser {
 
   private parseObject(): JsonAst {
     this.pos++; // '{'
-    if (++this.depth > this.maxDepth) {
-      throw new CapnpError("DEPTH", "JSON message nested too deeply");
-    }
+    if (++this.depth > this.maxDepth) throw this.tooDeep();
     try {
       const fields: Array<{ name: string; value: JsonAst; nameBytes: Uint8Array }> = [];
       this.skipWs();

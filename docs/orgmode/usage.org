@@ -394,7 +394,7 @@ Each array counts as one level.
 The root value counts.
 A value of 64 nested objects parses.
 =decodeJson= of that value for =KitchenSink= returns, and unknown field names are ignored.
-A value of 65 nested objects throws =CapnpError= with code =DEPTH= and message =JSON message nested too deeply=.
+A value of 65 nested objects throws =CapnpError= with code =DEPTH= and message =expected ++nestingDepth <= maxNestingDepth [65 <= 64]; JSON message nested too deeply.=, the C++ 1.6.1 text.
 65 nested arrays throw that same =DEPTH= error before the codec asks for an object.
 64 nested arrays pass the depth check and then throw =CapnpError= with code =JSON= and message =expected JSON object=, because =decodeJson= expects a struct.
 Pass =maxNestingDepth= to =decodeJson=, or call =setMaxNestingDepth= on a =JsonCodec=, to change the cap.

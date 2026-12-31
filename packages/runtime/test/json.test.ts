@@ -258,7 +258,9 @@ describe("Cap'n Proto compat JSON codec", () => {
     ]) {
       const error = capnpError(fn);
       expect(error.code).toBe("DEPTH");
-      expect(error.message).toBe("JSON message nested too deeply");
+      expect(error.message).toBe(
+        "expected ++nestingDepth <= maxNestingDepth [65 <= 64]; JSON message nested too deeply.",
+      );
     }
   });
 

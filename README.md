@@ -96,7 +96,7 @@ Security: [SECURITY.md](SECURITY.md).
   `decodeJson` and `JsonCodec.decode` accept 64 nested objects.
   `maxNestingDepth` defaults to `DEFAULT_DEPTH_LIMIT`, which is 64.
   65 nested objects throw `CapnpError` with code `DEPTH` and the message
-  `JSON message nested too deeply`.
+  `expected ++nestingDepth <= maxNestingDepth [65 <= 64]; JSON message nested too deeply.`, as in Cap'n Proto C++ 1.6.1.
   64 nested arrays pass that depth check and then throw `CapnpError` with code `JSON` and the message `expected JSON object`.
   65 nested arrays throw that same `DEPTH` error.
 - `capnp-ts` CLI (`packages/runtime/bin/capnp-ts.mjs`, `@haozeke/capnp/cli`)

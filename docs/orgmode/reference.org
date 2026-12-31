@@ -5252,7 +5252,7 @@ splitTextMessages(input: string): string[]
 JSON codec matching =capnp/compat/json.h=. =encodeJson= applies =$Json= annotations unless =annotations= is false. =decodeJson= rejects a document whose nesting exceeds =maxNestingDepth=, which defaults to =DEFAULT_DEPTH_LIMIT=. Unknown fields are ignored. =decodeJson= of a KitchenSink object that adds extra and nope to title Note gives the same bytes as title Note alone. =encodeJson= of that message matches =encodeJson= of title Note alone. Setting =rejectUnknownFields= throws =CapnpError= with code =JSON=.
 
 64 nested objects decode through =JsonCodec.decodeRaw=.
-65 nested objects throw =CapnpError= with code =DEPTH= and message =JSON message nested too deeply=.
+65 nested objects throw =CapnpError= with code =DEPTH= and message =expected ++nestingDepth <= maxNestingDepth [65 <= 64]; JSON message nested too deeply.=, the C++ 1.6.1 text.
 64 nested arrays decode.
 65 nested arrays throw the same error.
 The default cap is =DEFAULT_DEPTH_LIMIT=, which is 64.
