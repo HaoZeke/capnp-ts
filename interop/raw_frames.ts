@@ -178,12 +178,14 @@ function resolveCap(promiseId: number, kind: number | null, id = 0): Uint8Array 
   });
 }
 
-function resolveException(promiseId: number, reason: string): Uint8Array {
+function resolveException(promiseId: number, reason: string, type?: number): Uint8Array {
   return frame(Message.resolve, (m) => {
     const r = m.initStruct(0, 1, 1);
     r.setU32(0, promiseId);
     r.setU16(4, 1);
-    r.initStruct(0, 1, 2).setText(0, reason);
+    const e = r.initStruct(0, 1, 2);
+    e.setText(0, reason);
+    if (type !== undefined) e.setU16(4, type);
   });
 }
 
@@ -294,12 +296,13 @@ function disembargoOther(target: (t: StructBuilder) => void, which: number): Uin
   });
 }
 
-function abortWith(reason: string | null, trace?: string): Uint8Array {
+function abortWith(reason: string | null, trace?: string, type?: number): Uint8Array {
   return frame(Message.abort, (m) => {
     if (reason === null) return;
     const e = m.initStruct(0, 1, 2);
     e.setText(0, reason);
     if (trace !== undefined) e.setText(1, trace);
+    if (type !== undefined) e.setU16(4, type);
   });
 }
 
@@ -390,6 +393,14 @@ const SCENARIOS: Record<string, Step[]> = {
     hold(1, 5, 2),
     W(100),
     resolveException(5, "gone"),
+    W(100),
+    call({ q: 2, method: M.callHeld, target: (t) => targetAnswer(t, 0), params: (p) => p.setU32(0, 3) }),
+  ],
+  "forward-remote-exception-type-outside": [
+    bootstrap(0),
+    hold(1, 5, 2),
+    W(100),
+    resolveException(5, "gone", 7),
     W(100),
     call({ q: 2, method: M.callHeld, target: (t) => targetAnswer(t, 0), params: (p) => p.setU32(0, 3) }),
   ],
@@ -619,6 +630,8 @@ const SCENARIOS: Record<string, Step[]> = {
   // Gap 14: Abort with a null exception and with a trace.
   "abort-null": [abortWith(null)],
   "abort-trace": [abortWith("bye", "trace text")],
+  // An exception type outside the 4 names is read as failed.
+  "abort-type-outside": [abortWith("bye", undefined, 7)],
   // Gap 8: onlyPromisePipeline on a high question id gets no Return.
   "only-promise-pipeline": [
     bootstrap(0),
@@ -686,7 +699,8 @@ function reason(r: string): string {
 function exc(e: Ptr): string {
   if (e.kind !== PtrKind.Struct) return "exc(null)";
   const trace = Exception_getTrace(e);
-  return `${TYPES[Exception_getType(e)] ?? "?"} ${JSON.stringify(reason(Exception_getReason(e)))}${trace ? ` trace=${JSON.stringify(trace)}` : ""}`;
+  const type = Exception_getType(e);
+  return `${TYPES[type] ?? `type${type}`} ${JSON.stringify(reason(Exception_getReason(e)))}${trace ? ` trace=${JSON.stringify(trace)}` : ""}`;
 }
 
 function caps(payload: Ptr): string {

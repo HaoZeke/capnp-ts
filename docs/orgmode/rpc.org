@@ -191,6 +191,7 @@ On disconnect every outstanding question fails, every import becomes broken, and
 An over-release and a protocol error send =Abort= first.
 A received =Abort= is sent back, and the connection then disconnects.
 The reply keeps the exception type.
+A type outside =failed=, =overloaded=, =disconnected= and =unimplemented= is read as =failed=, so the reply carries =failed=.
 The sent reason gains the prefix =remote exception:= and a space when that prefix is absent.
 A reason that already has the prefix is sent back unchanged.
 A closed transport disconnects and does not send =Abort=.

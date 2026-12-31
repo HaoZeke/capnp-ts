@@ -263,8 +263,9 @@ function readException(exc: Ptr): RpcError {
   const tracePtr = e.getP(1, "text");
   const trace = tracePtr.kind === PtrKind.Null ? undefined : Exception_getTrace(e);
   const message = reason.startsWith(REMOTE_PREFIX) ? reason : REMOTE_PREFIX + reason;
-  const wireType = Exception_getType(e);
-  return new RpcError(message, exceptionTypeFromWire(wireType), trace, wireType);
+  // capnp-C++ 1.6.1 reads a type outside the 4 names as failed, so it is
+  // also sent on as failed.
+  return new RpcError(message, exceptionTypeFromWire(Exception_getType(e)), trace);
 }
 
 /**
