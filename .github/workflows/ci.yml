@@ -40,17 +40,17 @@ jobs:
 
       # Install before tests: live capnp compile paths use test.skipIf(!hasCapnp).
       # Critical codegen suites use offline CGR fixtures and must not soft-pass.
-      # Ubuntu's capnproto package is 1.1.0; goldens and the suite target 1.4.0.
+      # Ubuntu's capnproto package is 1.1.0; goldens and the suite target 1.6.1.
       # The prefix is cached by that version so a hit skips the rebuild.
-      - name: Cache Cap'n Proto 1.4.0
+      - name: Cache Cap'n Proto 1.6.1
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: ${{ runner.tool_cache }}/capnproto-1.4.0
-          key: capnproto-1.4.0-${{ runner.os }}-${{ runner.arch }}
+          path: ${{ runner.tool_cache }}/capnproto-1.6.1
+          key: capnproto-1.6.1-${{ runner.os }}-${{ runner.arch }}
 
-      - name: Install Cap'n Proto 1.4.0
+      - name: Install Cap'n Proto 1.6.1
         run: |
-          prefix="${{ runner.tool_cache }}/capnproto-1.4.0"
+          prefix="${{ runner.tool_cache }}/capnproto-1.6.1"
           bash scripts/install-capnproto.sh "$prefix"
           echo "$prefix/bin" >> "$GITHUB_PATH"
           echo "PKG_CONFIG_PATH=$prefix/lib/pkgconfig" >> "$GITHUB_ENV"
@@ -116,15 +116,15 @@ jobs:
         with:
           bun-version: "1.4.5"
 
-      - name: Cache Cap'n Proto 1.4.0
+      - name: Cache Cap'n Proto 1.6.1
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: ${{ runner.tool_cache }}/capnproto-1.4.0
-          key: capnproto-1.4.0-${{ runner.os }}-${{ runner.arch }}
+          path: ${{ runner.tool_cache }}/capnproto-1.6.1
+          key: capnproto-1.6.1-${{ runner.os }}-${{ runner.arch }}
 
-      - name: Install Cap'n Proto 1.4.0
+      - name: Install Cap'n Proto 1.6.1
         run: |
-          prefix="${{ runner.tool_cache }}/capnproto-1.4.0"
+          prefix="${{ runner.tool_cache }}/capnproto-1.6.1"
           bash scripts/install-capnproto.sh "$prefix"
           echo "$prefix/bin" >> "$GITHUB_PATH"
           "$prefix/bin/capnp" --version
