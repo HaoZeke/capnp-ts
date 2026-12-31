@@ -46,7 +46,11 @@ import {
   structDataFieldInRange,
 } from "./kinds.ts";
 import { Message, Ptr } from "./message.ts";
-import { capabilityWord } from "./readers.ts";
+import {
+  CAP_WORD_NOT_A_CAPABILITY,
+  CAP_WORD_NULL,
+  capabilityIndexWord,
+} from "./readers.ts";
 import { type MessageSize, totalSize } from "./size.ts";
 import { wpCompositeElementCount } from "./pointer.ts";
 import {
@@ -1141,12 +1145,13 @@ function readCapabilityWord(
   word: number,
   schema: InterfaceSchema,
 ): DynamicCapabilityClient {
-  const cap = capabilityWord(m, seg, word);
-  if (cap.broken === null) return new DynamicCapabilityClient(schema, cap.index);
+  const index = capabilityIndexWord(m, seg, word);
+  if (index >= 0) return new DynamicCapabilityClient(schema, index);
+  if (index === CAP_WORD_NULL) return new DynamicCapabilityClient(schema, null);
   return new DynamicCapabilityClient(
     schema,
     null,
-    cap.broken === NOT_A_CAPABILITY ? NOT_A_CAPABILITY_HOOK : INVALID_CAPABILITY_HOOK,
+    index === CAP_WORD_NOT_A_CAPABILITY ? NOT_A_CAPABILITY_HOOK : INVALID_CAPABILITY_HOOK,
   );
 }
 

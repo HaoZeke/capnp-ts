@@ -176,15 +176,26 @@ export function readCapability(parent: Ptr, index: number): CapabilityReader {
   return capabilityWord(parent.msg, parent.seg, parent.word + parent.dwords + index);
 }
 
-/** `readCapability` for the pointer word at `seg`/`word`. @internal */
-export function capabilityWord(m: Message, seg: number, word: number): CapabilityReader {
+/** `capabilityIndexWord` results below 0. @internal */
+export const CAP_WORD_NULL = -1;
+/** @internal */
+export const CAP_WORD_NOT_A_CAPABILITY = -2;
+/** @internal */
+export const CAP_WORD_INVALID = -3;
+
+/**
+ * `readCapability` for the pointer word at `seg`/`word`, as the cap index or
+ * one of the `CAP_WORD_*` codes, so a caller that builds its own client does
+ * not allocate a `CapabilityReader`. @internal
+ */
+export function capabilityIndexWord(m: Message, seg: number, word: number): number {
   const data = m.segs[seg]!.data;
   const lo = loOf(data, word);
   const hi = hiOf(data, word);
-  if ((lo | hi) === 0) return NULL_CAPABILITY;
+  if ((lo | hi) === 0) return CAP_WORD_NULL;
   if (lo !== WireKind.Cap) {
     m.recover(NOT_A_CAPABILITY, "capnp/layout.c++:2234");
-    return new CapabilityReader(null, NOT_A_CAPABILITY);
+    return CAP_WORD_NOT_A_CAPABILITY;
   }
   const capIndex = hi >>> 0;
   const slots = m.capSlots;
@@ -196,7 +207,15 @@ export function capabilityWord(m: Message, seg: number, word: number): Capabilit
       : capIndex >= slots.length || slots[capIndex] == null;
   if (missing) {
     m.recover(INVALID_CAPABILITY, "capnp/layout.c++:2244");
-    return new CapabilityReader(null, INVALID_CAPABILITY);
+    return CAP_WORD_INVALID;
   }
-  return new CapabilityReader(capIndex);
+  return capIndex;
+}
+
+/** `readCapability` for the pointer word at `seg`/`word`. @internal */
+export function capabilityWord(m: Message, seg: number, word: number): CapabilityReader {
+  const index = capabilityIndexWord(m, seg, word);
+  if (index >= 0) return new CapabilityReader(index);
+  if (index === CAP_WORD_NULL) return NULL_CAPABILITY;
+  return new CapabilityReader(null, index === CAP_WORD_NOT_A_CAPABILITY ? NOT_A_CAPABILITY : INVALID_CAPABILITY);
 }
