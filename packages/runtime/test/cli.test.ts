@@ -2378,6 +2378,43 @@ describe("root types and imports like capnp 1.6.1", () => {
       expect(ts.stderr).toContain("body.capnp:5:6-7: error: Skipped ordinal @1.  Ordinals must be sequential with no holes.");
     }));
 
+  const kept = {
+    "a.capnp":
+      "@0xb1d2c3e4f5a6b7d3;\nstruct Root { a @0 :UInt32; b @1 :dep; c @2 :Twice; d @3 :BadId; }\n" +
+      "struct dep { x @0 :UInt32; }\nstruct Twice { x @0 :UInt32; }\nstruct Twice { y @0 :Text; }\n" +
+      "struct BadId @0x12 { x @0 :Text; }\n",
+    "b.capnp":
+      "@0xb1d2c3e4f5a6b7d4;\n" +
+      "struct Root { a @0 :UInt32; Bad @1 :UInt32; e @2 :E = Foo; s @3 :Sub = (Bad = 4); }\n" +
+      "enum E { zero @0; Foo @1; }\nstruct Sub { Bad @0 :UInt8; }\n",
+    "top.capnp": '@0xd1e2f3a4b5c6d7fc;\nusing L = import "/lib.capnp";\nstruct T {\n  a @0 :UInt8;\n  l @1 :L.Lib;\n}\n',
+  };
+
+  test.skipIf(!hasCapnp)("declarations with an invalid ID, a lower-case type name or a second definition are kept", () =>
+    inTree(kept, async (root) => {
+      const input = '(a = 1, b = (x = 2), c = (x = 3), d = (x = "q"))';
+      const ts = await execCliInMemory(["convert", "text:text", join(root, "a.capnp"), "Root"], enc(input));
+      expect([ts.code, dec(ts.stdout)]).toEqual([1, `${input}\n`]);
+      expect(ts.stderr).toContain("a.capnp:3:8-11: error: Type names must begin with a capital letter.");
+      expect(ts.stderr).toContain("a.capnp:5:8-13: error: 'Twice' is already defined in this scope.");
+      expect(ts.stderr).not.toContain("Not defined");
+    }));
+
+  test.skipIf(!hasCapnp)("fields and enumerants with a capital first letter keep their names", () =>
+    inTree(kept, async (root) => {
+      const ts = await execCliInMemory(["convert", "text:json", join(root, "b.capnp"), "Root"], enc("(a = 1, Bad = 2)"));
+      expect([ts.code, dec(ts.stdout)]).toEqual([1, '{"a": 1, "Bad": 2, "e": "Foo"}\n']);
+      expect(ts.stderr).toContain("b.capnp:4:14-17: error: Non-type names must begin with a lower-case letter.");
+    }));
+
+  test.skipIf(!hasCapnp)("an alias whose import fails is not defined and the field reads as Void", () =>
+    inTree(kept, async (root) => {
+      const ts = await execCliInMemory(["convert", "text:text", join(root, "top.capnp"), "T"], enc("(a = 1)"));
+      expect([ts.code, dec(ts.stdout)]).toEqual([1, "(a = 1, l = void)\n"]);
+      expect(ts.stderr).toContain("top.capnp:2:18-30: error: Import failed: /lib.capnp");
+      expect(ts.stderr).toContain("top.capnp:5:9-10: error: Not defined: L");
+    }));
+
   test.skipIf(!hasCapnp)("eval reports only the error of the evaluated constant", () =>
     inTree({ "top.capnp": 'const bad :UInt32 = "x";\nconst k :UInt32 = "y";\n' }, async (root) => {
       const ts = await execCliInMemory(["eval", join(root, "top.capnp"), "k"]);

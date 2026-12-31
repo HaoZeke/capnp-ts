@@ -1644,6 +1644,62 @@ const GENERIC_ARITY_ERROR =
   /: error: (?:Not enough generic parameters|Too many generic parameters|Declaration does not accept generic parameters|Double-application of generic parameters)\.$/;
 const SKIPPED_ORDINAL_ERROR = /: error: Skipped ordinal @\d+\.  Ordinals must be sequential with no holes\.$/;
 const SCOPE_DECLARATION = /^\s*(?:struct|enum|interface)\s+([A-Za-z_]\w*)/;
+const NAME_RULE_ERROR = /: error: (?:(Type)|Non-type) names must begin with a (?:capital|lower-case) letter\.$/;
+const INVALID_ID_ERROR = /: error: Invalid ID\.  /;
+const DEFINED_TWICE_ERROR = /: error: '[^']*' is already defined in this scope\.$/;
+const DUPLICATE_ID_ERROR = /: error: Duplicate ID @0x[0-9a-f]+\.$/;
+const FIRST_DEFINED_ERROR = /: error: (?:'[^']*' previously defined here|ID @0x[0-9a-f]+ originally used here)\.$/;
+const IMPORT_FAILED_ERROR = /: error: Import failed: /;
+const NAME_TOKEN = /#[^\n]*|"(?:[^"\\\n]|\\.)*"|[A-Za-z_]\w*/g;
+
+/**
+ * A name of the same length as `name` that keeps the naming rule `capnp`
+ * checks (a capital first letter for types) and is no identifier of `taken`.
+ * Null when there is none.
+ */
+function ruleName(name: string, type: boolean, taken: ReadonlySet<string>): string | null {
+  const first = type ? name[0]!.toUpperCase() : name[0]!.toLowerCase();
+  const letters = [...name.slice(1)].map((c, i) => [c, i]).filter(([c]) => /[A-Za-z]/.test(c as string));
+  for (let mask = 0; mask < Math.min(1 << letters.length, 256); mask++) {
+    const rest = [...name.slice(1)];
+    letters.forEach(([c, i], bit) => {
+      if (mask & (1 << bit)) {
+        const ch = c as string;
+        rest[i as number] = ch === ch.toUpperCase() ? ch.toLowerCase() : ch.toUpperCase();
+      }
+    });
+    const candidate = first + rest.join("");
+    if (candidate !== name && !taken.has(candidate)) return candidate;
+  }
+  return null;
+}
+
+/**
+ * Edits that give the declaration named at `start` in `source` the name
+ * `to`, with the references `capnp` resolves to it: for a type, the names
+ * after `:` or `.`, in generic arguments, in an alias and before `.`; for
+ * another declaration, the names after `$`, `.` or `=` and the field names
+ * of struct values.
+ */
+function renameEdits(source: string, start: number, name: string, to: string, type: boolean): Edit[] {
+  const out: Edit[] = [];
+  NAME_TOKEN.lastIndex = 0;
+  for (let m = NAME_TOKEN.exec(source); m !== null; m = NAME_TOKEN.exec(source)) {
+    if (m[0] !== name) continue;
+    const before = source.slice(0, m.index).trimEnd();
+    const prev = before[before.length - 1] ?? "";
+    const next = source.slice(m.index + name.length).trimStart()[0] ?? "";
+    const valueField = (prev === "(" || prev === ",") && next === "=";
+    const reference = type
+      ? prev === ":" ||
+        prev === "." ||
+        ((prev === "(" || prev === ",") && next !== "=") ||
+        (prev === "=" && (next === "." || /\busing\s+[A-Za-z_]\w*\s*=$/.test(before)))
+      : prev === "$" || prev === "." || prev === "=" || valueField;
+    if (m.index === start || reference) out.push({ start: m.index, end: m.index + name.length, text: to });
+  }
+  return out;
+}
 
 /** The `(...)` group that ends at `end` in `source`, or null. */
 function groupBefore(source: string, start: number, end: number): Span | null {
@@ -1688,14 +1744,18 @@ function renumberOrdinals(source: string, statements: readonly Span[], scope: Sp
  * errors that `capnp encode`, `decode` and `convert` report and then pass
  * over: a field type that does not resolve becomes Void, a default value
  * that does not fit its type is dropped, generic arguments of the wrong
- * number are dropped, and ordinals with a hole are numbered again. Records
- * the edits in `edits` and the errors as `capnp` shows them in `shown`;
- * returns the other errors.
+ * number are dropped, and ordinals with a hole are numbered again.
+ * Declarations `capnp` keeps after an error keep their place: a name that
+ * breaks the naming rule gets one that keeps it, recorded in `renames`, an
+ * invalid or duplicate ID is dropped, and so is a second definition of a
+ * name. An alias whose import fails is dropped. Records the edits in `edits`
+ * and the errors as `capnp` shows them in `shown`; returns the other errors.
  */
 function editFailedFields(
   copies: SchemaCopies,
   edits: Map<string, Edit>,
   shown: string[],
+  renames: Map<string, string>,
 ): (errors: readonly TopError[]) => { rest: TopError[]; progress: boolean } {
   return (errors) => {
     const source = copies.baseSource(copies.top);
@@ -1706,7 +1766,7 @@ function editFailedFields(
     const add = (error: TopError, more: readonly Edit[]): void => {
       for (const edit of more) edits.set(`${edit.start}:${edit.text}`, edit);
       shown.push(copies.shown(error.line));
-      progress = true;
+      if (more.length > 0) progress = true;
     };
     for (const error of errors) {
       const offset = (starts[error.row - 1] ?? Infinity) + error.column - 1;
@@ -1734,6 +1794,45 @@ function editFailedFields(
           add(error, renumbered.filter((edit) => !edits.has(`${edit.start}:${edit.text}`)));
           continue;
         }
+      }
+      const e = ERROR_LINE.exec(error.line)!;
+      const end = offset + (e[4] === undefined ? 0 : Number(e[4]) - Number(e[3]));
+      const rule = NAME_RULE_ERROR.exec(error.line);
+      if (rule !== null && /^[A-Za-z]\w*$/.test(source.slice(offset, end))) {
+        const name = source.slice(offset, end);
+        const to = ruleName(name, rule[1] !== undefined, new Set([...identifiers(source), ...renames.keys()]));
+        if (to !== null) {
+          renames.set(to, name);
+          add(error, renameEdits(source, offset, name, to, rule[1] !== undefined));
+          continue;
+        }
+      }
+      if (INVALID_ID_ERROR.test(error.line) && /^0x[0-9a-fA-F]+$/.test(source.slice(offset, end))) {
+        const start = source[offset - 1] === "@" ? offset - 1 : offset;
+        add(error, [{ start, end, text: " ".repeat(end - start) }]);
+        continue;
+      }
+      if (DEFINED_TWICE_ERROR.test(error.line) && innermost !== undefined) {
+        add(error, [{ ...innermost, text: blankSpans(source.slice(innermost.start, innermost.end), [{ start: 0, end: innermost.end - innermost.start }]) }]);
+        continue;
+      }
+      if (DUPLICATE_ID_ERROR.test(error.line) && innermost !== undefined) {
+        const header = /^[^{;]*/.exec(source.slice(innermost.start, innermost.end))![0];
+        const id = /@0x[0-9a-fA-F]+/.exec(header);
+        add(error, id === null ? [] : [{ start: innermost.start + id.index, end: innermost.start + id.index + id[0].length, text: " ".repeat(id[0].length) }]);
+        continue;
+      }
+      if (FIRST_DEFINED_ERROR.test(error.line)) {
+        shown.push(copies.shown(error.line));
+        continue;
+      }
+      if (
+        IMPORT_FAILED_ERROR.test(error.line) &&
+        innermost !== undefined &&
+        /^\s*using\b/.test(source.slice(innermost.start, innermost.end))
+      ) {
+        add(error, [{ ...innermost, text: blankSpans(source.slice(innermost.start, innermost.end), [{ start: 0, end: innermost.end - innermost.start }]) }]);
+        continue;
       }
       const field =
         innermost === undefined ? null : /^\s*[A-Za-z_]\w*\s*@\d+\s*:/.exec(source.slice(innermost.start, innermost.end));
@@ -1773,6 +1872,26 @@ function editFailedFields(
     }
     return { rest, progress };
   };
+}
+
+/**
+ * `cgr` with each name that is a key of `renames` given back the name it
+ * maps to, of the same length, where no letter, digit or `_` is next to it.
+ * A text starts at a word boundary, so the byte before it may be any byte.
+ */
+function restoreNames(cgr: Uint8Array, renames: ReadonlyMap<string, string>): Uint8Array {
+  const word = (byte: number | undefined): boolean =>
+    byte !== undefined && (byte === 0x5f || (byte >= 0x30 && byte <= 0x39) || ((byte | 0x20) >= 0x61 && (byte | 0x20) <= 0x7a));
+  for (const [to, name] of renames) {
+    const from = new TextEncoder().encode(to);
+    const back = new TextEncoder().encode(name);
+    for (let i = cgr.indexOf(from[0]!); i >= 0 && i + from.length <= cgr.length; i = cgr.indexOf(from[0]!, i + 1)) {
+      if ((word(cgr[i - 1]) && i % 8 !== 0) || word(cgr[i + from.length])) continue;
+      if (from.some((b, k) => cgr[i + k] !== b)) continue;
+      cgr.set(back, i);
+    }
+  }
+  return cgr;
 }
 
 /** `source` with `edits`, which do not overlap. */
@@ -2234,7 +2353,8 @@ function rootSchemaOf(
     );
     const edits = new Map<string, Edit>();
     const fieldErrors: string[] = [];
-    const editFields = editFailedFields(copies, edits, fieldErrors);
+    const renames = new Map<string, string>();
+    const editFields = editFailedFields(copies, edits, fieldErrors, renames);
     const compiled = compileThroughCopies(
       copies,
       entry,
@@ -2248,9 +2368,6 @@ function rootSchemaOf(
             topLevelDeclarations(edited).filter((d) => d.name !== null && failed.has(d.name)),
           );
         };
-        // `capnp` keeps the declarations blanked here, so the fields that
-        // name them compile there.
-        if (failed.size > 0) return blankFailed(errors);
         const { rest, progress } = editFields(errors);
         if (rest.length === 0) return progress;
         return blankFailed(rest);
@@ -2262,12 +2379,12 @@ function rootSchemaOf(
     const reported = [
       ...lazyResult.parseErrors,
       ...(result.ok ? [] : result.stderr.split("\n").filter((line) => eager.has(line))),
-      ...fieldErrors,
+      ...fieldErrors.filter((line) => !eager.has(line)),
       ...(lazy.reportMissingIds ? lazyResult.missingIds : []),
     ];
     if (lazyResult.result.ok) {
       if (reported.length > 0) lazy.onErrors(reported.join("\n"));
-      const loader = SchemaLoader.fromCgr(new Uint8Array(lazyResult.result.stdout));
+      const loader = SchemaLoader.fromCgr(restoreNames(new Uint8Array(lazyResult.result.stdout), renames));
       const fileId = loader.requestedFiles()[0]?.id;
       const wrapId = fileId === undefined ? null : loader.lookupChild(fileId, "CapnpWrap");
       const field = wrapId === null ? null : loader.get(wrapId).asStruct().findFieldByName("root");
