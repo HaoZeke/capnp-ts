@@ -1822,3 +1822,31 @@ describe("schema loading like capnp 1.6.1", () => {
       },
     ));
 });
+
+describe("eval output flags like capnp 1.6.1", () => {
+  // capnp 1.6.1 `eval <flags> evalflags.capnp foo`: -b, -p and --flat win over -o.
+  const packed = "1004500101010c11012207626172";
+  test.skipIf(!hasCapnp).each([
+    [["-p", "-obinary"], packed],
+    [["-obinary", "-p"], packed],
+    [["-p"], packed],
+    [["-p", "-ojson"], packed],
+    [["-ocanonical", "-p"], packed],
+    [["-b", "-ojson"], "000000000400000000000000010001000c0000000000000001000000220000006261720000000000"],
+    [["--flat", "-otext"], "00000000010001000c0000000000000001000000220000006261720000000000"],
+    [["--flat", "-p", "-obinary"], "500101010c11012207626172"],
+  ])("eval %p", async (flags, expected) => {
+    const root = mkdtempSync(join(tmpdir(), "capnp-ts-eval-flags-"));
+    try {
+      const file = join(root, "evalflags.capnp");
+      writeFileSync(
+        file,
+        '@0xd1e2f3a4b5c6d7f2;\nstruct Thing { a @0 :UInt16; b @1 :Text; }\nconst foo :Thing = (a = 12, b = "bar");\n',
+      );
+      const ts = await execCliInMemory(["eval", ...flags, file, "foo"]);
+      expect([ts.code, Buffer.from(ts.stdout).toString("hex"), ts.stderr]).toEqual([0, expected, ""]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});

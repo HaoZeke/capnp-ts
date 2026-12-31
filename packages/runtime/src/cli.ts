@@ -1975,7 +1975,8 @@ export async function runCli(
     }
 
     if (cmd === "eval") {
-      const outFmt = flags.outputFormat ?? deprecatedFormat(flags, "text");
+      // `capnp` applies -b, -p and --flat after -o, whatever their order.
+      const outFmt = deprecatedFormat(flags, flags.outputFormat ?? "text");
 
       const { loader, fileId } = loadSchema(args[0]!, flags, args[1]!);
       const { value, type } = evaluateSchemaPath(loader, args[1]!, fileId);
