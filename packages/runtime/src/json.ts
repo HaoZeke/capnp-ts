@@ -39,6 +39,8 @@ export const JSON_FLATTEN_ANNOTATION_ID = 0x82d3e852af0336bfn;
 export const JSON_DISCRIMINATOR_ANNOTATION_ID = 0xcfa794e8d19a0162n;
 export const JSON_BASE64_ANNOTATION_ID = 0xd7d879450a253e4bn;
 export const JSON_HEX_ANNOTATION_ID = 0xf061e22f0ae5c7b5n;
+/** `Value` in json.capnp. `handleByAnnotation` writes and reads it as raw JSON. */
+export const JSON_VALUE_TYPE_ID = 0xa3fa7845f919dd83n;
 
 const TEXT_DEC = new TextDecoder("utf-8", { fatal: false, ignoreBOM: true });
 const UTF8_ENC = new TextEncoder();
@@ -64,7 +66,12 @@ export type JsonAst =
   | { readonly which: "array"; readonly value: readonly JsonAst[] }
   | {
       readonly which: "object";
-      readonly value: readonly { readonly name: string; readonly value: JsonAst }[];
+      readonly value: readonly {
+        readonly name: string;
+        readonly value: JsonAst;
+        /** Bytes C++ would store for this name when it was parsed from JSON. */
+        readonly nameBytes?: Uint8Array;
+      }[];
     }
   | {
       readonly which: "call";
@@ -434,7 +441,7 @@ class RawJsonParser {
       throw new CapnpError("DEPTH", "JSON message nested too deeply");
     }
     try {
-      const fields: Array<{ name: string; value: JsonAst }> = [];
+      const fields: Array<{ name: string; value: JsonAst; nameBytes: Uint8Array }> = [];
       this.skipWs();
       if (this.pos < this.src.length && this.src[this.pos] === "}") {
         this.pos++;
@@ -445,14 +452,14 @@ class RawJsonParser {
         if (this.pos >= this.src.length || this.src[this.pos] !== '"') {
           this.fail("expected quoted property name in JSON object");
         }
-        const name = this.parseQuotedString();
+        const { value: name, bytes: nameBytes } = this.parseString();
         this.skipWs();
         if (this.pos >= this.src.length || this.src[this.pos] !== ":") {
           this.fail("expected ':' after property name in JSON object");
         }
         this.pos++;
         const value = this.parseValue();
-        fields.push({ name, value });
+        fields.push({ name, value, nameBytes });
         this.skipWs();
         if (this.pos >= this.src.length) this.fail("unterminated JSON object");
         if (this.src[this.pos] === "}") {
@@ -467,10 +474,6 @@ class RawJsonParser {
     } finally {
       this.depth--;
     }
-  }
-
-  private parseQuotedString(): string {
-    return this.parseString().value;
   }
 
   /**
@@ -996,6 +999,19 @@ const HEX_DATA_HANDLER: JsonCustomHandler = {
       decodeHexBytes,
       decodeHex,
     );
+  },
+};
+
+/**
+ * `JsonCodec::JsonValueHandler`: a json.capnp `Value` is the JSON it holds,
+ * so `{"array": [{"number": 1}]}` is written as `[1]` and read back from it.
+ */
+const JSON_VALUE_HANDLER: JsonCustomHandler = {
+  encode(codec, input) {
+    return codec._jsonValueToAst(input.asStruct());
+  },
+  decodeStruct(codec, input, output) {
+    codec._jsonValueFromAst(input, output);
   },
 };
 
@@ -1554,6 +1570,7 @@ export class JsonCodec {
   /**
    * Inspect `schema` and all transitive field dependencies for `$Json`
    * annotations (`name`, `flatten`, `discriminator`, `base64`, `hex`).
+   * A json.capnp `Value` is written and read as the raw JSON it holds.
    *
    * With `readAnnotations: false`, structs keep the annotated layout (the
    * active union member last, a null default member still written) and no
@@ -1561,7 +1578,9 @@ export class JsonCodec {
    */
   handleByAnnotation(schema: Schema, opts?: { readAnnotations?: boolean }): void {
     const readAnnotations = opts?.readAnnotations ?? true;
-    if (schema.which === "struct") {
+    if (schema.which === "struct" && schema.id === JSON_VALUE_TYPE_ID) {
+      this.addTypeHandler(schema.asStruct(), JSON_VALUE_HANDLER);
+    } else if (schema.which === "struct") {
       const deps: Schema[] = [];
       this._loadAnnotatedStructHandler(schema.asStruct(), null, null, deps, readAnnotations);
       for (const dep of deps) {
@@ -1663,6 +1682,125 @@ export class JsonCodec {
     return this._encodeValueAst(value, field.getType());
   }
 
+  private textForAst(bytes: Uint8Array): string {
+    return this.rawText ? rawTextToString(bytes) : TEXT_DEC.decode(bytes);
+  }
+
+  /**
+   * @internal
+   * The JSON a json.capnp `Value` holds. Like `encodeRaw` in json.c++, an
+   * unknown member fails.
+   */
+  _jsonValueToAst(value: DynamicStructReader): JsonAst {
+    const member = value.which();
+    if (member === null) {
+      const schema = value.getSchema();
+      const which = value.ptr.getU16(schema.discriminantOffset * 2, 0);
+      throw new CapnpError(
+        "JSON",
+        `unknown JsonValue type; static_cast<uint>(value.which()) = ${which}`,
+      );
+    }
+    const field = value.get(member);
+    switch (member.discriminantValue) {
+      case 0:
+        return { which: "null" };
+      case 1:
+        return { which: "boolean", value: field.asBool() };
+      case 2:
+        return { which: "number", value: field.asFloat64() };
+      case 3:
+        return { which: "string", value: this.textForAst(field.asTextBytes()) };
+      case 4: {
+        const list = field.asList();
+        const items: JsonAst[] = new Array(list.size());
+        for (let i = 0; i < items.length; i++) {
+          items[i] = this._jsonValueToAst(list.get(i).asStruct());
+        }
+        return { which: "array", value: items };
+      }
+      case 5: {
+        const list = field.asList();
+        const members: Array<{ name: string; value: JsonAst }> = new Array(list.size());
+        for (let i = 0; i < members.length; i++) {
+          const entry = list.get(i).asStruct();
+          members[i] = {
+            name: this.textForAst(entry.get("name").asTextBytes()),
+            value: this._jsonValueToAst(entry.get("value").asStruct()),
+          };
+        }
+        return { which: "object", value: members };
+      }
+      case 6: {
+        const call = field.asStruct();
+        const list = call.get("params").asList();
+        const params: JsonAst[] = new Array(list.size());
+        for (let i = 0; i < params.length; i++) {
+          params[i] = this._jsonValueToAst(list.get(i).asStruct());
+        }
+        return {
+          which: "call",
+          fn: this.textForAst(call.get("function").asTextBytes()),
+          params,
+        };
+      }
+      case 7:
+        return { which: "raw", value: this.textForAst(field.asTextBytes()) };
+      default:
+        throw new CapnpError(
+          "JSON",
+          `unknown JsonValue type; static_cast<uint>(value.which()) = ${member.discriminantValue}`,
+        );
+    }
+  }
+
+  /** @internal Store parsed JSON in a json.capnp `Value`, byte for byte. */
+  _jsonValueFromAst(input: JsonAst, output: DynamicStructBuilder): void {
+    switch (input.which) {
+      case "null":
+        output.set("null", DynamicValueReader.VOID);
+        return;
+      case "boolean":
+        output.set("boolean", input.value);
+        return;
+      case "number":
+        output.set("number", input.value);
+        return;
+      case "string":
+        output.setTextBytes("string", input.bytes ?? UTF8_ENC.encode(input.value));
+        return;
+      case "array": {
+        const list = output.init("array", input.value.length).asList();
+        for (let i = 0; i < input.value.length; i++) {
+          this._jsonValueFromAst(input.value[i]!, list.get(i).asStruct());
+        }
+        return;
+      }
+      case "object": {
+        const list = output.init("object", input.value.length).asList();
+        for (let i = 0; i < input.value.length; i++) {
+          const member = input.value[i]!;
+          const entry = list.get(i).asStruct();
+          entry.setTextBytes("name", member.nameBytes ?? UTF8_ENC.encode(member.name));
+          this._jsonValueFromAst(member.value, entry.init("value").asStruct());
+        }
+        return;
+      }
+      case "call": {
+        const call = output.init("call").asStruct();
+        call.setTextBytes("function", UTF8_ENC.encode(input.fn));
+        const list = call.init("params", input.params.length).asList();
+        for (let i = 0; i < input.params.length; i++) {
+          this._jsonValueFromAst(input.params[i]!, list.get(i).asStruct());
+        }
+        return;
+      }
+      case "raw":
+        output.setTextBytes("raw", UTF8_ENC.encode(input.value));
+        return;
+    }
+  }
+
   /** @internal */
   _encodeValueAst(input: DynamicValueReader, type: Type): JsonAst {
     const th = this.typeHandlers.get(type.canonicalKey());
@@ -1695,12 +1833,7 @@ export class JsonCodec {
       case TypeKind.UInt64:
         return { which: "string", value: input.asUInt64().toString(10) };
       case TypeKind.Text:
-        return {
-          which: "string",
-          value: this.rawText
-            ? rawTextToString(input.asTextBytes())
-            : TEXT_DEC.decode(input.asTextBytes()),
-        };
+        return { which: "string", value: this.textForAst(input.asTextBytes()) };
       case TypeKind.Data: {
         const bytes = input.asData();
         checkJsonArrayLength(bytes.length);
@@ -2048,7 +2181,7 @@ export class JsonCodec {
         const elems = value.value.map((f) => {
           const r = this.renderAst(f.value, subIndent, true);
           if (r.multiline) childMultiline = true;
-          return `${encodeJsonString(f.name)}${colon}${r.text}`;
+          return `${encodeJsonString(f.name, this.rawText)}${colon}${r.text}`;
         });
         const joined = this.renderList(
           elems,

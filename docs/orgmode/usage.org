@@ -349,6 +349,8 @@ The sample reads =meta.author=. It sets the =note= union arm. It checks =HasMode
 
 =encodeText= and =decodeText= use Cap'n Proto text format.
 =encodeJson= uses the compat JSON codec and applies =$Json= annotations.
+With annotations, a field of the =json.capnp= type =Value= is written as the JSON it holds, for example =[123, "hello", {"object": true}]=, and raw JSON decodes into it, as in =capnp convert=.
+A =JsonCodec= without =handleByAnnotation= writes =Value= as a plain struct, such as ={"array": [{"number": 123}]}=.
 The dynamic sample above calls both on the same =KitchenSink= builder.
 =encodeTextBytes= and =encodeJsonBytes= keep Text bytes that are not UTF-8.
 =splitTextMessages= and =splitJsonMessages= split a multi-message stream the way the =capnp= tool does.

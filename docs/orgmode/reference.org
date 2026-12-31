@@ -5239,9 +5239,14 @@ JSON_BASE64_ANNOTATION_ID: 15553314650553925195n
 JSON_HEX_ANNOTATION_ID: 17321374333517809589n
 #+end_src
 
+**** capnp.JSON_VALUE_TYPE_ID
+#+begin_src text
+JSON_VALUE_TYPE_ID: 11815888814287216003n
+#+end_src
+
 **** capnp.JsonAst
 #+begin_src text
-type JsonAst = { readonly which: "null"; } | { readonly which: "boolean"; readonly value: boolean; } | { readonly which: "number"; readonly value: number; } | { readonly which: "string"; readonly value: string; readonly bytes?: Uint8Array; } | { readonly which: "array"; readonly value: readonly JsonAst[]; } | { readonly which: "object"; readonly value: readonly { readonly name: string; readonly value: JsonAst; }[]; } | { readonly which: "call"; readonly fn: string; readonly params: readonly JsonAst[]; } | { readonly which: "raw"; readonly value: string; }
+type JsonAst = { readonly which: "null"; } | { readonly which: "boolean"; readonly value: boolean; } | { readonly which: "number"; readonly value: number; } | { readonly which: "string"; readonly value: string; readonly bytes?: Uint8Array; } | { readonly which: "array"; readonly value: readonly JsonAst[]; } | { readonly which: "object"; readonly value: readonly { readonly name: string; readonly value: JsonAst; readonly nameBytes?: Uint8Array; }[]; } | { readonly which: "call"; readonly fn: string; readonly params: readonly JsonAst[]; } | { readonly which: "raw"; readonly value: string; }
 #+end_src
 
 **** capnp.JsonCustomHandler
@@ -5422,6 +5427,16 @@ decodeValue(input: string | JsonAst, type: Type, builder?: MessageBuilder): Dyna
 ***** capnp.JsonCodec._encodeFieldAst
 #+begin_src text
 _encodeFieldAst(field: StructField, value: DynamicValueReader): JsonAst
+#+end_src
+
+***** capnp.JsonCodec._jsonValueToAst
+#+begin_src text
+_jsonValueToAst(value: DynamicStructReader): JsonAst
+#+end_src
+
+***** capnp.JsonCodec._jsonValueFromAst
+#+begin_src text
+_jsonValueFromAst(input: JsonAst, output: DynamicStructBuilder): void
 #+end_src
 
 ***** capnp.JsonCodec._encodeValueAst
