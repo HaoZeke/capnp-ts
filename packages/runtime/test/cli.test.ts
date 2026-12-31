@@ -1665,3 +1665,37 @@ describe("capnp-ts CLI with an empty CodeGeneratorRequest", () => {
     }
   });
 });
+
+describe("root type names that use aliases like capnp 1.6.1", () => {
+  // capnp 1.6.1 `convert text:text cli-alias.capnp <type>` echoes each input.
+  const schema = join(here, "cli-alias.capnp");
+  test.skipIf(!hasCapnp).each([
+    ["BoxText", '(value = "a")'],
+    ["BoxText.Inner", '(label = "b")'],
+    ["BoxList", "(value = [1, 2])"],
+    ["DeepRoot", "(n = 5)"],
+    ["Holder.DeepAlias", "(n = 6)"],
+    ["Holder.Inner", '(label = "c")'],
+    ["Chain", '(value = "d")'],
+    ["Box(BoxText)", '(value = (value = "e"))'],
+  ])("%s", async (type, text) => {
+    const ts = await execCliInMemory(
+      ["convert", "text:text", schema, type],
+      new TextEncoder().encode(text),
+    );
+    expect([ts.code, new TextDecoder().decode(ts.stdout), ts.stderr]).toEqual([
+      0,
+      `${text}\n`,
+      "",
+    ]);
+  });
+
+  test.skipIf(!hasCapnp)("a name that is not declared is still an error", async () => {
+    const ts = await execCliInMemory(
+      ["convert", "text:text", schema, "Missing"],
+      new TextEncoder().encode("()"),
+    );
+    expect(ts.code).toBe(1);
+    expect(ts.stderr).toContain("'Missing' is not defined");
+  });
+});

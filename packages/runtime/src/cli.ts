@@ -922,6 +922,232 @@ export function loadSchemaFromFile(
 }
 
 // ---------------------------------------------------------------------------
+// `using` aliases in a root type name
+// ---------------------------------------------------------------------------
+
+/** `using` aliases of a schema file, by the dotted path of the scope that declares them. */
+type SchemaAliases = Map<string, Map<string, string>>;
+
+/** Most alias expansions in one type name; a cycle of aliases stops here. */
+const MAX_ALIAS_EXPANSIONS = 64;
+
+const TYPE_KEYWORDS = new Set([
+  "Void",
+  "Bool",
+  "Int8",
+  "Int16",
+  "Int32",
+  "Int64",
+  "UInt8",
+  "UInt16",
+  "UInt32",
+  "UInt64",
+  "Float32",
+  "Float64",
+  "Text",
+  "Data",
+  "AnyPointer",
+  "AnyStruct",
+  "AnyList",
+  "Capability",
+]);
+
+/**
+ * The `using Name = Target;` and `using Target;` declarations of a schema
+ * source, in the file scope and in named struct and interface scopes. A
+ * target that imports a file is skipped.
+ */
+function parseSchemaAliases(source: string): SchemaAliases {
+  const aliases: SchemaAliases = new Map();
+  const scopes: (string | null)[] = [];
+  let stmt: string[] = [];
+  const word = /[A-Za-z_][A-Za-z0-9_]*/y;
+  let i = 0;
+  while (i < source.length) {
+    const c = source[i]!;
+    if (c === "#") {
+      const nl = source.indexOf("\n", i);
+      i = nl < 0 ? source.length : nl + 1;
+    } else if (c === '"') {
+      i++;
+      while (i < source.length && source[i] !== '"') i += source[i] === "\\" ? 2 : 1;
+      i++;
+      stmt.push('""');
+    } else if (c === "{") {
+      const named = stmt[0] === "struct" || stmt[0] === "interface" || stmt[0] === "enum";
+      scopes.push(named && stmt[1] !== undefined ? stmt[1] : null);
+      stmt = [];
+      i++;
+    } else if (c === "}") {
+      scopes.pop();
+      stmt = [];
+      i++;
+    } else if (c === ";") {
+      if (stmt[0] === "using" && !scopes.includes(null)) {
+        const eq = stmt.indexOf("=");
+        const target = (eq < 0 ? stmt.slice(1) : stmt.slice(eq + 1)).join("");
+        const name = eq < 0 ? /([A-Za-z_][A-Za-z0-9_]*)$/.exec(target)?.[1] : stmt[1];
+        if (name !== undefined && target.length > 0 && !target.startsWith("import")) {
+          const path = scopes.join(".");
+          let scope = aliases.get(path);
+          if (scope === undefined) aliases.set(path, (scope = new Map()));
+          scope.set(name, target);
+        }
+      }
+      stmt = [];
+      i++;
+    } else if (/\s/.test(c)) {
+      i++;
+    } else {
+      word.lastIndex = i;
+      const m = word.exec(source);
+      if (m !== null) {
+        stmt.push(m[0]);
+        i += m[0].length;
+      } else {
+        stmt.push(c);
+        i++;
+      }
+    }
+  }
+  return aliases;
+}
+
+/** Split `expr` at `sep` outside parentheses. */
+function splitOutsideParens(expr: string, sep: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < expr.length; i++) {
+    const c = expr[i]!;
+    if (c === "(") depth++;
+    else if (c === ")") depth--;
+    else if (c === sep && depth === 0) {
+      parts.push(expr.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(expr.slice(start));
+  return parts.map((p) => p.trim());
+}
+
+/**
+ * Rewrite `expr` so that it names its type from the file scope without
+ * aliases, as the capnp compiler resolves a root type name. `scope` is the
+ * dotted path of the scope `expr` is written in; a name is looked up there
+ * first and then in each enclosing scope.
+ */
+function expandTypeAliases(
+  loader: SchemaLoader,
+  fileId: bigint,
+  aliases: SchemaAliases,
+  expr: string,
+  scope: string,
+  budget: { left: number },
+): string {
+  assertCapnp(budget.left-- > 0, "ARG", `too many aliases in '${expr}'`);
+  const trimmed = expr.trim();
+  if (TYPE_KEYWORDS.has(trimmed)) return trimmed;
+  if (trimmed.startsWith("List(") && trimmed.endsWith(")")) {
+    return `List(${expandTypeAliases(loader, fileId, aliases, trimmed.slice(5, -1), scope, budget)})`;
+  }
+  const segments = splitOutsideParens(trimmed.startsWith(".") ? trimmed.slice(1) : trimmed, ".");
+  const withArgs = (segment: string, name: string): string => {
+    const open = segment.indexOf("(");
+    if (open < 0) return name;
+    const args = splitOutsideParens(segment.slice(open + 1, segment.lastIndexOf(")")), ",");
+    return `${name}(${args.map((a) => expandTypeAliases(loader, fileId, aliases, a, scope, budget)).join(", ")})`;
+  };
+  const nameOf = (segment: string): string => {
+    const open = segment.indexOf("(");
+    return (open < 0 ? segment : segment.slice(0, open)).trim();
+  };
+  const nodeAt = (path: string): bigint | null => {
+    let id: bigint | null = fileId;
+    for (const part of path === "" ? [] : path.split(".")) {
+      id = loader.lookupChild(id, part);
+      if (id === null) return null;
+    }
+    return id;
+  };
+
+  let out = "";
+  let curPath: string | null = null;
+  for (let k = 0; k < segments.length; k++) {
+    const segment = segments[k]!;
+    const name = nameOf(segment);
+    const searchPaths: string[] = [];
+    if (k === 0) {
+      const parts = scope === "" ? [] : scope.split(".");
+      for (let n = parts.length; n >= 0; n--) searchPaths.push(parts.slice(0, n).join("."));
+    } else if (curPath !== null) {
+      searchPaths.push(curPath);
+    }
+    let resolved = false;
+    for (const path of searchPaths) {
+      const id = nodeAt(path);
+      if (id !== null && loader.lookupChild(id, name) !== null) {
+        const qualified = withArgs(segment, name);
+        out = k === 0 ? (path === "" ? qualified : `${path}.${qualified}`) : `${out}.${qualified}`;
+        curPath = path === "" ? name : `${path}.${name}`;
+        resolved = true;
+        break;
+      }
+      const target = aliases.get(path)?.get(name);
+      if (target !== undefined) {
+        const base = expandTypeAliases(loader, fileId, aliases, target, path, budget);
+        // The expanded target names the type from the file scope, so it
+        // replaces the qualified name before it.
+        out = withArgs(segment, base);
+        const basePath = splitOutsideParens(base, ".").map(nameOf).join(".");
+        curPath = nodeAt(basePath) === null ? null : basePath;
+        resolved = true;
+        break;
+      }
+    }
+    if (!resolved) {
+      const rest = segments.slice(k).join(".");
+      return out === "" ? rest : `${out}.${rest}`;
+    }
+  }
+  return out;
+}
+
+/**
+ * `SchemaLoader.resolveStruct`, and for a name the code generator request
+ * cannot resolve, the same name with the `using` aliases of the schema source
+ * expanded.
+ */
+function resolveRootStruct(
+  loader: SchemaLoader,
+  typeName: string,
+  fileId: bigint | undefined,
+  schemaPath: string,
+): StructSchema {
+  try {
+    return loader.resolveStruct(typeName, fileId);
+  } catch (err) {
+    if (!(err instanceof CapnpError) || err.code !== "ARG" || fileId === undefined) throw err;
+    let source: string;
+    try {
+      source = readFileSync(schemaPath, "latin1");
+    } catch {
+      throw err;
+    }
+    const expanded = expandTypeAliases(
+      loader,
+      fileId,
+      parseSchemaAliases(source),
+      typeName,
+      "",
+      { left: MAX_ALIAS_EXPANSIONS },
+    );
+    if (expanded === typeName.trim()) throw err;
+    return loader.resolveStruct(expanded, fileId);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // `eval` expression evaluation (models CompilerMain::evalConst)
 // ---------------------------------------------------------------------------
 
@@ -1443,7 +1669,7 @@ export async function runCli(
     if (cmd === "encode") {
       const to = deprecatedFormat(flags, "binary");
       const { loader, fileId } = loadSchemaFromFile(args[0]!, flags);
-      const rootSchema = loader.resolveStruct(args[1]!, fileId);
+      const rootSchema = resolveRootStruct(loader, args[1]!, fileId, args[0]!);
       const input = io?.stdin ?? readStdinSync();
       assertStdinPresent(input, false);
       return writeConvertedStream(
@@ -1460,7 +1686,7 @@ export async function runCli(
     if (cmd === "decode") {
       const from = deprecatedFormat(flags, "binary");
       const { loader, fileId } = loadSchemaFromFile(args[0]!, flags);
-      const rootSchema = loader.resolveStruct(args[1]!, fileId);
+      const rootSchema = resolveRootStruct(loader, args[1]!, fileId, args[0]!);
       const input = io?.stdin ?? readStdinSync();
       assertStdinPresent(input, flags.quiet);
       return writeConvertedStream(
@@ -1500,10 +1726,10 @@ export async function runCli(
           `conversion '${spec}' requires <schema-file> and <type>`,
         );
         const { loader, fileId } = loadSchemaFromFile(args[1]!, flags);
-        rootSchema = loader.resolveStruct(args[2]!, fileId);
+        rootSchema = resolveRootStruct(loader, args[2]!, fileId, args[1]!);
       } else if (args.length === 3) {
         const { loader, fileId } = loadSchemaFromFile(args[1]!, flags);
-        rootSchema = loader.resolveStruct(args[2]!, fileId);
+        rootSchema = resolveRootStruct(loader, args[2]!, fileId, args[1]!);
       }
 
       const input = io?.stdin ?? readStdinSync();
