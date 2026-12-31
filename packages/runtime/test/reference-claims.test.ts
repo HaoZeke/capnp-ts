@@ -351,7 +351,7 @@ int main() {
 }
 `;
 
-function capnp140Libs(): { include: string; libDir: string } {
+function capnp161Libs(): { include: string; libDir: string } {
   const which = spawnSync("which", ["capnp"], { encoding: "utf8" });
   if (which.status !== 0) throw new Error("capnp 1.6.1 is required");
   const prefix = dirname(dirname(which.stdout.trim()));
@@ -371,7 +371,7 @@ function capnp140Libs(): { include: string; libDir: string } {
 }
 
 function packedChunkProbe(): Record<string, Uint8Array> {
-  const { include, libDir } = capnp140Libs();
+  const { include, libDir } = capnp161Libs();
   const dir = mkdtempSync(join(tmpdir(), "capnp-chunk-"));
   const src = join(dir, "probe.c++");
   const bin = join(dir, "probe");
@@ -481,7 +481,7 @@ int main() {
 `;
 
 function packedReaderProbe(): (packed: Uint8Array) => string {
-  const { include, libDir } = capnp140Libs();
+  const { include, libDir } = capnp161Libs();
   const dir = mkdtempSync(join(tmpdir(), "capnp-pread-"));
   const src = join(dir, "probe.c++");
   const bin = join(dir, "probe");

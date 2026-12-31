@@ -11,7 +11,7 @@ import { Message } from "../../runtime/src/index.ts";
 import { walkCgr } from "../src/cgr-walk.ts";
 import { emitModuleSource } from "../src/emit.ts";
 
-function capnp140(): boolean {
+function capnp161(): boolean {
   const r = spawnSync("capnp", ["--version"], { encoding: "utf8" });
   return r.status === 0 && `${r.stdout ?? ""}\n${r.stderr ?? ""}`.includes("1.6.1");
 }
@@ -34,7 +34,7 @@ type Gen = {
   Root_getI64(ptr: unknown): bigint;
 };
 
-describe.skipIf(!capnp140())("generated signed getters", () => {
+describe.skipIf(!capnp161())("generated signed getters", () => {
   test("sign-extend Cap'n Proto 1.6.1 wire values", async () => {
     const dir = mkdtempSync(join(tmpdir(), "capnp-signed-"));
     const schema = join(dir, "signed.capnp");
