@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -2611,6 +2611,288 @@ describe("root types and imports like capnp 1.6.1", () => {
           const ts = await execCliInMemory(["convert", "text:text", join(root, file), "BadBoth"], enc("(a = 1, c = 2)"));
           expect([file, ts.code, dec(ts.stdout)]).toEqual([file, 1, "(a = 1, b = void, c = 2)\n"]);
           expect(ts.stderr).toBe(`${join(root, file)}:4:9-19: error: Not defined: NoSuchType`);
+        }
+      },
+    ));
+
+  test.skipIf(!hasCapnp)("literal absolute imports and embeds without `-I/` are refused", () =>
+    inTree(
+      {
+        "outside.capnp": "@0x9400000000000010;\nstruct Out { v @0 :UInt32 = 7; }\n",
+        "secret.txt": "TOP_SECRET_DATA",
+      },
+      async (root) => {
+        mkdirSync(join(root, "child"));
+        const outPath = join(root, "outside.capnp");
+        const secPath = join(root, "secret.txt");
+        writeFileSync(
+          join(root, "child", "abs-imp.capnp"),
+          `@0x9400000000000011;\nusing O = import "${outPath}";\nstruct Main { o @0 :O.Out; }\n`,
+        );
+        writeFileSync(
+          join(root, "child", "abs-gen.capnp"),
+          `@0x9400000000000012;\nusing O = import "${outPath}";\nstruct Box(T) { v @0 :T; }\nusing Main = Box(O.Out);\n`,
+        );
+        writeFileSync(
+          join(root, "child", "abs-embed.capnp"),
+          `@0x9400000000000013;\nconst s :Text = embed "${secPath}";\nstruct Main { s @0 :Text = .s; }\n`,
+        );
+        const prev = process.cwd();
+        process.chdir(join(root, "child"));
+        try {
+          for (const file of ["abs-imp.capnp", "abs-gen.capnp"]) {
+            const ts = await execCliInMemory(["convert", "text:text", file, "Main"], enc("()"));
+            expect([file, ts.code]).toEqual([file, 1]);
+            expect(ts.stderr).toContain(`Import failed: ${outPath}`);
+          }
+          const emb = await execCliInMemory(["convert", "text:text", "abs-embed.capnp", "Main"], enc("()"));
+          expect([emb.code, dec(emb.stdout)]).not.toEqual([0, '(s = "TOP_SECRET_DATA")\n']);
+          expect(emb.code).toBe(1);
+          expect(emb.stderr).toContain(`Couldn't read file for embed: ${secPath}`);
+          const ev = await execCliInMemory(["eval", "abs-embed.capnp", "s"], new Uint8Array());
+          expect([ev.code, dec(ev.stdout)]).toEqual([1, ""]);
+          expect(ev.stderr).toContain(`Couldn't read file for embed: ${secPath}`);
+        } finally {
+          process.chdir(prev);
+        }
+      },
+    ));
+
+  test.skipIf(!hasCapnp)("`import` and `embed` with a `#` comment before the path stay contained", () =>
+    inTree(
+      {
+        "dep.capnp": "@0x9400000000000014;\nstruct Dep { x @0 :UInt32; }\n",
+        "child/instart.capnp": "@0x9400000000000015;\nstruct In { x @0 :UInt32 = 5; }\n",
+        "child/cmt-imp.capnp":
+          '@0x9400000000000016;\nusing D = import # note\n  "../dep.capnp";\nstruct Main { d @0 :D.Dep; }\n',
+        "child/cmt-embed.capnp":
+          '@0x9400000000000017;\nconst c :Data = embed # note\n  "../dep.capnp";\nstruct Main { d @0 :Data = .c; }\n',
+        "child/cmt-valid.capnp":
+          'using I = import # note\n  "instart.capnp";\nstruct Main { i @0 :I.In; }\n',
+        "child/abs-dotdot.capnp":
+          '@0x9400000000000018;\nusing D = import "/../dep.capnp";\nstruct Main { d @0 :D.Dep; }\n',
+      },
+      async (root) => {
+        const prev = process.cwd();
+        process.chdir(join(root, "child"));
+        try {
+          for (const file of ["cmt-imp.capnp", "cmt-embed.capnp"]) {
+            const ts = await execCliInMemory(["convert", "text:text", file, "Main"], enc("()"));
+            expect([file, ts.code, dec(ts.stdout)]).toEqual([file, 1, ""]);
+            expect(ts.stderr).toContain('can\'t use ".." to break out of starting directory');
+          }
+          const valid = await execCliInMemory(["convert", "text:text", "cmt-valid.capnp", "Main"], enc("(i = (x = 9))"));
+          expect([valid.code, dec(valid.stdout)]).toEqual([1, "(i = (x = 9))\n"]);
+          expect(valid.stderr).toContain("File does not declare an ID");
+          expect(valid.stderr).not.toContain("Import failed");
+          expect(valid.stderr).not.toContain("capnp-ts-root-");
+          expect(valid.stderr).not.toContain("__capnp_ts_escape_");
+          const absDd = await execCliInMemory(["convert", "text:text", `-I${join(root, "child")}`, "abs-dotdot.capnp", "Main"], enc("()"));
+          expect([absDd.code, dec(absDd.stdout)]).toEqual([1, ""]);
+          expect(absDd.stderr).toContain('can\'t use ".." to break out of starting directory');
+        } finally {
+          process.chdir(prev);
+        }
+      },
+    ));
+
+  test.skipIf(!hasCapnp)("a `#` run after `import` or `embed` with no path scans in linear time", () =>
+    inTree(
+      {
+        "child/hashes.capnp": `struct Main { x @0 :UInt32; }\nconst c :Data = embed #${"#".repeat(40)}\n;\nusing I = import #${"#".repeat(40)}\n;\n`,
+      },
+      async (root) => {
+        const prev = process.cwd();
+        process.chdir(join(root, "child"));
+        try {
+          const start = performance.now();
+          const ts = await execCliInMemory(["convert", "text:text", "hashes.capnp", "Main"], enc("()"));
+          const ev = await execCliInMemory(["eval", "hashes.capnp", "c"], new Uint8Array());
+          expect(performance.now() - start).toBeLessThan(20_000);
+          expect([ts.code, ev.code]).toEqual([1, 1]);
+        } finally {
+          process.chdir(prev);
+        }
+      },
+    ));
+
+  test.skipIf(!hasCapnp)("a file found through `-I` cannot climb out of its directory", () =>
+    inTree(
+      {
+        "outside.capnp": "@0x9400000000000020;\nstruct Out { v @0 :UInt32; }\n",
+        "secret.txt": "TOP_SECRET_DATA",
+        "inc/lib-imp.capnp": '@0x9400000000000021;\nusing O = import "../outside.capnp";\nstruct Lib { o @0 :O.Out; }\n',
+        "inc/lib-embed.capnp": '@0x9400000000000022;\nconst s :Text = embed "../secret.txt";\nstruct Lib { s @0 :Text = .s; }\n',
+        "inc/lib-noid.capnp": 'using O = import "../outside.capnp";\nstruct Lib { o @0 :O.Out; }\n',
+        "child/imp.capnp": 'using L = import "/lib-imp.capnp";\nstruct Main { l @0 :L.Lib; }\n',
+        "child/embed.capnp": 'using L = import "/lib-embed.capnp";\nstruct Main { l @0 :L.Lib; }\n',
+        "child/noid.capnp": '@0x9400000000000023;\nusing L = import "/lib-noid.capnp";\nstruct Main { l @0 :L.Lib; }\n',
+      },
+      async (root) => {
+        const prev = process.cwd();
+        process.chdir(join(root, "child"));
+        try {
+          for (const file of ["imp.capnp", "embed.capnp", "noid.capnp"]) {
+            const ts = await execCliInMemory(["convert", "text:text", `-I${join(root, "inc")}`, file, "Main"], enc("()"));
+            expect([file, ts.code, dec(ts.stdout)]).toEqual([file, 1, ""]);
+            expect(ts.stderr).toContain('can\'t use ".." to break out of starting directory');
+            expect(ts.stderr).not.toContain("TOP_SECRET_DATA");
+          }
+          const ev = await execCliInMemory(["eval", `-I${join(root, "inc")}`, "embed.capnp", "L"], new Uint8Array());
+          expect([ev.code, dec(ev.stdout)]).toEqual([1, ""]);
+        } finally {
+          process.chdir(prev);
+        }
+      },
+    ));
+
+  test.skipIf(!hasCapnp)("`-I`, built-in and relative imports of copied files resolve as in capnp", () =>
+    inTree(
+      {
+        "inc/lib.capnp": 'using D = import "sub/dep.capnp";\nstruct Lib { d @0 :D.Dep; }\n',
+        "inc/sub/dep.capnp": "@0x9400000000000030;\nstruct Dep { x @0 :UInt32; }\nconst blob :Data = embed \"blob.bin\";\n",
+        "inc/sub/blob.bin": "BLOB",
+        "child/near.capnp": "@0x9400000000000031;\nstruct Near { y @0 :UInt32; }\n",
+        "child/main.capnp":
+          'using Cxx = import "/capnp/c++.capnp";\n$Cxx.namespace("m");\nusing L = import "/lib.capnp";\nusing N = import "near.capnp";\nstruct Main { l @0 :L.Lib; n @1 :N.Near; }\nconst b :Data = L.D.blob;\n',
+      },
+      async (root) => {
+        const prev = process.cwd();
+        process.chdir(join(root, "child"));
+        try {
+          const args = [`-I${join(root, "inc")}`, "main.capnp"];
+          const ts = await execCliInMemory(["convert", "text:text", ...args, "Main"], enc("(l = (d = (x = 3)), n = (y = 4))"));
+          expect([ts.code, dec(ts.stdout)]).toEqual([1, "(l = (d = (x = 3)), n = (y = 4))\n"]);
+          expect(ts.stderr).toContain("File does not declare an ID");
+          expect(ts.stderr).not.toContain("Import failed");
+          const ev = await execCliInMemory(["eval", ...args, "b"], new Uint8Array());
+          expect([ev.code, dec(ev.stdout), ev.stderr]).toEqual([0, '"BLOB"\n', ""]);
+          for (const out of [ts.stderr, ev.stderr]) {
+            expect(out).not.toContain("capnp-ts-");
+            expect(out).not.toContain("__capnp_ts_escape_");
+          }
+        } finally {
+          process.chdir(prev);
+        }
+      },
+    ));
+
+  test.skipIf(!hasCapnp)("a UTF-8 BOM before the path of `import` or `embed` is read as capnp reads it", () =>
+    inTree(
+      {
+        "outside.capnp": "@0x9400000000000040;\nstruct Out { v @0 :UInt32 = 7; }\n",
+        "secret.txt": "TOP_SECRET_DATA",
+        "child/instart.capnp": "@0x9400000000000041;\nstruct In { x @0 :UInt32; }\n",
+      },
+      async (root) => {
+        const bom = "\u00ef\u00bb\u00bf";
+        const put = (name: string, text: string) => writeFileSync(join(root, "child", name), Buffer.from(text, "latin1"));
+        put("bom-imp.capnp", `using O = import${bom}"../outside.capnp";\nstruct Main { o @0 :O.Out; }\n`);
+        put("bom-embed.capnp", `@0x9400000000000042;\nconst s :Data = embed${bom}"../secret.txt";\nstruct Main { d @0 :Data = .s; }\n`);
+        put("bom-valid.capnp", `using I = import${bom} # note\n${bom}"instart.capnp";\nstruct Main { i @0 :I.In; }\n`);
+        const prev = process.cwd();
+        process.chdir(join(root, "child"));
+        try {
+          for (const [file, args] of [
+            ["bom-imp.capnp", ["convert", "text:text", "bom-imp.capnp", "Main"]],
+            ["bom-embed.capnp", ["eval", "bom-embed.capnp", "s"]],
+          ] as const) {
+            const ts = await execCliInMemory([...args], enc("()"));
+            expect([file, ts.code, dec(ts.stdout)]).toEqual([file, 1, ""]);
+            expect(ts.stderr).toContain('can\'t use ".." to break out of starting directory');
+          }
+          const valid = await execCliInMemory(["convert", "text:text", "bom-valid.capnp", "Main"], enc("(i = (x = 9))"));
+          expect([valid.code, dec(valid.stdout)]).toEqual([1, "(i = (x = 9))\n"]);
+          expect(valid.stderr).toContain("File does not declare an ID");
+          expect(valid.stderr).not.toContain("Import failed");
+        } finally {
+          process.chdir(prev);
+        }
+      },
+    ));
+
+  test.skipIf(!hasCapnp)("an embed of a file that is also copied reads the file", () =>
+    inTree(
+      {
+        "b.capnp": "struct B { x @0 :UInt32; }\n",
+        "a.capnp":
+          'using B = import "b.capnp";\nconst s :Text = embed "b.capnp";\nstruct Box(T) { b @0 :B.B; t @1 :T; }\nconst c :Box(Text) = (t = .s);\n',
+      },
+      async (root) => {
+        const ts = await execCliInMemory(["eval", join(root, "a.capnp"), "c"]);
+        const cpp = execCapnp(["eval", join(root, "a.capnp"), "c"]);
+        expect([ts.code, dec(ts.stdout)]).toEqual([cpp.code, dec(cpp.stdout)]);
+        expect(dec(ts.stdout)).toContain("struct B {");
+        expect(dec(ts.stdout)).not.toContain("@0x");
+      },
+    ));
+
+  test.skipIf(!hasCapnp)("a file reached at 2 paths through a directory link stays 1 file", () =>
+    inTree(
+      {
+        "sub/x.capnp": "@0x9400000000000050;\nstruct X { v @0 :UInt32; }\n",
+        "top.capnp":
+          '@0x9400000000000051;\nusing A = import "sub/x.capnp";\nusing B = import "sub2/x.capnp";\nstruct Box(T) { a @0 :A.X; b @1 :B.X; t @2 :T; }\n',
+        "noid.capnp": 'using A = import "sub/x.capnp";\nusing B = import "sub2/x.capnp";\nstruct Main { a @0 :A.X; b @1 :B.X; }\n',
+      },
+      async (root) => {
+        symlinkSync("sub", join(root, "sub2"));
+        for (const [file, type, input] of [
+          ["top.capnp", "Box(Text)", '(a = (v = 1), b = (v = 2), t = "q")'],
+          ["noid.capnp", "Main", "(a = (v = 1), b = (v = 2))"],
+        ] as const) {
+          const args = ["convert", "text:text", join(root, file), type];
+          const ts = await execCliInMemory(args, enc(input));
+          const cpp = execCapnp(args, enc(input));
+          expect([file, ts.code, dec(ts.stdout)]).toEqual([file, cpp.code, dec(cpp.stdout)]);
+          expect(ts.stderr).not.toContain("Duplicate ID");
+          expect(ts.stderr).not.toContain("Parse error");
+        }
+      },
+    ));
+
+  test.skipIf(!hasCapnp)("an error in a file whose name holds `:<row>:<column>: ` names the file", () =>
+    inTree(
+      {
+        "q:1:2: z.capnp": "struct Main { v @0 :UInt32; bad @1 :Nope; }\n",
+        "r:3:4: w.capnp": "@0x9400000000000052;\nstruct W { v @0 :UInt32; bad @1 :Nope; }\n",
+        "top.capnp": 'using W = import "r:3:4: w.capnp";\nstruct Main { w @0 :W.W; }\n',
+        "x.capnp": "@0x9400000000000053;\nstruct X { v @0 :UInt32; }\n",
+        "x.capnp:1:1: y.capnp": "struct Y { bad @0 :Nope; }\n",
+        "both.capnp": 'using X = import "x.capnp";\nusing Y = import "x.capnp:1:1: y.capnp";\nstruct Main { x @0 :X.X; y @1 :Y.Y; }\n',
+      },
+      async (root) => {
+        for (const file of ["q:1:2: z.capnp", "top.capnp", "both.capnp"]) {
+          const args = ["convert", "text:text", join(root, file), "Main"];
+          const ts = await execCliInMemory(args, enc("()"));
+          const cpp = execCapnp(args, enc("()"));
+          const error = cpp.stderr.split("\n").find((line) => line.includes("Not defined: Nope"));
+          expect(error).toBeDefined();
+          expect(ts.code).toBe(cpp.code);
+          expect(ts.stderr).toContain(error!);
+          expect(ts.stderr).not.toMatch(/capnp-ts-root-\w{6}\//);
+        }
+      },
+    ));
+
+  test.skipIf(!hasCapnp)("a missing relative import of a copied file is missing", () =>
+    inTree(
+      {
+        "child/main.capnp": 'using Z = import "0.capnp";\nusing O = import "m0/x.capnp";\nstruct Main { x @0 :Z.T; y @1 :O.T; }\n',
+      },
+      async (root) => {
+        const prev = process.cwd();
+        process.chdir(join(root, "child"));
+        try {
+          const ts = await execCliInMemory(["convert", "text:text", "main.capnp", "Main"], enc("()"));
+          expect([ts.code, dec(ts.stdout)]).toEqual([1, "(x = void, y = void)\n"]);
+          expect(ts.stderr).toContain("Import failed: 0.capnp");
+          expect(ts.stderr).toContain("Import failed: m0/x.capnp");
+          expect(ts.stderr).toContain("Not defined: Z");
+          expect(ts.stderr).not.toContain("has no member");
+          expect(ts.stderr).not.toContain("capnp-ts-");
+        } finally {
+          process.chdir(prev);
         }
       },
     ));

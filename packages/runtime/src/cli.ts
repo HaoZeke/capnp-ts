@@ -16,10 +16,12 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, parse as parsePath, relative, resolve, sep } from "node:path";
 import { MessageBuilder } from "./builder.ts";
 import { canonicalize, isCanonical, messageFromRawSegment } from "./canonical.ts";
 import {
@@ -829,12 +831,18 @@ function joinPath(...parts: string[]): string {
   return resolve(...parts);
 }
 
+/** The absolute path `file` under `dir`. */
+function mirroredPath(dir: string, file: string): string {
+  return resolve(dir, relative(parsePath(file).root, file));
+}
+
 type CompileResult =
   | { ok: true; stdout: Buffer; stderr: string }
   | { ok: false; stderr: string };
 
-function runCapnpCompile(args: readonly string[]): CompileResult {
+function runCapnpCompile(args: readonly string[], cwd?: string): CompileResult {
   const proc = spawnSync("capnp", args, {
+    cwd,
     maxBuffer: 64 * 1024 * 1024,
   });
   if (proc.error) {
@@ -913,7 +921,7 @@ const SAME_FILE_WARNING = /: warning: Found exactly the same source file mapped 
 const MISSING_FILE_ID_LINE =
   /^(.+?):1:1: error: File does not declare an ID\.  I've generated one for you\.  Add this line to your file: (@0x[0-9a-f]+);$/;
 const IMPORT_OR_STRING =
-  /#[^\n]*|"(?:[^"\\\n]|\\.)*"|`[^\r\n]*|\b((?:import|embed)\s*)"((?:[^"\\\n]|\\.)*)"/g;
+  /#[^\n]*|"(?:[^"\\\n]|\\.)*"|`[^\r\n]*|\b((?:import|embed)(?:[ \t\n\v\f\r]|\u00ef\u00bb\u00bf|#[^\n]*\n)*)"((?:[^"\\\n]|\\.)*)"/g;
 const ERROR_LINE = /^(.+?):(\d+):(\d+)(?:-(\d+))?: error: (.*)$/;
 const PARSE_ERROR = /: error: Parse error[.:]/;
 /** A line `capnp compile` prints that does not make it fail. */
@@ -1036,7 +1044,8 @@ function scanImports(
     let escapesBase = false;
     // A literal `capnp` cannot lex has no target and stays as written.
     if (decoded !== null && path.startsWith("/")) {
-      for (const dir of includes) {
+      escapesBase = escapesStart(sep, sep, path.slice(1));
+      for (const dir of escapesBase ? [] : includes) {
         const candidate = resolve(dir, path.slice(1));
         if (existsSync(candidate)) {
           target = candidate;
@@ -1267,8 +1276,12 @@ class SchemaCopies {
   private readonly copied = new Set<string>();
   private readonly originals = new Map<string, string>();
   private readonly dropped = new Set<string>();
+  private readonly mirrors = new Map<string, string>();
+  private readonly linked = new Set<string>();
+  private readonly embeds = new Set<string>();
   private graph = new Map<string, readonly ImportRef[]>();
-  private readonly tmp: string;
+  /** The directory the copies are written in and compiled from. */
+  readonly tmp: string;
   private readonly includes: readonly string[];
   readonly top: string;
 
@@ -1292,12 +1305,18 @@ class SchemaCopies {
 
   /**
    * Writes the copies that compiling `entry` needs and returns the file to
-   * compile, or null when an import path cannot be rewritten. Imports of
-   * files that are not copied become absolute, found through `-I/`.
+   * compile, or null when a copy cannot be written. A copy sits at its
+   * file's absolute path under a mirror directory, one per starting
+   * directory with `splitBases`. Every file a copy reaches by a relative
+   * path is in the mirror too, as a link to the original file when it is
+   * not copied, so relative paths resolve as they do from the original, a
+   * missing file is missing, and 2 paths to 1 file stay 1 file. An embed
+   * reads a copy of its file outside the mirror. A `/` path keeps its text,
+   * found in the import path as `capnp` finds it, unless its file is copied.
    */
   write(entry: string, base: string): string | null {
     const key = (file: string, fileBase: string): string => (this.splitBases ? `${file}\n${fileBase}` : file);
-    const files = new Map<string, { file: string; source: string; imports: ImportRef[] }>();
+    const files = new Map<string, { file: string; fileBase: string; source: string; imports: ImportRef[] }>();
     const pending: [string, string][] = [[entry, base]];
     while (pending.length > 0) {
       const [file, fileBase] = pending.pop()!;
@@ -1309,7 +1328,7 @@ class SchemaCopies {
         continue;
       }
       const imports = scanImports(source, file, fileBase, this.includes);
-      files.set(key(file, fileBase), { file, source, imports });
+      files.set(key(file, fileBase), { file, fileBase, source, imports });
       for (const ref of imports) {
         if (ref.target !== null && ref.keyword.startsWith("import")) pending.push([ref.target, ref.base]);
       }
@@ -1317,6 +1336,8 @@ class SchemaCopies {
     this.graph = new Map([...files.values()].map(({ file, imports }) => [file, imports]));
     const imported = (ref: ImportRef): string | null =>
       ref.keyword.startsWith("import") && ref.target !== null ? key(ref.target, ref.base) : null;
+    const relativeTarget = (ref: ImportRef): string | null =>
+      ref.target !== null && !ref.path.startsWith("/") ? key(ref.target, ref.base) : null;
     const copied = new Set(
       [...files].filter(
         ([, { file: f, imports }]) =>
@@ -1331,46 +1352,129 @@ class SchemaCopies {
     for (let grew = true; grew; ) {
       grew = false;
       for (const [k, { imports }] of files) {
-        if (copied.has(k) || !imports.some((ref) => copied.has(imported(ref) ?? ""))) continue;
+        const needs = (ref: ImportRef): boolean => copied.has(imported(ref) ?? relativeTarget(ref) ?? "");
+        if (copied.has(k) || !imports.some(needs)) continue;
         copied.add(k);
         grew = true;
       }
     }
-    for (const k of copied) {
-      if (this.copies.has(k)) continue;
-      const file = files.get(k)!.file;
-      const copy = joinPath(this.tmp, `${this.copies.size}.capnp`);
-      this.copies.set(k, copy);
-      this.copied.add(file);
-      this.originals.set(copy, file);
-    }
-    for (const k of copied) {
-      const { file, source, imports } = files.get(k)!;
-      let text = "";
-      let at = 0;
-      for (const ref of imports) {
-        const target = imported(ref);
-        let rewritten: string | null = null;
-        if (ref.escapesBase) {
-          rewritten = `${ESCAPE_IMPORT_PREFIX}${ref.index}.capnp`;
-        } else if (target !== null && copied.has(target)) {
-          rewritten = basename(this.copies.get(target)!);
-        } else if (ref.target !== null && !ref.path.startsWith("/")) {
-          rewritten = ref.target;
+    const mirrored = new Set(copied);
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const k of mirrored) {
+        for (const ref of files.get(k)!.imports) {
+          const target = imported(ref);
+          if (target === null || ref.path.startsWith("/") || mirrored.has(target) || !files.has(target)) continue;
+          mirrored.add(target);
+          grew = true;
         }
-        text += source.slice(at, ref.index);
-        if (rewritten !== null) {
-          text += `${ref.keyword}"${encodeCapnpImportPath(rewritten)}"`;
-        } else {
-          text += source.slice(ref.index, ref.index + ref.length);
-        }
-        at = ref.index + ref.length;
       }
-      text += source.slice(at);
-      const id = this.ids.get(file);
-      writeFileSync(this.copies.get(k)!, id === undefined ? text : `${id}; ${text}`, "latin1");
+    }
+    const mirror = (fileBase: string): string => {
+      let dir = this.mirrors.get(this.splitBases ? fileBase : "");
+      if (dir === undefined) {
+        dir = joinPath(this.tmp, `m${this.mirrors.size}`);
+        this.mirrors.set(this.splitBases ? fileBase : "", dir);
+      }
+      return dir;
+    };
+    try {
+      for (const k of mirrored) {
+        const { file, fileBase } = files.get(k)!;
+        const path = mirroredPath(mirror(fileBase), file);
+        this.originals.set(path, file);
+        if (copied.has(k)) {
+          this.copies.set(k, path);
+          this.copied.add(file);
+        } else {
+          this.link(file, path);
+        }
+      }
+      for (const k of mirrored) {
+        const { fileBase, imports } = files.get(k)!;
+        for (const ref of imports) {
+          const target = relativeTarget(ref);
+          if (target === null || mirrored.has(target) || (copied.has(k) && !ref.keyword.startsWith("import"))) continue;
+          this.link(ref.target!, mirroredPath(mirror(fileBase), ref.target!));
+        }
+      }
+      for (const k of copied) {
+        const { file, source, imports } = files.get(k)!;
+        const copy = this.copies.get(k)!;
+        let text = "";
+        let at = 0;
+        for (const ref of imports) {
+          const target = imported(ref);
+          let rewritten: string | null = null;
+          if (ref.escapesBase) {
+            rewritten = `${ESCAPE_IMPORT_PREFIX}${ref.index}.capnp`;
+          } else if (target !== null && copied.has(target) && ref.path.startsWith("/")) {
+            rewritten = relative(dirname(copy), this.copies.get(target)!).split(sep).join("/");
+          } else if (ref.target !== null && !ref.keyword.startsWith("import") && !ref.path.startsWith("/")) {
+            const embedded = this.embedded(ref.target);
+            if (embedded !== null) rewritten = relative(dirname(copy), embedded).split(sep).join("/");
+          }
+          text += source.slice(at, ref.index);
+          if (rewritten !== null) {
+            text += `${ref.keyword}"${encodeCapnpImportPath(rewritten)}"`;
+          } else {
+            text += source.slice(ref.index, ref.index + ref.length);
+          }
+          at = ref.index + ref.length;
+        }
+        text += source.slice(at);
+        const id = this.ids.get(file);
+        this.linked.delete(copy);
+        this.place(copy);
+        writeFileSync(copy, id === undefined ? text : `${id}; ${text}`, { encoding: "latin1", flag: "wx" });
+      }
+    } catch {
+      return null;
     }
     return this.copies.get(key(entry, base)) ?? entry;
+  }
+
+  /**
+   * Makes the directory of `path`, a path under the copies' directory, and
+   * removes what is at `path`, so that a write cannot follow a link.
+   */
+  private place(path: string): void {
+    if (!path.startsWith(this.tmp + sep)) throw new Error(`not under ${this.tmp}: ${path}`);
+    mkdirSync(dirname(path), { recursive: true });
+    rmSync(path, { force: true });
+  }
+
+  /** Puts a link to `file`, a regular file, at `path` in a mirror, unless one is there. */
+  private link(file: string, path: string): void {
+    if (this.linked.has(path)) return;
+    try {
+      if (!statSync(file).isFile()) return;
+    } catch {
+      return;
+    }
+    this.place(path);
+    try {
+      symlinkSync(file, path);
+    } catch {
+      writeFileSync(path, readFileSync(file), { flag: "wx" });
+    }
+    this.linked.add(path);
+  }
+
+  /** A copy of the file an embed reads, or null when it cannot be read. */
+  private embedded(file: string): string | null {
+    const path = mirroredPath(joinPath(this.tmp, "embeds"), file);
+    if (this.embeds.has(path)) return path;
+    let bytes: Buffer;
+    try {
+      bytes = readFileSync(file);
+    } catch {
+      return null;
+    }
+    this.place(path);
+    writeFileSync(path, bytes, { flag: "wx" });
+    this.embeds.add(path);
+    return path;
   }
 
   /**
@@ -1383,6 +1487,33 @@ class SchemaCopies {
       if (imports.some((ref) => ref.keyword.startsWith("import") && ref.target === file)) return true;
     }
     return false;
+  }
+
+  /**
+   * `result` with the relative paths `capnp` printed, when run in the copies'
+   * directory, made absolute. A path with a `:` in it becomes a name without
+   * one for the same file, so that the first `:<row>:<column>:` of a line
+   * ends its path. The longest path that names a mirrored file is the one
+   * printed, as a shorter one is a prefix of its name.
+   */
+  absolutePaths(result: CompileResult): CompileResult {
+    const stderr = result.stderr
+      .split("\n")
+      .map((line) => {
+        if (line.startsWith("/")) return line;
+        const ends = [...line.matchAll(/:\d+:\d+(?:-\d+)?: /g)].map((m) => m.index);
+        if (ends.length === 0) return line;
+        const end = [...ends].reverse().find((i) => this.originals.has(resolve(this.tmp, line.slice(0, i)))) ?? ends[0]!;
+        let path = resolve(this.tmp, line.slice(0, end));
+        const original = this.originals.get(path);
+        if (original !== undefined && path.includes(":")) {
+          path = resolve(this.tmp, `p${this.originals.size}`);
+          this.originals.set(path, original);
+        }
+        return path + line.slice(end);
+      })
+      .join("\n");
+    return { ...result, stderr };
   }
 
   /** The file a path printed by `capnp` names, or null. */
@@ -1471,6 +1602,7 @@ interface CopiedCompile {
   readonly otherErrors: boolean;
 }
 
+
 /**
  * Compile `entry` through `copies`. Each round but the last gives an ID to 1
  * more file, drops the statements with parse errors of 1 more file, or has
@@ -1480,7 +1612,7 @@ interface CopiedCompile {
 function compileThroughCopies(
   copies: SchemaCopies,
   entry: string,
-  compile: (file: string, lastIncludes: readonly string[]) => CompileResult,
+  compile: (file: string, cwd?: string) => CompileResult,
   maxRounds: number,
   onTopErrors?: (errors: readonly TopError[]) => boolean,
   everyFile = false,
@@ -1493,7 +1625,8 @@ function compileThroughCopies(
   for (let round = 0; round < maxRounds; round++) {
     const file = copies.write(entry, base);
     if (file === null) return null;
-    result = compile(file, ["/"]);
+    // In the copies' directory, `capnp` refuses any path that leaves it.
+    result = file === entry ? compile(file) : copies.absolutePaths(compile(relative(copies.tmp, file), copies.tmp));
     if (result.ok) break;
     if (result.stderr.includes(ESCAPE_IMPORT_PREFIX)) {
       return {
@@ -2141,7 +2274,7 @@ function compileForEval(
   schemaPath: string,
   target: string,
   includes: readonly string[],
-  compile: (file: string, lastIncludes: readonly string[]) => CompileResult,
+  compile: (file: string, cwd?: string) => CompileResult,
 ): CopiedCompile | null {
   const top = resolve(schemaPath);
   const keep = target.split(/[.([]/)[0]!.trim();
@@ -2216,7 +2349,7 @@ interface SchemaCompile {
   /** The import path the first compile used. */
   readonly importPath: readonly string[];
   readonly includes: readonly string[];
-  readonly compile: (file: string, lastIncludes?: readonly string[]) => CompileResult;
+  readonly compile: (file: string, cwd?: string) => CompileResult;
 }
 
 /**
@@ -2230,12 +2363,12 @@ function compileSchema(schemaPath: string, opts: SchemaLoadOptions | undefined):
     const envInc = findCapnpStandardInclude();
     if (envInc) includes.push(envInc);
   }
-  const compile = (file: string, lastIncludes: readonly string[] = []): CompileResult => {
+  const compile = (file: string, cwd?: string): CompileResult => {
     const args: string[] = ["compile", "-o-"];
     if (opts?.noStandardImport) args.push("--no-standard-import");
-    for (const dir of [...includes, ...lastIncludes]) args.push(`-I${dir}`);
+    for (const dir of includes) args.push(`-I${cwd === undefined ? dir : resolve(dir)}`);
     args.push(file);
-    return runCapnpCompile(args);
+    return runCapnpCompile(args, cwd);
   };
 
   let result = compile(schemaPath);
