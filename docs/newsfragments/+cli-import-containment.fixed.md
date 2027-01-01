@@ -1,0 +1,3 @@
+When `capnp-ts` compiles copies of a schema, such as to add a missing file ID, a literal absolute import or embed now resolves only through the import path, as `capnp` 1.6.1 resolves it.
+A relative import or embed that `capnp` does not find is not found through the copies either, an embed reads the file and not its copy, and a file reached at 2 paths through a link is 1 file, as in `capnp`.
+An import or embed with a `#` comment or a UTF-8 BOM before its path, and a `/` path whose `..` leaves the directory it is found in, now fail with the `capnp` error for a path that leaves its starting directory.

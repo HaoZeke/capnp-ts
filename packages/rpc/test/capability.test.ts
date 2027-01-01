@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Ptr, StructBuilder } from "@haozeke/capnp";
+import { Message, type Ptr, type StructBuilder } from "@haozeke/capnp";
 
 import {
   CallBuilder,
@@ -419,5 +419,69 @@ describe("payloads", () => {
     expect(() => bare.getCap(ptr)).toThrow("Message contains invalid capability pointer.");
     expect(() => bare.getPipelinedCap([0])).toThrow("Message contains invalid capability pointer.");
     expect(() => bare.pipelinedCapAt([0])).toThrow("Message contains invalid capability pointer.");
+  });
+
+  /**
+   * A root struct whose pointer 0 is `p`, with words `at` written after it,
+   * as capnp-C++ 1.6.1 `AnyPointer::Reader::getPipelinedCap` reads it with a
+   * cap table of one capability (rpc-cap oracle in the parity logs).
+   */
+  function shaped(
+    p: [number, number],
+    at: Record<number, [number, number]> = {},
+    emptySegment = false,
+  ): Payload {
+    const seg = new Uint8Array(64);
+    const dv = new DataView(seg.buffer);
+    const put = (w: number, [lo, hi]: [number, number]) => {
+      dv.setUint32(w * 8, lo >>> 0, true);
+      dv.setUint32(w * 8 + 4, hi >>> 0, true);
+    };
+    put(0, [0, 1 << 16]);
+    put(1, p);
+    for (const [w, v] of Object.entries(at)) put(Number(w), v);
+    const msg = Message.fromSegments(emptySegment ? [seg, new Uint8Array(0)] : [seg]);
+    return new Payload(msg.root(), [newBrokenCap(new RpcError("slot0"))]);
+  }
+  const far = (pos: number, seg: number): [number, number] => [(pos << 3) | 2, seg];
+  const doubleFar = (pos: number, seg: number): [number, number] => [(pos << 3) | 6, seg];
+  const mismatch =
+    "Schema mismatch: Message contains non-capability pointer where capability pointer was expected.";
+
+  test("a capability pointer reads as its cap table entry", () => {
+    const payload = shaped([3, 0]);
+    expect(payload.getPipelinedCap([0]).brokenError?.message).toBe("slot0");
+    expect(payload.getCap(payload.content.getP(0)).brokenError?.message).toBe("slot0");
+  });
+
+  test("a far pointer to a capability is a schema mismatch, as capnp-C++ `readCapabilityPointer`", () => {
+    const payload = shaped(far(4, 0), { 4: [3, 0] });
+    expect(() => payload.getPipelinedCap([0])).toThrow(mismatch);
+    expect(() => payload.getCap(payload.content.getP(0))).toThrow(mismatch);
+  });
+
+  test("a double-far pointer to a capability is a schema mismatch", () => {
+    const payload = shaped(doubleFar(4, 0), { 4: far(6, 0), 5: [3, 0] });
+    expect(() => payload.getPipelinedCap([0])).toThrow(mismatch);
+    expect(() => payload.getCap(payload.content.getP(0))).toThrow(mismatch);
+  });
+
+  test("a far pointer is refused before its segment is looked up", () => {
+    expect(() => shaped(far(0, 1), {}, true).getPipelinedCap([0])).toThrow(mismatch);
+    expect(() => shaped(doubleFar(0, 1), {}, true).getPipelinedCap([0])).toThrow(mismatch);
+    expect(() =>
+      shaped(doubleFar(4, 0), { 4: far(0, 1), 5: [3, 0] }, true).getPipelinedCap([0]),
+    ).toThrow(mismatch);
+  });
+
+  test("a negative pipeline field index reads as null, not as the data word before pointer 0", () => {
+    const seg = new Uint8Array(24);
+    const dv = new DataView(seg.buffer);
+    dv.setUint32(4, 1 | (1 << 16), true);
+    dv.setUint32(8, (4 << 3) | 2, true);
+    dv.setUint32(16, 3, true);
+    const payload = new Payload(Message.fromSegments([seg]).root(), [newBrokenCap(new RpcError("slot0"))]);
+    expect(payload.getPipelinedCap([0]).brokenError?.message).toBe("slot0");
+    expect(payload.getPipelinedCap([-1]).isNull).toBe(true);
   });
 });

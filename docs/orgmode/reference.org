@@ -65,7 +65,7 @@ The wire runtime. Import it from the package root. These subpaths re-export the 
 
 Scalar =get*= and =set*= take an optional schema default and store =value XOR dflt=. A read past the struct's data section returns that default. Pointer reads past the pointer section return null. =getText= then returns its default string.
 
-Traversal spends words up to =DEFAULT_TRAVERSAL_WORDS= (8 Mi words). Nesting stops at =DEFAULT_DEPTH_LIMIT= (64). The root read starts at depth 0. A far hop stays at the current level. The struct reached after the far pointer costs one level. A struct child uses the next level. A list child uses the next level. Text and Data stay at the caller's level. A word-budget breach gives =TRAVERSAL=. A void list of =DEFAULT_TRAVERSAL_WORDS= elements is that case. A nesting breach gives =DEPTH=. A struct child read at depthLimit 1 is that case. Each limit option, =traversalWords=, =depthLimit=, =maxSegments=, =segmentLimit= and the =maxWords= of =unpack=, takes =Infinity= for no limit. A word or segment count is otherwise a whole number from 0 to =Number.MAX_SAFE_INTEGER=. =depthLimit= is a C++ =int=, a whole number from -2147483648 to 2147483647, and a limit of 0 or less fails the first read with the limit as given. Any other value, such as =NaN=, =-Infinity=, a negative count or a fraction, throws =CapnpError= code =ARG= before anything is read. =fromSegments= rejects more than =MAX_SEGMENTS= (512) segments. =fromFlat= applies a segment cap only when =maxSegments= is set. =pack= rejects a length that is not a multiple of 8. =unpack= stops at =MAX_UNPACKED_WORDS=. =unpack= of 512 zero-length segments returns 2056 bytes. The first uint32 of that buffer is 511. The same segment count with a 1-word first segment throws =CapnpError= code =FRAMING=. List allocation rejects a count above =MAX_LIST_ELEMENTS= (2^29 - 1). Text size stops at =MAX_TEXT_BYTES= (2^29 - 2). Data size stops at =MAX_BLOB_BYTES= (2^29 - 1). One builder segment holds at most =MAX_SEGMENT_WORDS= (2^29) words.
+Traversal spends words up to =DEFAULT_TRAVERSAL_WORDS= (8 Mi words). Nesting stops at =DEFAULT_DEPTH_LIMIT= (64). The root read starts at depth 0. A far hop stays at the current level. The struct reached after the far pointer costs one level. A struct child uses the next level. A list child uses the next level. Text and Data stay at the caller's level. A word-budget breach gives =TRAVERSAL=. A void list of =DEFAULT_TRAVERSAL_WORDS= elements is that case. A nesting breach gives =DEPTH=. A struct child read at depthLimit 1 is that case. Each limit option, =traversalWords=, =depthLimit=, =maxSegments=, =segmentLimit= and the =maxWords= of =unpack=, takes =Infinity= for no limit, and =undefined= or =null= for the default. A word or segment count is otherwise a whole number from 0 to =Number.MAX_SAFE_INTEGER=. =depthLimit= is a C++ =int=, a whole number from -2147483648 to 2147483647, and a limit of 0 or less fails the first read with the limit as given. Any other value, such as =NaN=, =-Infinity=, a negative count or a fraction, throws =CapnpError= code =ARG= before anything is read. =fromSegments= rejects more than =MAX_SEGMENTS= (512) segments. =fromFlat= applies a segment cap only when =maxSegments= is set. =pack= rejects a length that is not a multiple of 8. =unpack= stops at =MAX_UNPACKED_WORDS=. =unpack= of 512 zero-length segments returns 2056 bytes. The first uint32 of that buffer is 511. The same segment count with a 1-word first segment throws =CapnpError= code =FRAMING=. List allocation rejects a count above =MAX_LIST_ELEMENTS= (2^29 - 1). Text size stops at =MAX_TEXT_BYTES= (2^29 - 2). Data size stops at =MAX_BLOB_BYTES= (2^29 - 1). One builder segment holds at most =MAX_SEGMENT_WORDS= (2^29) words.
 
 Failures throw =CapnpError=. The =code= field is one of these values.
 
@@ -735,6 +735,11 @@ depth: number
 isNull: boolean
 #+end_src
 
+***** capnp.Ptr.isFarCapability
+#+begin_src text
+isFarCapability: boolean
+#+end_src
+
 ***** capnp.Ptr.getU8
 #+begin_src text
 getU8(byteOffset: number, dflt?: number): number
@@ -783,6 +788,11 @@ getAnyPointer(index: number): Ptr
 ***** capnp.Ptr.asText
 #+begin_src text
 asText(): string
+#+end_src
+
+***** capnp.Ptr.asKind
+#+begin_src text
+asKind(expected: "struct" | "list" | "text" | "data", elementSize?: number): Ptr
 #+end_src
 
 ***** capnp.Ptr.readStructPointer
@@ -1035,6 +1045,11 @@ depth: number
 isNull: boolean
 #+end_src
 
+***** capnp.CapnpPointer.isFarCapability
+#+begin_src text
+isFarCapability: boolean
+#+end_src
+
 ***** capnp.CapnpPointer.getU8
 #+begin_src text
 getU8(byteOffset: number, dflt?: number): number
@@ -1083,6 +1098,11 @@ getAnyPointer(index: number): Ptr
 ***** capnp.CapnpPointer.asText
 #+begin_src text
 asText(): string
+#+end_src
+
+***** capnp.CapnpPointer.asKind
+#+begin_src text
+asKind(expected: "struct" | "list" | "text" | "data", elementSize?: number): Ptr
 #+end_src
 
 ***** capnp.CapnpPointer.readStructPointer
@@ -1563,11 +1583,11 @@ unpack(input: Uint8Array, opts?: { maxWords?: number; }): Uint8Array
 
 ** capnp canonical.ts
 
-Canonical form is one raw segment that starts at the root pointer, with no segment table. =canonicalize= requires a struct root and throws =KIND= for a list or capability root. =isCanonical= reports whether a message already has that shape. It returns false for an empty message. Without =limits=, =canonicalize= reads with the message's nesting limit and charges the words it reads to the message's traversal budget. With =limits=, it reads with a fresh budget of those limits and leaves the message's budget alone.
+Canonical form is one raw segment that starts at the root pointer, with no segment table. =canonicalize= requires a struct root and throws =KIND= for a list or capability root. =isCanonical= reports whether a message already has that shape. It returns false for an empty message. Without =limits=, or with =null=, =canonicalize= reads with the message's nesting limit and charges the words it reads to the message's traversal budget. With =limits=, it reads with a fresh budget of those limits and leaves the message's budget alone.
 
 **** capnp.canonicalize
 #+begin_src text
-canonicalize(message: Message, limits?: { traversalWords?: number; depthLimit?: number; }): Uint8Array
+canonicalize(message: Message, limits?: { traversalWords?: number; depthLimit?: number; } | null): Uint8Array
 #+end_src
 
 **** capnp.canonicalizeFlat
@@ -4575,6 +4595,11 @@ getPointerType(): number
 asAnyPointer(): Ptr
 #+end_src
 
+***** capnp.DynamicValueReader.getAs
+#+begin_src text
+getAs(target: Type | StructSchema | ListSchema | InterfaceSchema): DynamicValueReader
+#+end_src
+
 **** capnp.DynamicValueBuilder
 #+begin_src text
 class DynamicValueBuilder
@@ -5328,7 +5353,7 @@ JSON codec matching =capnp/compat/json.h=. =encodeJson= applies =$Json= annotati
 65 nested arrays throw the same error.
 The default cap is =DEFAULT_DEPTH_LIMIT=, which is 64.
 =decodeJson=, =JsonCodec.decode=, =JsonCodec.decodeStruct=, and =JsonCodec.decodeValue= call =decodeRaw=.
-=JsonCodecOptions.maxNestingDepth= and =JsonCodec.setMaxNestingDepth= set the cap. =Infinity= is no limit. Any other value that is not a whole number from 0 to =Number.MAX_SAFE_INTEGER= throws =CapnpError= with code =ARG= before anything is decoded.
+=JsonCodecOptions.maxNestingDepth= and =JsonCodec.setMaxNestingDepth= set the cap. =Infinity= is no limit. A =null= option is the default of 64, and =setMaxNestingDepth(null)= throws. Any other value that is not a whole number from 0 to =Number.MAX_SAFE_INTEGER= throws =CapnpError= with code =ARG= before anything is decoded.
 =maxNestingDepth= 3 accepts 3 nested objects and rejects 4.
 The accepted text is ={"a":{"b":{"c":1}}}=.
 The rejected text is ={"a":{"b":{"c":{"d":1}}}}=.
@@ -5598,6 +5623,138 @@ decodeJson(input: string | Uint8Array, schema: StructSchema, opts?: { annotation
 **** capnp.splitJsonMessages
 #+begin_src text
 splitJsonMessages(input: string): string[]
+#+end_src
+
+** capnp readers.ts
+
+**** capnp.AnyPointerReader
+#+begin_src text
+class AnyPointerReader
+#+end_src
+
+***** capnp.AnyPointerReader.new
+#+begin_src text
+new AnyPointerReader(parent: Ptr, index: number): AnyPointerReader
+#+end_src
+
+***** capnp.AnyPointerReader.parent
+#+begin_src text
+parent: Ptr
+#+end_src
+
+***** capnp.AnyPointerReader.index
+#+begin_src text
+index: number
+#+end_src
+
+***** capnp.AnyPointerReader.getPointerType
+#+begin_src text
+getPointerType(): number
+#+end_src
+
+***** capnp.AnyPointerReader.isNull
+#+begin_src text
+isNull(): boolean
+#+end_src
+
+***** capnp.AnyPointerReader.get
+#+begin_src text
+get(): Ptr
+#+end_src
+
+***** capnp.AnyPointerReader.getAsStruct
+#+begin_src text
+getAsStruct(): Ptr
+#+end_src
+
+***** capnp.AnyPointerReader.getAsList
+#+begin_src text
+getAsList(elementSize?: number): Ptr
+#+end_src
+
+***** capnp.AnyPointerReader.getAsText
+#+begin_src text
+getAsText(): string
+#+end_src
+
+***** capnp.AnyPointerReader.getAsTextBytes
+#+begin_src text
+getAsTextBytes(): Uint8Array
+#+end_src
+
+***** capnp.AnyPointerReader.getAsData
+#+begin_src text
+getAsData(): Uint8Array
+#+end_src
+
+***** capnp.AnyPointerReader.targetSize
+#+begin_src text
+targetSize(): MessageSize
+#+end_src
+
+**** capnp.CapabilityReader
+#+begin_src text
+class CapabilityReader
+#+end_src
+
+***** capnp.CapabilityReader.new
+#+begin_src text
+new CapabilityReader(index: number | null, broken?: string | null): CapabilityReader
+#+end_src
+
+***** capnp.CapabilityReader.index
+#+begin_src text
+index: number | null
+#+end_src
+
+***** capnp.CapabilityReader.broken
+#+begin_src text
+broken: string | null
+#+end_src
+
+***** capnp.CapabilityReader.isNull
+#+begin_src text
+isNull: boolean
+#+end_src
+
+**** capnp.ListReader
+#+begin_src text
+class ListReader
+#+end_src
+
+***** capnp.ListReader.new
+#+begin_src text
+new ListReader(list: Ptr, at: (list: Ptr, index: number) => T): ListReader<T>
+#+end_src
+
+***** capnp.ListReader.list
+#+begin_src text
+list: Ptr
+#+end_src
+
+***** capnp.ListReader.length
+#+begin_src text
+length: number
+#+end_src
+
+***** capnp.ListReader.size
+#+begin_src text
+size(): number
+#+end_src
+
+***** capnp.ListReader.get
+#+begin_src text
+get(index: number): T
+#+end_src
+
+***** capnp.ListReader.[Symbol.iterator]
+#+begin_src text
+[Symbol.iterator](): IterableIterator<T>
+#+end_src
+
+**** capnp.readCapability
+#+begin_src text
+readCapability(parent: Ptr, index: number): CapabilityReader
 #+end_src
 
 ** capnp list-builder.ts

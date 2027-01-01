@@ -11,7 +11,15 @@
  */
 import { createServer } from "node:net";
 
-import { Message as CapnpMessage, MessageBuilder, Orphan, type Ptr, type StructBuilder } from "@haozeke/capnp";
+import {
+  Message as CapnpMessage,
+  MessageBuilder,
+  Orphan,
+  type Ptr,
+  type StructBuilder,
+  wpMakeCap,
+  wpMakeFar,
+} from "@haozeke/capnp";
 
 import {
   Message,
@@ -39,9 +47,34 @@ const RESULTS: Record<string, Results> = {
   "return-non-cap": (_b, payload) => {
     payload.initStruct(0, 0, 1).initStruct(0, 1, 0).setU32(0, 7);
   },
+  // Results pointer 0 is a far pointer to a capability pointer naming a
+  // valid cap table entry. `readCapabilityPointer` refuses the far pointer.
+  "return-far-cap": (b, payload) => {
+    const r = payload.initStruct(0, 0, 1);
+    const pad = b.allocWords(1);
+    b.storeW(pad.seg, pad.word, wpMakeCap(0));
+    b.storeW(r.seg, r.word + r.dwords, wpMakeFar(false, pad.word, pad.seg));
+    senderHosted(payload);
+  },
+  // The same through a double-far pointer, whose tag word is the capability.
+  "return-double-far-cap": (b, payload) => {
+    const r = payload.initStruct(0, 0, 1);
+    const pad = b.allocWords(2);
+    b.storeW(pad.seg, pad.word, wpMakeFar(false, r.word, r.seg));
+    b.storeW(pad.seg, pad.word + 1, wpMakeCap(0));
+    b.storeW(r.seg, r.word + r.dwords, wpMakeFar(true, pad.word, pad.seg));
+    senderHosted(payload);
+  },
   "return-echo-param": () => {},
   "return-after-finish": () => {},
 };
+
+/** Cap table entry 0 is `senderHosted` export 9. */
+function senderHosted(payload: StructBuilder): void {
+  const entry = payload.initCompositeList(1, 1, 1, 1);
+  entry.setU16(0, 1);
+  entry.setU32(4, 9);
+}
 
 type Reply = (f: Uint8Array) => void;
 

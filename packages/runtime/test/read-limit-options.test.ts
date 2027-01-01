@@ -104,6 +104,23 @@ describe("read limit options", () => {
     expect(unpack(bytes("0000"), { maxWords: Infinity }).byteLength).toBe(8);
   });
 
+  test("null means the default for each limit, like undefined", () => {
+    const asNull = (name: string) => ({ [name]: null }) as unknown as Record<string, number>;
+    for (const [, name, read] of COUNT_READS) {
+      expect(failure(() => read(asNull(name)))).toBe(failure(() => read({})));
+    }
+    for (const [, read] of DEPTH_READS) {
+      expect(failure(() => read(asNull("depthLimit")))).toBe(failure(() => read({})));
+    }
+    const flat = Message.fromSegments([bytes(SEG)]).copyFlat();
+    const nulls = asNull("traversalWords");
+    Object.assign(nulls, asNull("depthLimit"), asNull("maxSegments"));
+    expect(Message.fromFlat(flat, nulls).root().readStructPointer(0).getU64(0)).toBe(7n);
+    expect(readPackedMessage(pack(flat), nulls).root().getU64(0)).toBe(42n);
+    expect(readPackedFrame(pack(flat), asNull("offset")).end).toBe(pack(flat).byteLength);
+    expect(unpack(bytes("0000"), asNull("maxWords")).byteLength).toBe(8);
+  });
+
   test("the edges of each range are accepted", () => {
     const flat = Message.fromSegments([bytes(SEG)]).copyFlat();
     expect(Message.fromFlat(flat, { traversalWords: 0, maxSegments: 1 }).segmentCount).toBe(1);

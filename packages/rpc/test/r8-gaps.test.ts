@@ -798,3 +798,50 @@ describe("portable core", () => {
     );
   });
 });
+
+describe("answerCapId reads the returned capability like capnp-C++ `readCapabilityPointer`", () => {
+  /**
+   * A Return for question `q` whose results hold capability 0 of a cap table
+   * with 1 sender-hosted entry, export id 5. With `viaFar`, the content
+   * pointer is a far pointer to a landing word holding the capability.
+   */
+  function capReturn(q: number, viaFar: boolean): Uint8Array {
+    const b = new MessageBuilder();
+    const root = b.initRoot(1, 1);
+    root.setU16(0, Message.return);
+    const ret = root.initStruct(0, 2, 1);
+    ret.setU32(0, q);
+    ret.setU16(6, Return.results);
+    const payload = ret.initStruct(0, 0, 2);
+    payload.adopt(0, Orphan.cap(b, 0));
+    const table = payload.initCompositeList(1, 1, 1, 1);
+    table.setU16(0, CapDescriptor.senderHosted);
+    table.setU32(4, 5);
+    const flat = b.toFlat();
+    if (!viaFar) return flat;
+    const content = CapnpMessage.fromFlat(flat).root().getP(0).getP(0);
+    const at = 8 + (content.word + content.dwords) * 8;
+    const words = (flat.length - 8) / 8;
+    const out = new Uint8Array(flat.length + 8);
+    out.set(flat);
+    out.set(flat.subarray(at, at + 8), flat.length);
+    const dv = new DataView(out.buffer);
+    dv.setUint32(4, words + 1, true);
+    dv.setUint32(at, (words << 3) | 2, true);
+    dv.setUint32(at + 4, 0, true);
+    return out;
+  }
+
+  for (const viaFar of [false, true]) {
+    test(viaFar ? "a far pointer to a capability is not a capability" : "a capability pointer gives its import id", () => {
+      const pair = new MemoryTransportPair();
+      const peer = new RpcConnection(pair.a);
+      const q = peer.sendBootstrap();
+      expect(pair.b.receive()).not.toBeNull();
+      pair.b.send(capReturn(q, viaFar));
+      peer.pump();
+      expect(peer.disconnected).toBeUndefined();
+      expect(peer.answerCapId(q)).toBe(viaFar ? -1 : 5);
+    });
+  }
+});

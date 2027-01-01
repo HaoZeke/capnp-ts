@@ -73,7 +73,7 @@ $ bash interop/run_raw_server.sh build-interop/rpc_peer
 ```
 
 You pass scenario names after the peer path.
-The default list is `return-none`, `return-out-of-range`, `return-non-cap`, `return-echo-param`, and `return-after-finish`.
+The default list is `return-none`, `return-out-of-range`, `return-non-cap`, `return-far-cap`, `return-double-far-cap`, `return-echo-param`, and `return-after-finish`.
 `FLOW_LIMIT`, when set for `run_raw_frames.sh`, is the word count both Echo servers give to `setFlowLimit`.
 `rpc_peer serve-flow <port> <words>` is the C++ side of that limit.
 

@@ -138,6 +138,9 @@ function rawNullPointer(): Ptr {
   return CapnpMessage.fromFlat(b.toFlat()).root().getP(0);
 }
 
+const NOT_A_CAPABILITY =
+  "Schema mismatch: Message contains non-capability pointer where capability pointer was expected.";
+
 /**
  * The content of a message together with the capabilities its pointers
  * name. A capability pointer holds an index; the hook it stands for is
@@ -166,15 +169,12 @@ export class Payload {
   /**
    * The hook a capability pointer inside this payload names. As
    * capnp-C++ `readCapabilityPointer`, a pointer that is not a capability,
-   * or that names a missing or `none` cap table entry, throws.
+   * a far or double-far pointer to a capability, or a capability that names
+   * a missing or `none` cap table entry, throws.
    */
   getCap(ptr: Ptr): ClientHook {
     if (ptr.kind === PtrKind.Null) return newNullCap();
-    if (ptr.kind !== PtrKind.Cap) {
-      throw new RpcError(
-        "Schema mismatch: Message contains non-capability pointer where capability pointer was expected.",
-      );
-    }
+    if (ptr.kind !== PtrKind.Cap || ptr.isFarCapability) throw new RpcError(NOT_A_CAPABILITY);
     const hook = this.caps[ptr.count];
     if (hook === undefined || hook instanceof NoneEntry) {
       throw new RpcError("Message contains invalid capability pointer.");
@@ -192,11 +192,17 @@ export class Payload {
     // The stored content of a null payload is an empty struct, so the walk
     // has to start from the raw null or the first step is a schema mismatch.
     let at = this.contentIsNull ? rawNullPointer() : this.content;
-    for (const field of ops) {
+    for (let i = 0; i < ops.length; i++) {
+      const field = ops[i]!;
       if (at.kind === PtrKind.Null) continue;
       if (at.kind !== PtrKind.Struct) {
         const wire = at.kind === PtrKind.List ? 1 : at.kind === PtrKind.Cap ? 3 : 0;
         throw new RpcError(nonStructPointerMessage(wire));
+      }
+      // `readCapabilityPointer` refuses a far pointer without following it.
+      if (i === ops.length - 1 && field >= 0 && field < at.pwords) {
+        const lo = at.msg.segs[at.seg]!.data[(at.word + at.dwords + field) * 8]!;
+        if ((lo & 3) === 2) throw new RpcError(NOT_A_CAPABILITY);
       }
       at = at.getP(field);
     }

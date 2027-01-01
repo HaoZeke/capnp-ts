@@ -297,5 +297,25 @@ describe("capability pointer reserved bits", () => {
     const p = Message.fromSegments([buf]).root();
     expect(p.kind).toBe(PtrKind.Cap);
     expect(p.count).toBe(42);
+    expect(p.isFarCapability).toBe(false);
+  });
+
+  test("a cap pointer behind a far or double-far pointer is marked", () => {
+    const single = new Uint8Array(24);
+    storeU64(single, 0, wpMakeFar(false, 2, 0));
+    storeU64(single, 16, wpMakeCap(4));
+    const far = Message.fromSegments([single]).root();
+    expect(far.kind).toBe(PtrKind.Cap);
+    expect(far.count).toBe(4);
+    expect(far.isFarCapability).toBe(true);
+
+    const double = new Uint8Array(32);
+    storeU64(double, 0, wpMakeFar(true, 1, 0));
+    storeU64(double, 8, wpMakeFar(false, 3, 0));
+    storeU64(double, 16, wpMakeCap(5));
+    const doubleFar = Message.fromSegments([double]).root();
+    expect(doubleFar.kind).toBe(PtrKind.Cap);
+    expect(doubleFar.count).toBe(5);
+    expect(doubleFar.isFarCapability).toBe(true);
   });
 });

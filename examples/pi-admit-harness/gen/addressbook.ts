@@ -9,7 +9,7 @@
  */
 
 import type { Orphan as __capnp_Orphan, Ptr, StructBuilder } from "@haozeke/capnp";
-import { ElemSize as __capnp_ElemSize, ListBuilder as __capnp_ListBuilder } from "@haozeke/capnp";
+import { ElemSize as __capnp_ElemSize, ListBuilder as __capnp_ListBuilder, ListReader as __capnp_ListReader } from "@haozeke/capnp";
 
 export const __capnpcTsMeta = {
   schemaPath: "schema/addressbook.capnp",
@@ -105,6 +105,10 @@ export function Person_getPhonesLen(ptr: Ptr): number {
 
 export function Person_getPhonesAt(ptr: Ptr, index: number): Person_PhoneNumber_Ptr {
   return Person_getPhones(ptr).listGetStruct(index) as Person_PhoneNumber_Ptr;
+}
+
+export function Person_getPhonesReader(ptr: Ptr): __capnp_ListReader<Person_PhoneNumber_Ptr> {
+  return new __capnp_ListReader(Person_getPhones(ptr), (list, index) => list.listGetStruct(index) as Person_PhoneNumber_Ptr);
 }
 
 const PERSON_PHONES_SHAPE = { esize: __capnp_ElemSize.Composite, dwords: 1, pwords: 1 } as const;
@@ -296,6 +300,10 @@ export function AddressBook_getPeopleLen(ptr: Ptr): number {
 
 export function AddressBook_getPeopleAt(ptr: Ptr, index: number): Person_Ptr {
   return AddressBook_getPeople(ptr).listGetStruct(index) as Person_Ptr;
+}
+
+export function AddressBook_getPeopleReader(ptr: Ptr): __capnp_ListReader<Person_Ptr> {
+  return new __capnp_ListReader(AddressBook_getPeople(ptr), (list, index) => list.listGetStruct(index) as Person_Ptr);
 }
 
 const ADDRESS_BOOK_PEOPLE_SHAPE = { esize: __capnp_ElemSize.Composite, dwords: 1, pwords: 4 } as const;

@@ -1,0 +1,63 @@
+SETUP	null	1	000000000000030000000000000000000000000000000000110000000e0000002a0000000000000003000000000000002a0000000000000003000000000000000000000000000000
+RESULT	null	strict	cp	OK	cap(null)
+RESULT	null	strict	i	OK	cap(null)
+RESULT	null	strict	lcp0	OK	cap(null)
+RESULT	null	rec	cp	OK	cap(null)
+RESULT	null	rec	i	OK	cap(null)
+RESULT	null	rec	lcp0	OK	cap(null)
+SETUP	cap0	1	000000000000030003000000000000000300000000000000110000000e0000002a0000000000000003000000000000002a0000000000000003000000000000000300000000000000
+RESULT	cap0	strict	cp	OK	cap(0)
+RESULT	cap0	strict	i	OK	cap(0)
+RESULT	cap0	strict	lcp0	OK	cap(0)
+RESULT	cap0	rec	cp	OK	cap(0)
+RESULT	cap0	rec	i	OK	cap(0)
+RESULT	cap0	rec	lcp0	OK	cap(0)
+SETUP	cap1	1	000000000000030003000000010000000300000001000000110000000e0000002a0000000000000003000000000000002a0000000000000003000000000000000300000001000000
+RESULT	cap1	strict	cp	ERR	Message contains invalid capability pointer.
+RESULT	cap1	strict	i	ERR	Message contains invalid capability pointer.
+RESULT	cap1	strict	lcp0	ERR	Message contains invalid capability pointer.
+RESULT	cap1	rec	cp	OK	cap(broken)	REC	Message contains invalid capability pointer.
+RESULT	cap1	rec	i	OK	cap(broken)	REC	Message contains invalid capability pointer.
+RESULT	cap1	rec	lcp0	OK	cap(broken)	REC	Message contains invalid capability pointer.
+SETUP	cap0-nocaps	0	000000000000030003000000000000000300000000000000110000000e0000002a0000000000000003000000000000002a0000000000000003000000000000000300000000000000
+RESULT	cap0-nocaps	strict	cp	ERR	Message contains invalid capability pointer.
+RESULT	cap0-nocaps	strict	i	ERR	Message contains invalid capability pointer.
+RESULT	cap0-nocaps	strict	lcp0	ERR	Message contains invalid capability pointer.
+RESULT	cap0-nocaps	rec	cp	OK	cap(broken)	REC	Message contains invalid capability pointer.
+RESULT	cap0-nocaps	rec	i	OK	cap(broken)	REC	Message contains invalid capability pointer.
+RESULT	cap0-nocaps	rec	lcp0	OK	cap(broken)	REC	Message contains invalid capability pointer.
+SETUP	struct	1	000000000000030008000000010000000400000001000000110000000e0000002a0000000000000003000000000000002a000000000000000300000000000000ecffffff01000000
+RESULT	struct	strict	cp	ERR	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+RESULT	struct	strict	i	ERR	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+RESULT	struct	strict	lcp0	ERR	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+RESULT	struct	rec	cp	OK	cap(broken)	REC	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+RESULT	struct	rec	i	OK	cap(broken)	REC	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+RESULT	struct	rec	lcp0	OK	cap(broken)	REC	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+SETUP	list	1	000000000000030009000000020000000500000002000000110000000e0000002a0000000000000003000000000000002a000000000000000300000000000000edffffff02000000
+RESULT	list	strict	cp	ERR	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+RESULT	list	strict	i	ERR	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+RESULT	list	strict	lcp0	ERR	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+RESULT	list	rec	cp	OK	cap(broken)	REC	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+RESULT	list	rec	i	OK	cap(broken)	REC	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+RESULT	list	rec	lcp0	OK	cap(broken)	REC	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+SETUP	far	1	00000000000003002a000000000000002a00000000000000110000000e0000002a0000000000000003000000000000002a0000000000000003000000000000002a00000000000000
+RESULT	far	strict	cp	ERR	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+RESULT	far	strict	i	ERR	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+RESULT	far	strict	lcp0	ERR	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+RESULT	far	rec	cp	OK	cap(broken)	REC	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+RESULT	far	rec	i	OK	cap(broken)	REC	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+RESULT	far	rec	lcp0	OK	cap(broken)	REC	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+SETUP	dfar	1	000000000000030036000000000000003600000000000000110000000e0000002a0000000000000003000000000000002a0000000000000003000000000000003600000000000000
+RESULT	dfar	strict	cp	ERR	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+RESULT	dfar	strict	i	ERR	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+RESULT	dfar	strict	lcp0	ERR	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+RESULT	dfar	rec	cp	OK	cap(broken)	REC	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+RESULT	dfar	rec	i	OK	cap(broken)	REC	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+RESULT	dfar	rec	lcp0	OK	cap(broken)	REC	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+SETUP	other	1	000000000000030007000000000000000700000000000000110000000e0000002a0000000000000003000000000000002a0000000000000003000000000000000700000000000000
+RESULT	other	strict	cp	ERR	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+RESULT	other	strict	i	ERR	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+RESULT	other	strict	lcp0	ERR	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+RESULT	other	rec	cp	OK	cap(broken)	REC	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+RESULT	other	rec	i	OK	cap(broken)	REC	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.
+RESULT	other	rec	lcp0	OK	cap(broken)	REC	Schema mismatch: Message contains non-capability pointer where capability pointer was expected.

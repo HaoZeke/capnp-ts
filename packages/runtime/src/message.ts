@@ -48,7 +48,7 @@ import {
   assertCapnp,
   listStepBits,
 } from "./kinds.ts";
-import { copyReadLog, sizeWalkState } from "./copy-reads.ts";
+import { callRecoverable, copyReadLog, markRecoveredDefault, recoveries, sizeWalkState } from "./copy-reads.ts";
 import { HOST_LE, hasIntrinsicLength, uint8Bytes } from "./typed-array.ts";
 import { decodeUtf8, textNotNulMessage } from "./wire-text.ts";
 
@@ -154,6 +154,15 @@ export interface FlatOptions {
   onRecoverable?: (error: RecoverableReadError) => void;
 }
 
+/**
+ * The root `p` read when `recoveries.count` was `before`: a null that the read
+ * recovered to is C++'s default reader and comes back marked.
+ */
+function rootRead(p: Ptr, before: number): Ptr {
+  if (p.kind !== PtrKind.Null || recoveries.count === before) return p;
+  return markRecoveredDefault(Ptr.nullPtr(p.msg, p.seg, p.word, p.depth));
+}
+
 export class Message {
   /** Internal segment views (data + word count). */
   readonly segs: SegmentView[];
@@ -179,6 +188,8 @@ export class Message {
   /**
    * Set while `canonicalize` reads the message as the C++ copy alone reads
    * it, after `totalSize`: copy reads charge only what `copyPointer` charges.
+   * A recovering copy sets it with `withCopyOnly` for each pointer it reads,
+   * and `onRecoverable` handlers run with it unset.
    * @internal
    */
   copyOnly = false;
@@ -289,10 +300,11 @@ export class Message {
    * 0 is reported there and the root reads as null, as in C++.
    */
   root(expected?: "struct" | "text" | "data" | "copy" | "list", elementSize?: number): Ptr {
+    const before = recoveries.count;
     if (this.segs.length === 0 || this.segs[0]!.words < 1) {
       if (!this.onRecoverable) throw new CapnpError("FRAMING", NO_ROOT_MSG);
       this.recover(NO_ROOT_MSG, "capnp/message.c++:99");
-      return Ptr.nullPtr(this, 0, 0, 0);
+      return markRecoveredDefault(Ptr.nullPtr(this, 0, 0, 0));
     }
     // With `onRecoverable` set, C++ records a root word `getRootInternal`
     // cannot pay for and reads the default. `PointerReader::getRoot` records
@@ -302,7 +314,7 @@ export class Message {
       if (this.traversalLeft < 1) {
         this.recover(TRAVERSAL_MSG, "capnp/arena.c++:153");
         this.recover(NO_ROOT_MSG, "capnp/message.c++:99");
-        return Ptr.nullPtr(this, 0, 0, 0);
+        return markRecoveredDefault(Ptr.nullPtr(this, 0, 0, 0));
       }
       this.traversalLeft -= 1;
       this.recover(TRAVERSAL_MSG, "capnp/arena.c++:153");
@@ -313,18 +325,18 @@ export class Message {
     if (elementSize !== undefined) {
       assertElementSize(elementSize);
       const p = resolvePtr(this, 0, 0, 0, 2, expected);
-      return listOfSize(this, p, elementSize) ? p : Ptr.nullPtr(this, 0, 0, 0);
+      return rootRead(listOfSize(this, p, elementSize) ? p : Ptr.nullPtr(this, 0, 0, 0), before);
     }
-    if (expected !== undefined) return resolvePtr(this, 0, 0, 0, 2, expected);
+    if (expected !== undefined) return rootRead(resolvePtr(this, 0, 0, 0, 2, expected), before);
     const traversalLeft = this.traversalLeft;
     try {
-      return resolvePtr(this, 0, 0, 0, 2);
+      return rootRead(resolvePtr(this, 0, 0, 0, 2), before);
     } catch (err) {
       // C++ reads a root with getRoot<T> of a struct type, which rejects an
       // OTHER pointer on its kind before it looks at the other bits.
       if (err instanceof CapnpError && err.message === "Unknown pointer type.") {
         this.traversalLeft = traversalLeft;
-        return resolvePtr(this, 0, 0, 0, 2, "struct");
+        return rootRead(resolvePtr(this, 0, 0, 0, 2, "struct"), before);
       }
       throw err;
     }
@@ -345,7 +357,7 @@ export class Message {
 
   recover(description: string, location: string): void {
     if (!this.onRecoverable) throw new CapnpError("KIND", description);
-    this.onRecoverable({ description, location });
+    callRecoverable(this.onRecoverable, { description, location });
   }
 
   /**
@@ -357,7 +369,7 @@ export class Message {
   recoverMismatch(code: CapnpErrorCode, description: string, line: number): void {
     const handler = this.onRecoverable;
     if (handler === undefined) throw new CapnpError(code, description);
-    handler({ description, location: `capnp/layout.c++:${line}` });
+    callRecoverable(handler, { description, location: `capnp/layout.c++:${line}` });
   }
 
   /** Re-frame segments into a stream buffer. */
@@ -415,7 +427,7 @@ export class Message {
       return new Message([], limits);
     }
     const nsegs = first + 1;
-    if (opts?.maxSegments !== undefined) {
+    if (opts?.maxSegments != null) {
       assertCapnp(nsegs <= opts.maxSegments, "FRAMING", "Message has too many segments.");
     }
     let tableBytes = 4 + 4 * nsegs;
@@ -505,14 +517,17 @@ function pointerWordType(m: Message, seg: number, word: number): number {
         580,
       );
     }
-    if (toff + (isDoubleFar(lo) ? 2 : 1) > m.segs[tseg]!.words) {
-      return recoverNull(
-        m,
-        "expected boundsCheck(segment, ptr, padWords); Message contains out-of-bounds far " +
-          `pointer. ${OUT_OF_BOUNDS_DETAIL}`,
-        587,
-      );
+    const padWords = isDoubleFar(lo) ? 2 : 1;
+    const farOob =
+      "expected boundsCheck(segment, ptr, padWords); Message contains out-of-bounds far " +
+      `pointer. ${OUT_OF_BOUNDS_DETAIL}`;
+    if (toff + padWords > m.segs[tseg]!.words) return recoverNull(m, farOob, 587);
+    // `boundsCheck` charges the pad words, as `followFars` does for every read.
+    if (padWords > m.traversalLeft && m.onRecoverable !== undefined) {
+      m.onRecoverable({ description: TRAVERSAL_MSG, location: "capnp/arena.c++:153" });
+      return recoverNull(m, farOob, 587);
     }
+    m.charge(padWords);
     const target = m.segs[tseg]!.data;
     const pad = loOf(target, toff);
     if (!isDoubleFar(lo)) {
@@ -656,9 +671,13 @@ function isTypedRead(expected: Expect | undefined): expected is "struct" | "list
   return expected === "struct" || expected === "list" || expected === "text" || expected === "data";
 }
 
-/** A read whose faults `readFault` reports: a typed read, or a copy read of a recovering size walk. */
+/**
+ * A read whose faults `readFault` reports: a typed read, an AnyPointer read
+ * (the C++ `getAs` that follows it reports them), or a copy read of a
+ * recovering size walk.
+ */
 function recovers(expected: Expect | undefined): boolean {
-  return isTypedRead(expected) || (expected === "copy" && sizeWalkState.recovering);
+  return isTypedRead(expected) || expected === "any" || (expected === "copy" && sizeWalkState.recovering);
 }
 
 /**
@@ -777,13 +796,19 @@ function chargeRead(
     chargeWords(m, words);
     return true;
   }
-  handler({ description: TRAVERSAL_MSG, location: "capnp/arena.c++:153" });
+  callRecoverable(handler, { description: TRAVERSAL_MSG, location: "capnp/arena.c++:153" });
   return readFault(m, expected, "BOUNDS", description, line);
 }
 
 /** The nesting check of C++ `readStructPointer` or `readListPointer`. */
 function nestingLine(expected: "struct" | "list"): number {
   return expected === "struct" ? 2186 : 2277;
+}
+
+/** The nesting check of an AnyPointer target that is a struct or a list of more than bytes. False once reported. */
+function anyNesting(m: Message, depth: number, target: "struct" | "list"): boolean {
+  if (depth < 0 || depth < m.depthLimit) return true;
+  return readFault(m, "any", "DEPTH", nestingLimitMessage(m.depthLimit - depth), nestingLine(target));
 }
 
 /**
@@ -926,6 +951,24 @@ function resolvePtr(
   return resolveWord(m, seg, word, depth, false, expected);
 }
 
+/** Capability pointers read at the end of a far or double-far hop. */
+const farCapabilities = new WeakSet<Ptr>();
+
+/**
+ * Whether the far word `lo`/`hi` lands on a capability pointer, looked up
+ * without charging the landing pad. C++ `copyPointer` follows a far pointer
+ * and then checks the nesting limit only for a struct or a list.
+ */
+function farLandsOnCapability(m: Message, lo: number, hi: number): boolean {
+  const target = m.segs[idOf(hi)];
+  const toff = padOf(lo);
+  if (target === undefined) return false;
+  if (!isDoubleFar(lo)) return toff < target.words && loOf(target.data, toff) === WireKind.Cap;
+  if (toff + 2 > target.words || kindOf(loOf(target.data, toff)) !== WireKind.Far) return false;
+  const cseg = idOf(hiOf(target.data, toff));
+  return cseg < m.segs.length && m.segs[cseg]!.words > 0 && loOf(target.data, toff + 1) === WireKind.Cap;
+}
+
 /** Resolve the pointer word at `seg`/`word`, which the caller has checked to be in the segment. */
 function resolveWord(
   m: Message,
@@ -949,19 +992,26 @@ function resolveWord(
   // A plain read of a capability does not consult the limit. A struct or list
   // read checks it before the kind, and the copy walk checks it too: a
   // capability at the limit is "Message is too deeply-nested."
-  // `copyPointer` alone follows a far pointer before the check.
+  // `copyPointer` alone follows a far pointer before the check, and checks
+  // only a struct or list.
   if (
     depth >= m.depthLimit &&
     expected !== "any" &&
     !(m.copyOnly && kind === WireKind.Far && !fromFar) &&
-    (kind !== WireKind.Cap || expected === "copy" || expected === "struct" || expected === "list")
+    !(m.copyOnly && expected === "copy" && kind !== WireKind.Struct && kind !== WireKind.List) &&
+    (kind !== WireKind.Cap || expected === "copy" || expected === "struct" || expected === "list") &&
+    !(expected === undefined && kind === WireKind.Far && !fromFar && farLandsOnCapability(m, lo, hi))
   ) {
     if (expected === "list" || expected === "struct") {
       readFault(m, expected, "DEPTH", nestingLimitMessage(m.depthLimit - depth), nestingLine(expected));
       return Ptr.nullPtr(m, seg, word, depth);
     }
     if (expected === "copy") {
-      readFault(m, expected, "DEPTH", nestingLimitMessage(m.depthLimit - depth, true), 786);
+      if (m.copyOnly) {
+        readFault(m, expected, "DEPTH", nestingLimitMessage(m.depthLimit - depth), kind === WireKind.Struct ? 1979 : 2000);
+      } else {
+        readFault(m, expected, "DEPTH", nestingLimitMessage(m.depthLimit - depth, true), 786);
+      }
       return Ptr.nullPtr(m, seg, word, depth);
     }
     enforceNesting(m, depth, expected);
@@ -1008,7 +1058,7 @@ function resolveWord(
         return Ptr.nullPtr(m, seg, word, depth);
       }
       if (m.copyOnly && depth >= m.depthLimit && (tagKind === WireKind.Struct || tagKind === WireKind.List)) {
-        readFault(m, expected, "DEPTH", nestingLimitMessage(m.depthLimit - depth, true), tagKind === WireKind.Struct ? 1979 : 2000);
+        readFault(m, expected, "DEPTH", nestingLimitMessage(m.depthLimit - depth), tagKind === WireKind.Struct ? 1979 : 2000);
         return Ptr.nullPtr(m, seg, word, depth);
       }
       if (tagKind === WireKind.Struct) {
@@ -1017,7 +1067,7 @@ function resolveWord(
         if (expected === "text" || expected === "data" || expected === "list") {
           return kindMismatch(m, cseg, coff, depth, expected, WireKind.Struct);
         }
-        if (expected === "any") enforceNesting(m, depth);
+        if (expected === "any" && !anyNesting(m, depth, "struct")) return Ptr.nullPtr(m, seg, word, depth);
         const dwords = dwordsOf(tagHi);
         const pwords = pwordsOf(tagHi);
         if (!structInBounds(m, cseg, coff, dwords + pwords, expected)) {
@@ -1035,13 +1085,15 @@ function resolveWord(
         if ((expected === "text" || expected === "data") && esizeOf(tagHi) !== ElemSize.Byte) {
           return bytesMismatch(m, cseg, coff, depth, expected);
         }
-        if (expected === "any" && esizeOf(tagHi) !== ElemSize.Byte) enforceNesting(m, depth);
+        if (expected === "any" && esizeOf(tagHi) !== ElemSize.Byte && !anyNesting(m, depth, "list")) {
+          return Ptr.nullPtr(m, seg, word, depth);
+        }
         return finishList(m, cseg, coff, tagHi, depth, expected);
       }
       // followFars leaves `ref` on the tag. A capability tag is a capability
       // pointer; the copy then fails with an empty cap table.
       if (tagKind === WireKind.Cap) {
-        return readCapPointer(m, tseg, toff + 1, tagLo, tagHi, depth, expected);
+        return readCapPointer(m, tseg, toff + 1, tagLo, tagHi, depth, expected, true);
       }
       // totalSize / copyPointer: a far tag after the double-far hop.
       if (expected === "copy") {
@@ -1068,7 +1120,7 @@ function resolveWord(
   }
 
   if (kind === WireKind.Struct) {
-    if (expected === "any") enforceNesting(m, depth);
+    if (expected === "any" && !anyNesting(m, depth, "struct")) return Ptr.nullPtr(m, seg, word, depth);
     const body = word + 1 + offsetOf(lo);
     const dwords = dwordsOf(hi);
     const pwords = pwordsOf(hi);
@@ -1086,12 +1138,15 @@ function resolveWord(
     if ((expected === "text" || expected === "data") && esizeOf(hi) !== ElemSize.Byte) {
       return bytesMismatch(m, seg, word, depth, expected);
     }
-    if (expected === "any" && esizeOf(hi) !== ElemSize.Byte) enforceNesting(m, depth);
+    if (expected === "any" && esizeOf(hi) !== ElemSize.Byte && !anyNesting(m, depth, "list")) {
+      return Ptr.nullPtr(m, seg, word, depth);
+    }
     return finishList(m, seg, word + 1 + offsetOf(lo), hi, depth, expected);
   }
 
-  return readCapPointer(m, seg, word, lo, hi, depth, expected);
+  return readCapPointer(m, seg, word, lo, hi, depth, expected, fromFar);
 }
+
 
 /**
  * A wire capability pointer. Bits 2..31 must be zero; any other value is an
@@ -1105,13 +1160,16 @@ function readCapPointer(
   hi: number,
   depth: number,
   expected: Expect | undefined,
+  fromFar: boolean,
 ): Ptr {
   if (isTypedRead(expected)) return kindMismatch(m, seg, word, depth, expected, WireKind.Cap);
   if (lo !== WireKind.Cap) {
     readFault(m, expected, "KIND", "Unknown pointer type.", 909);
     return Ptr.nullPtr(m, seg, word, depth);
   }
-  return Ptr.cap(m, seg, word, idOf(hi), depth);
+  const p = Ptr.cap(m, seg, word, idOf(hi), depth);
+  if (fromFar) farCapabilities.add(p);
+  return p;
 }
 
 /**
@@ -1455,6 +1513,8 @@ export class Ptr {
   readonly depth: number;
   /** Lists read through this struct. */
   private kept: KeptList | null;
+  /** A struct read of this list or capability was reported to `onRecoverable`. */
+  private structMismatchReported = false;
 
   private constructor(
     msg: Message,
@@ -1530,6 +1590,15 @@ export class Ptr {
     return this.kind === PtrKind.Null;
   }
 
+  /**
+   * True for a capability pointer read through a far or double-far pointer.
+   * capnp-C++ `readCapabilityPointer` rejects such a pointer as a schema
+   * mismatch, since a far pointer is not a capability pointer.
+   */
+  get isFarCapability(): boolean {
+    return farCapabilities.has(this);
+  }
+
   private dataBitCount(): number {
     if (this.dataBits !== 0) return this.dataBits;
     return this.dwords * 64;
@@ -1541,15 +1610,19 @@ export class Ptr {
   }
 
   /**
-   * True for a struct, false for a null pointer. A list or capability throws
-   * the struct mismatch capnp-C++ raises from `getAs<Struct>()`.
+   * True for a struct, false for a null pointer. A list or capability is
+   * the struct mismatch capnp-C++ raises from `getAs<Struct>()`: it throws,
+   * or with `onRecoverable` set it is reported once for this handle and the
+   * handle reads as an empty struct.
    */
   private isStructData(): boolean {
     if (this.kind === PtrKind.Struct) return true;
-    if (this.kind === PtrKind.Null) return false;
+    if (this.kind === PtrKind.Null || this.structMismatchReported) return false;
     const wire =
       this.kind === PtrKind.List ? WireKind.List : this.kind === PtrKind.Cap ? WireKind.Cap : WireKind.Struct;
-    throw new CapnpError("KIND", nonStructPointerMessage(wire));
+    this.msg.recoverMismatch("KIND", nonStructPointerMessage(wire), 2198);
+    this.structMismatchReported = true;
+    return false;
   }
 
   /**
@@ -1629,10 +1702,9 @@ export class Ptr {
     if (elementSize !== undefined) assertElementSize(elementSize);
     // A null struct reads as empty: every pointer slot is null, and getters
     // then return the schema default. A list or capability still mismatches.
-    if (this.kind === PtrKind.Null) {
+    if (!this.isStructData()) {
       return Ptr.nullPtr(this.msg, this.seg, 0, this.depth);
     }
-    assertCapnp(this.kind === PtrKind.Struct, "KIND");
     if (!(ptrIndex >= 0 && ptrIndex < this.pwords)) {
       return Ptr.nullPtr(this.msg, this.seg, 0, this.depth);
     }
@@ -1649,16 +1721,46 @@ export class Ptr {
     return Ptr.nullPtr(this.msg, this.seg, 0, this.depth);
   }
 
-  /** AnyPointer field. A byte blob spends nothing; a struct or list still does. */
+  /**
+   * AnyPointer field. A byte blob spends nothing; a struct or list still does.
+   * With `onRecoverable` set, a fault in the target is reported there and the
+   * field reads as null.
+   */
   getAnyPointer(index: number): Ptr {
     return this.getP(index, "any");
   }
 
-  /** `getAs<Text>`: null is empty, a byte list is the text, anything else mismatches. */
+  /**
+   * `getAs<Text>`: null is empty and a byte list is the text. Another kind
+   * is the C++ schema mismatch, which with `onRecoverable` set is reported
+   * there and reads as empty.
+   */
   asText(): string {
-    if (this.kind === PtrKind.Null) return "";
-    if (this.kind === PtrKind.List && this.esize === ElemSize.Byte) return decodeWireText(this);
-    throw new CapnpError("KIND");
+    const p = this.asKind("text");
+    return p.kind === PtrKind.Null ? "" : decodeWireText(p);
+  }
+
+  /**
+   * This resolved pointer read as C++ `getAs` reads it. A null, or an object
+   * of the `expected` kind and element size, comes back as it is. Another
+   * kind is the schema mismatch of `readStructPointer`, `readListPointer`,
+   * `readTextPointer` or `readDataPointer`: it throws `KIND`, or with
+   * `onRecoverable` set it is reported there and a null pointer comes back.
+   * @internal
+   */
+  asKind(expected: "struct" | "list" | "text" | "data", elementSize?: number): Ptr {
+    if (this.kind === PtrKind.Null) return this;
+    if (expected === "struct") {
+      if (this.kind === PtrKind.Struct) return this;
+    } else if (this.kind === PtrKind.List) {
+      if (expected === "list") {
+        if (elementSize === undefined || listOfSize(this.msg, this, elementSize)) return this;
+        return Ptr.nullPtr(this.msg, this.seg, 0, this.depth);
+      }
+      if (this.esize === ElemSize.Byte) return this;
+      return bytesMismatch(this.msg, this.seg, 0, this.depth, expected);
+    }
+    return kindMismatch(this.msg, this.seg, 0, this.depth, expected, resolvedWireKind(this));
   }
 
   /**
@@ -1894,13 +1996,15 @@ export class Ptr {
       return resolvePtr(this.msg, this.seg, this.word + i, this.childDepth(), 0, expected);
     }
     if (this.esize === ElemSize.Composite) {
+      const depth = this.elementDepth();
+      if (depth === null) return Ptr.nullPtr(this.msg, this.seg, 0, OPEN_DEPTH);
       return Ptr.struct(
         this.msg,
         this.seg,
         this.word + i * this.stepWords,
         this.dwords,
         this.pwords,
-        this.elementDepth(),
+        depth,
       );
     }
     throw new CapnpError("KIND");
@@ -1914,12 +2018,17 @@ export class Ptr {
 
   /**
    * Depth of a struct element. ListReader::getStructElement requires a
-   * remaining nesting budget and hands the element one level less.
+   * remaining nesting budget and hands the element one level less. Past the
+   * limit it throws, or with `onRecoverable` set it reports the limit and
+   * returns null, for which the caller reads an empty struct.
    */
-  private elementDepth(): number {
+  private elementDepth(): number | null {
     if (this.depth < 0) return this.depth;
     const depth = this.depth + 1;
-    enforceNesting(this.msg, depth);
+    if (depth >= this.msg.depthLimit) {
+      this.msg.recoverMismatch("DEPTH", nestingLimitMessage(this.msg.depthLimit - depth), 3165);
+      return null;
+    }
     return depth;
   }
 
@@ -1975,6 +2084,7 @@ export class Ptr {
     assertCapnp(this.kind === PtrKind.List, "KIND");
     const i = this.elementIndex(index);
     const depth = this.elementDepth();
+    if (depth === null) return Ptr.nullPtr(this.msg, this.seg, 0, OPEN_DEPTH);
 
     if (this.esize === ElemSize.Composite) {
       return Ptr.struct(
