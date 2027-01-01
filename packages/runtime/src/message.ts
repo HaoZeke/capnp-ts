@@ -154,6 +154,15 @@ export interface FlatOptions {
   onRecoverable?: (error: RecoverableReadError) => void;
 }
 
+/**
+ * The root `p` read when `recoveries.count` was `before`: a null that the read
+ * recovered to is C++'s default reader and comes back marked.
+ */
+function rootRead(p: Ptr, before: number): Ptr {
+  if (p.kind !== PtrKind.Null || recoveries.count === before) return p;
+  return markRecoveredDefault(Ptr.nullPtr(p.msg, p.seg, p.word, p.depth));
+}
+
 export class Message {
   /** Internal segment views (data + word count). */
   readonly segs: SegmentView[];
@@ -292,16 +301,10 @@ export class Message {
    */
   root(expected?: "struct" | "text" | "data" | "copy" | "list", elementSize?: number): Ptr {
     const before = recoveries.count;
-    const p = this.readRoot(expected, elementSize);
-    if (p.kind !== PtrKind.Null || recoveries.count === before) return p;
-    return markRecoveredDefault(Ptr.nullPtr(this, p.seg, p.word, p.depth));
-  }
-
-  private readRoot(expected?: "struct" | "text" | "data" | "copy" | "list", elementSize?: number): Ptr {
     if (this.segs.length === 0 || this.segs[0]!.words < 1) {
       if (!this.onRecoverable) throw new CapnpError("FRAMING", NO_ROOT_MSG);
       this.recover(NO_ROOT_MSG, "capnp/message.c++:99");
-      return Ptr.nullPtr(this, 0, 0, 0);
+      return markRecoveredDefault(Ptr.nullPtr(this, 0, 0, 0));
     }
     // With `onRecoverable` set, C++ records a root word `getRootInternal`
     // cannot pay for and reads the default. `PointerReader::getRoot` records
@@ -311,7 +314,7 @@ export class Message {
       if (this.traversalLeft < 1) {
         this.recover(TRAVERSAL_MSG, "capnp/arena.c++:153");
         this.recover(NO_ROOT_MSG, "capnp/message.c++:99");
-        return Ptr.nullPtr(this, 0, 0, 0);
+        return markRecoveredDefault(Ptr.nullPtr(this, 0, 0, 0));
       }
       this.traversalLeft -= 1;
       this.recover(TRAVERSAL_MSG, "capnp/arena.c++:153");
@@ -322,18 +325,18 @@ export class Message {
     if (elementSize !== undefined) {
       assertElementSize(elementSize);
       const p = resolvePtr(this, 0, 0, 0, 2, expected);
-      return listOfSize(this, p, elementSize) ? p : Ptr.nullPtr(this, 0, 0, 0);
+      return rootRead(listOfSize(this, p, elementSize) ? p : Ptr.nullPtr(this, 0, 0, 0), before);
     }
-    if (expected !== undefined) return resolvePtr(this, 0, 0, 0, 2, expected);
+    if (expected !== undefined) return rootRead(resolvePtr(this, 0, 0, 0, 2, expected), before);
     const traversalLeft = this.traversalLeft;
     try {
-      return resolvePtr(this, 0, 0, 0, 2);
+      return rootRead(resolvePtr(this, 0, 0, 0, 2), before);
     } catch (err) {
       // C++ reads a root with getRoot<T> of a struct type, which rejects an
       // OTHER pointer on its kind before it looks at the other bits.
       if (err instanceof CapnpError && err.message === "Unknown pointer type.") {
         this.traversalLeft = traversalLeft;
-        return resolvePtr(this, 0, 0, 0, 2, "struct");
+        return rootRead(resolvePtr(this, 0, 0, 0, 2, "struct"), before);
       }
       throw err;
     }
