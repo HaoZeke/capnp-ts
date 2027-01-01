@@ -944,6 +944,21 @@ function resolvePtr(
 /** Capability pointers read at the end of a far or double-far hop. */
 const farCapabilities = new WeakSet<Ptr>();
 
+/**
+ * Whether the far word `lo`/`hi` lands on a capability pointer, looked up
+ * without charging the landing pad. C++ `copyPointer` follows a far pointer
+ * and then checks the nesting limit only for a struct or a list.
+ */
+function farLandsOnCapability(m: Message, lo: number, hi: number): boolean {
+  const target = m.segs[idOf(hi)];
+  const toff = padOf(lo);
+  if (target === undefined) return false;
+  if (!isDoubleFar(lo)) return toff < target.words && loOf(target.data, toff) === WireKind.Cap;
+  if (toff + 2 > target.words || kindOf(loOf(target.data, toff)) !== WireKind.Far) return false;
+  const cseg = idOf(hiOf(target.data, toff));
+  return cseg < m.segs.length && m.segs[cseg]!.words > 0 && loOf(target.data, toff + 1) === WireKind.Cap;
+}
+
 /** Resolve the pointer word at `seg`/`word`, which the caller has checked to be in the segment. */
 function resolveWord(
   m: Message,
@@ -974,7 +989,8 @@ function resolveWord(
     expected !== "any" &&
     !(m.copyOnly && kind === WireKind.Far && !fromFar) &&
     !(m.copyOnly && expected === "copy" && kind !== WireKind.Struct && kind !== WireKind.List) &&
-    (kind !== WireKind.Cap || expected === "copy" || expected === "struct" || expected === "list")
+    (kind !== WireKind.Cap || expected === "copy" || expected === "struct" || expected === "list") &&
+    !(expected === undefined && kind === WireKind.Far && !fromFar && farLandsOnCapability(m, lo, hi))
   ) {
     if (expected === "list" || expected === "struct") {
       readFault(m, expected, "DEPTH", nestingLimitMessage(m.depthLimit - depth), nestingLine(expected));

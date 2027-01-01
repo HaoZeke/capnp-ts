@@ -13,7 +13,9 @@
  * pad once, as C++ `copyPointer` does under `setAs`, `setStruct` and
  * `setRoot`. golden/far-pad-copy-161.txt is the output of
  * far-pad-copy-oracle.c++ linked against Cap'n Proto C++ 1.6.1, which reads
- * the same file as its input.
+ * the same file as its input. golden/far-cap-limit-copy-161.txt holds strict
+ * copies of a far or double-far capability at the nesting limit from the same
+ * oracle.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -71,6 +73,43 @@ function run(kase: string, mode: string, path: string, limit: number): string {
   return [`${kase}\t${mode}\t${path}\t${limit}\t${out}`, ...recs].join("\t");
 }
 
+/**
+ * Run the copies of a golden file in the far-pad-copy-oracle.c++ format. Returns the number of
+ * cases and the cases whose verdict, bytes or reports differ from C++.
+ */
+function copyGolden(file: string): { cases: number; wrong: string[] } {
+  const messages = new Map<string, Uint8Array>();
+  const cases: string[][] = [];
+  for (const line of readFileSync(join(golden, file), "utf8").split("\n")) {
+    const cols = line.split("\t");
+    if (cols[0] === "SETUP") messages.set(cols[1]!, new Uint8Array(Buffer.from(cols[2]!, "hex")));
+    else if (cols[0] === "CASE") cases.push(cols);
+  }
+  const wrong = cases.filter((cols) => {
+    const [, name, op, rec, nesting, limit, capTable] = cols as [string, string, string, string, string, string, string];
+    const reports: string[] = [];
+    const msg = Message.fromFlat(messages.get(name)!, {
+      traversalWords: Number(limit),
+      depthLimit: Number(nesting),
+    });
+    if (rec === "1") msg.onRecoverable = (e) => reports.push(`${e.location} ${e.description.replace(/[\t\n]/g, " ")}`);
+    if (capTable === "1") msg.capSlots = [{ tag: "cap0" }];
+    let got: string;
+    try {
+      const src = new DynamicStructReader(Holder, msg.root("struct"));
+      const mb = new MessageBuilder();
+      if (op === "root") DynamicStruct.setRoot(mb, src);
+      else initDynamicRoot(mb, Holder).set(op, src.get(op));
+      got = `OK\t${Buffer.from(mb.toFlat()).toString("hex")}`;
+    } catch {
+      got = "ERR";
+    }
+    const expected = cols[7] === "OK" ? cols.slice(7) : ["ERR", ...cols.slice(9)];
+    return [got, ...reports].join("\t") !== expected.join("\t");
+  });
+  return { cases: cases.length, wrong: wrong.map((cols) => cols.slice(1, 7).join(" ")) };
+}
+
 describe("far pointer checks charge the landing pad like C++ 1.6.1", () => {
   test("has, dynamic has and getPointerType under a traversal limit, strict and recovering", () => {
     expect(expected.length).toBe(72);
@@ -120,39 +159,16 @@ describe("far pointer checks charge the landing pad like C++ 1.6.1", () => {
   });
 
   test("recovering copies of far and double-far pointers give the C++ 1.6.1 bytes and reports", () => {
-    const messages = new Map<string, Uint8Array>();
-    const cases: string[][] = [];
-    for (const line of readFileSync(join(golden, "far-pad-copy-161.txt"), "utf8").split("\n")) {
-      const cols = line.split("\t");
-      if (cols[0] === "SETUP") messages.set(cols[1]!, new Uint8Array(Buffer.from(cols[2]!, "hex")));
-      else if (cols[0] === "CASE") cases.push(cols);
-    }
-    expect(cases.length).toBe(340);
-    const wrong = cases.filter((cols) => {
-      const [, name, op, rec, nesting, limit, capTable] = cols as [string, string, string, string, string, string, string];
-      const reports: string[] = [];
-      const msg = Message.fromFlat(messages.get(name)!, {
-        traversalWords: Number(limit),
-        depthLimit: Number(nesting),
-      });
-      if (rec === "1") msg.onRecoverable = (e) => reports.push(`${e.location} ${e.description.replace(/[\t\n]/g, " ")}`);
-      if (capTable === "1") msg.capSlots = [{ tag: "cap0" }];
-      let got: string;
-      try {
-        const src = new DynamicStructReader(Holder, msg.root("struct"));
-        const mb = new MessageBuilder();
-        if (op === "root") DynamicStruct.setRoot(mb, src);
-        else initDynamicRoot(mb, Holder).set(op, src.get(op));
-        got = `OK\t${Buffer.from(mb.toFlat()).toString("hex")}`;
-      } catch {
-        got = "ERR";
-      }
-      const expected = cols[7] === "OK" ? cols.slice(7) : ["ERR", ...cols.slice(9)];
-      return [got, ...reports].join("\t") !== expected.join("\t");
-    });
-    expect(wrong.map((cols) => cols.slice(1, 7).join(" "))).toEqual([]);
+    const { cases, wrong } = copyGolden("far-pad-copy-161.txt");
+    expect(cases).toBe(340);
+    expect(wrong).toEqual([]);
   });
 
+  test("strict copies of a far or double-far capability at the nesting limit copy it as C++ 1.6.1 does", () => {
+    const { cases, wrong } = copyGolden("far-cap-limit-copy-161.txt");
+    expect(cases).toBe(20);
+    expect(wrong).toEqual([]);
+  });
   test("a recovery handler called during a recovering copy reads as it does outside the copy", () => {
     const seg = (ws: bigint[]) => {
       const b = new Uint8Array(ws.length * 8);
