@@ -21,7 +21,7 @@ That section puts =haozeke-capnp-0.3.0.tgz= in =overrides= for =@haozeke/capnpc-
 
 * Install from a checkout
 
-This repository holds three ESM packages.
+This repository contains three ESM packages.
 Each one sets =engines.node= to 18 or newer.
 The plugin =packages/codegen/bin/capnpc-ts.mjs= starts with =#!/usr/bin/env node=, so =node= is on =PATH=.
 CI builds the packages with Bun 1.4.5.
@@ -105,14 +105,14 @@ out=$(mktemp -d)
 #+end_src
 
 The generated module exports =NOTE_DWORDS= and =NOTE_PWORDS=.
-=NOTE_DWORDS= is 1, because the =UInt32= occupies 1 data word.
-=NOTE_PWORDS= is 2, because the struct has 2 text pointers.
+=NOTE_DWORDS= is 1 for the single =UInt32= data word.
+=NOTE_PWORDS= is 2 for the two text pointers.
 It also exports =Note_setId=, =Note_setTitle=, =Note_setBody=, =Note_getId=, =Note_getTitle=, and =Note_getBody=.
 =Note_setId= writes data byte 0 with =setU32=.
 =Note_setTitle= writes pointer 0 with =setText=.
 =Note_setBody= writes pointer 1 with =setText=.
 The getters read those same slots.
-This is the module the command writes.
+The command writes the module shown next.
 
 #+begin_src typescript
 /**
@@ -226,7 +226,7 @@ The script does five steps.
 
 1. It runs =capnp compile= in a temporary directory. The plugin writes =note.ts= there.
 2. It imports that module.
-3. =new MessageBuilder()= owns the arena. =initRoot(NOTE_DWORDS, NOTE_PWORDS)= allocates the root struct, which is 1 data word and 2 pointer words.
+3. =new MessageBuilder()= allocates and manages the arena. =initRoot(NOTE_DWORDS, NOTE_PWORDS)= allocates the root struct, which is 1 data word and 2 pointer words.
 4. =Note_setId=, =Note_setTitle=, and =Note_setBody= write =7=, =Hello=, and =A short note.=
 5. =toFlat= returns a stream-framed copy. =Message.fromFlat= reads that frame. =root()= is the struct. =Note_getId=, =Note_getTitle=, and =Note_getBody= return the three values the setters wrote.
 

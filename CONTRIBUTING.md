@@ -9,7 +9,7 @@ contributor page.
 
 ## Prerequisites
 
-- [Bun](https://bun.sh/) (tests and workspace scripts) or Node ≥ 18
+- [Bun](https://bun.sh/) (tests and workspace scripts) or Node >= 18
 - Optional: [pixi](https://pixi.sh/) for the Cap'n Proto 1.6.* CLI used by
   fixture regen
 - Optional: system `capnp` on `PATH` for `scripts/gen-sample-fixtures.sh`
@@ -108,14 +108,14 @@ wrong, fix the regen script and document why in the commit message.
 
 ## Style
 
-- TypeScript strict ESM; match existing module layering
-  (`kinds` → `endian` → `pointer` → `message` → codecs)
+- TypeScript strict ESM; follow the existing module layers
+  (`kinds`, `endian`, `pointer`, `message`, then codecs)
 - Only syntax that can be removed: no parameter properties, no `enum`, no
   `namespace` with values, `import type` for types. Node 22.18 and newer then
   runs the sources as they are; the typecheck reports the rest
 - Present-tense comments only (what/why); no temporal "after the fix" notes
 - Conventional Commits for subjects: `feat:`, `fix:`, `docs:`, `test:`,
-  `refactor:`, `chore:`, …
+  `refactor:`, `chore:`, and related types
 - Do not commit secrets, machine-local paths, or agent/process narration in
   public commits or source
 

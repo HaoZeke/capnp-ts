@@ -1,6 +1,6 @@
 # Conventions for capnp-ts
 
-Towncrier keeps the changelog. Cocogitto bumps the version and makes the tag. A `v*` tag push runs `.github/workflows/release.yml`. That workflow checks that the commit is on `main` and that the version sites agree. It builds and typechecks. It runs the suite against Cap'n Proto C++ 1.6.1. It packs the npm tarballs, publishes the GitHub release, and installs it with the commands of the README. The publish job uses npm trusted publishing. It requests an Actions OpenID Connect token, installs npm 12.2.3, and runs `npm publish --provenance` for each tarball. A missing token fails the job. A rejected publish fails the job. The publisher fields are in the Release section of `docs/orgmode/contributing.org`. The job leaves the GitHub environment unset, and the npm publisher environment name stays empty.
+Towncrier keeps the changelog. Cocogitto bumps the version and makes the tag. A `v*` tag push runs `.github/workflows/release.yml`. That workflow checks that the commit is on `main` and that the version sites agree. The workflow builds and typechecks. It runs the suite against Cap'n Proto C++ 1.6.1. It packs the npm tarballs, publishes the GitHub release, and installs it with the commands of the README. The publish job uses npm trusted publishing. It requests an Actions OpenID Connect token, installs npm 12.2.3, and runs `npm publish --provenance` for each tarball. A missing token fails the job. A rejected publish fails the job. The publisher fields are in the Release section of `docs/orgmode/contributing.org`. The job leaves the GitHub environment unset, and the npm publisher environment name stays empty.
 
 ## Changelog
 
@@ -24,4 +24,4 @@ Open one issue per gap or bug class against Cap'n Proto C++ 1.6.1. Give each a r
 
 ## Files
 
-`towncrier.toml`, `cog.toml`, `docs/newsfragments/`, `scripts/release_notes.py`, `scripts/bump-version.sh`, and `scripts/sync-labels.sh` live at the repo root. The workflows are `.github/workflows/towncrier.yml`, `.github/workflows/release-prepare.yml`, and `.github/workflows/release.yml`. Issue forms and the pull request template are under `.github/`. Actions are pinned to commit SHAs.
+`towncrier.toml`, `cog.toml`, `docs/newsfragments/`, `scripts/release_notes.py`, `scripts/bump-version.sh`, and `scripts/sync-labels.sh` live at the repo root. The workflows are `.github/workflows/towncrier.yml`, `.github/workflows/release-prepare.yml`, and `.github/workflows/release.yml`. Issue forms and the pull request template are under `.github/`. Actions are pinned to commit hashes.

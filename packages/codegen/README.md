@@ -23,7 +23,7 @@ This package depends on `@haozeke/capnp`, so the consumer `package.json` puts `h
 
 ## Requirements
 
-- Node.js ≥ 18 on `PATH` for direct `capnp compile -ots` or `./packages/codegen/bin/capnpc-ts.mjs` execution (plugin shebang: `#!/usr/bin/env node`), or [Bun](https://bun.sh) via `bun run` / `bunx --no-install capnpc-ts`
+- Node.js >= 18 on `PATH` for direct `capnp compile -ots` or `./packages/codegen/bin/capnpc-ts.mjs` execution (plugin shebang: `#!/usr/bin/env node`), or [Bun](https://bun.sh) via `bun run` / `bunx --no-install capnpc-ts`
 - Cap'n Proto CLI **1.6.x** (`capnp compile`). Workspace pin: root `pixi.toml`
 
 ```console
@@ -31,7 +31,7 @@ $ pixi install          # from monorepo root
 $ pixi run -- capnp --version
 ```
 
-The modules it writes run as they are in Bun and in Node.js ≥ 22.18, which
+The modules it writes run as they are in Bun and in Node.js >= 22.18, which
 remove the types when they load a `.ts` file. Compile them for an older Node.js
 or for a browser.
 
@@ -82,7 +82,7 @@ $ cd /path/to/capnp-ts
 $ capnp compile --src-prefix=. \
     -o./packages/codegen/bin/capnpc-ts.mjs \
     schema/addressbook.capnp
-# → addressbook.ts in cwd
+# -> addressbook.ts in cwd
 ```
 
 Expected stderr:
@@ -166,17 +166,17 @@ $ ./packages/codegen/bin/capnpc-ts.mjs --stdout /tmp/addressbook.cgr.bin
 $ capnp compile --src-prefix=. \
     -o./packages/codegen/bin/capnpc-ts.mjs \
     schema/u64probe.capnp
-# → u64probe.ts with U64Probe_getId / getSigned via getU64
+# -> u64probe.ts with U64Probe_getId / getSigned via getU64
 ```
 
 ## How it works
 
-1. `capnp compile -ots` (or `-o…/capnpc-ts.mjs`) spawns this plugin with a framed CGR on stdin
+1. `capnp compile -ots` (or `-o.../capnpc-ts.mjs`) spawns this plugin with a framed CGR on stdin
    (or you pass a CGR file path offline).
 2. `plugin.ts` uses `@haozeke/capnp` `Message.fromFlat` + `walkCgr` (full Node /
    Field / Type AST; hand-offset walk remains for summary-only fallbacks).
 3. `emit.ts` writes one typed TypeScript module per requested filename
-   (`foo/bar.capnp` → `bar.ts` in cwd).
+   (`foo/bar.capnp` to `bar.ts` in cwd).
 
 ## Status (v1)
 

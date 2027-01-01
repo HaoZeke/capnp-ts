@@ -29,7 +29,7 @@ is tagged.
 **In scope:** decoding of Cap'n Proto messages (stream framing, pointer
 graphs, packed and canonical codecs), `capnpc-ts`, and `@haozeke/capnp-rpc`.
 
-**Out of scope (unless trivially fixed):** issues only in unreleased
+**Excluded (unless the fix is small):** issues only in unreleased
 experimental branches; misconfiguration of peer applications; third-party
 schema plugins unrelated to `capnpc-ts`.
 
@@ -53,7 +53,7 @@ Defensive defaults match Cap'n C++ readers, not a trust-the-peer model:
 - Segment count cap (`MAX_SEGMENTS`)
 - Bounds, kind, depth, framing, and pack failures surface as `CapnpError`
 
-Do not raise limits without a concrete need. Zero-copy views
+Do not raise limits without a measured need. Zero-copy views
 (`Message.viewFlat`) require the caller buffer to outlive the message view.
 Do not feed untrusted Cap'n streams into production without keeping those
 limits in place.

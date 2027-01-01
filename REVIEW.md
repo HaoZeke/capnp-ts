@@ -8,7 +8,7 @@ Scope: workspace unit and interop suites (`bun install`, `bun run build`,
 
 ```text
 bun run build && bun test packages/runtime packages/codegen packages/rpc
-  → runtime + codegen + rpc suites green (see `bun run test` for current counts)
+  -> runtime + codegen + rpc suites green (see `bun run test` for current counts)
 ```
 
 | Suite | Result | Notes |
@@ -17,7 +17,7 @@ bun run build && bun test packages/runtime packages/codegen packages/rpc
 | `canonical.test.ts` | PASS | CLI golden + idempotence + empty-struct |
 | `addressbook.test.ts` | PASS | fromFlat / viewFlat / serializeToFlat |
 | `message.test.ts` | PASS | Alice/Bob + double-far fixtures |
-| `builder.test.ts` | PASS | Build→serialize→decode; far / double-far; orphans; deep-copy |
+| `builder.test.ts` | PASS | Build, serialize, and decode; far / double-far; orphans; deep-copy |
 | `list-evolution.test.ts` | PASS | Upgrade/downgrade matrix (subset) |
 | `pointer.test.ts` | PASS | Struct/list/far/cap word codecs |
 | `calculator.test.ts` | PASS | Expression goldens eval + round-trip |
@@ -44,16 +44,16 @@ Cap'n C++ 1.6.1):
 
 | Check | Result |
 |-------|--------|
-| `pack(addressbook.bin) == addressbook.packed.bin` | **byte-identical** (151 B) |
-| `unpack(addressbook.packed.bin) == addressbook.bin` | **byte-identical** (288 B) |
-| `canonicalizeFlat(addressbook.bin) == addressbook.canonical.bin` | **byte-identical** (272 B) |
+| `pack(addressbook.bin) == addressbook.packed.bin` | **exact byte match** (151 B) |
+| `unpack(addressbook.packed.bin) == addressbook.bin` | **exact byte match** (288 B) |
+| `canonicalizeFlat(addressbook.bin) == addressbook.canonical.bin` | **exact byte match** (272 B) |
 | Spec pack vector `51 08 03 02 31 19 aa 01` | PASS |
 
 Pack uses the C++ 1.6.1 post-`0xff` heuristic (words with fewer than two zero
 bytes stay in the verbatim run). AddressBook covers the `bob@exam` /
 `ple.com\0` edge.
 
-## Shipped features (honest snapshot)
+## Implemented features
 
 - Wire reader: stream frame, zero-copy `viewFlat`, struct/list/far/double-far/cap
 - Multi-segment `MessageBuilder` + far/double-far alloc paths
@@ -71,24 +71,24 @@ bytes stay in the verbatim run). AddressBook covers the `bob@exam` /
   Cap'n Proto C++ 1.6.1 peer (`interop/run_rpc_interop.sh`)
 - Public kinds use const objects (`WireKind` / `PtrKind` / `ElemSize`), not
   TypeScript `const enum`
-- Pi admit harness dogfoods `Message.fromFlat` AddressBook + optional builder
+- Pi admit example dogfoods `Message.fromFlat` AddressBook + optional builder
 
 ## Tier A readiness
 
-Tier A = harness-ready: scaffold + honest parity, AddressBook decode/build,
+Tier A = release-ready baseline: scaffold + verified parity, AddressBook decode/build,
 packed + canonical CLI identity, list evolution / deep-copy / orphans,
 `capnpc-ts` v1 + u64probe, Pi/OMP example, family parity write-up.
 
-| Gate | Status | Evidence |
-|------|--------|----------|
+| Milestone | Status | Evidence |
+|-----------|--------|----------|
 | M0 scaffold + parity table + fixtures | **yes** | README parity table, fixtures script, goldens checked in |
 | M1 wire reader + AddressBook decode | **yes** | `message.test.ts`, `addressbook.test.ts` |
 | M2 builder + framing + multi-seg far | **yes** | Builder + far/double-far + orphan adopt/disown tests green |
-| M3 packed + canonical CLI identity | **yes** for AddressBook | Byte-identical 151 B packed + 272 B canonical goldens |
-| M4 list evolution + deep-copy + orphans | **mostly** | Void/Bool per encoding.html + upgrade/downgrade suite; orphans + deepCopy green |
+| M3 packed + canonical CLI identity | **yes** for AddressBook | Exact byte match on 151 B packed + 272 B canonical goldens |
+| M4 list evolution + deep-copy + orphans | **partial** | Void/Bool per encoding.html + upgrade/downgrade suite; orphans + deepCopy green |
 | M5 `capnpc-ts` v1 | **yes** | Typed emit structs/enums/unions + schema defaults; AddressBook Alice/Bob |
 | u64probe smoke | **yes** | Offline CGR fixture + generated `getU64`; no soft-skip silent pass |
-| M7 Pi/OMP harness example | **yes** | `examples/pi-admit-harness` Message API dogfood |
+| M7 Pi/OMP admit example | **yes** | `examples/pi-admit-harness` Message API dogfood |
 
 **Verdict: Tier A serialization core and RPC interop green.** Remaining limits:
 generated primitive/pointer-list element builders and cross-width demotion edges
@@ -96,14 +96,11 @@ beyond the covered suite.
 
 ## Remaining gaps (ordered by impact)
 
-1. **Generated primitive/pointer-list element builders** — composite
-   `List(Struct)` and group initializers are generated; primitive and pointer
-   lists use the runtime `Ptr` helpers.
-2. **List-evolution demotion matrix** — suite covers key shapes; not every
-   cross-width refusal C++ accepts.
-3. **Builder bytes across segments** — in one segment the bytes are those of
-   c-capnproto for the same calls. Across segments the landing pads are in
-   other places; the content and the canonical form are the same.
+| Area | Current limit |
+|------|---------------|
+| Generated primitive/pointer-list element builders | Composite `List(Struct)` and group initializers are generated; primitive and pointer lists use the runtime `Ptr` helpers. |
+| List-evolution demotion matrix | The suite covers key shapes, not every cross-width refusal C++ accepts. |
+| Builder bytes across segments | In one segment the bytes match `c-capnproto` for the same calls. Across segments the landing pads sit in other places; the content and the canonical form match. |
 
 ## Non-goals (out of `@haozeke/capnp` wire runtime)
 
@@ -121,9 +118,9 @@ bun run fixtures         # regen CLI goldens (needs capnp 1.6 via pixi)
 pixi run rpc-interop     # build + live C++ 1.6.1 RPC peer interop
 ```
 
-## Conclusion
+## Summary
 
-Runtime pack and canonical are **byte-identical** to Cap'n C++ 1.6.1 AddressBook
-goldens (`addressbook.packed.bin` 151 B, `addressbook.canonical.bin` 272 B).
+Runtime pack and canonical outputs match Cap'n C++ 1.6.1 AddressBook
+goldens byte for byte (`addressbook.packed.bin` 151 B, `addressbook.canonical.bin` 272 B).
 Reader, multi-seg builder, orphans, deep-copy, dynamic reflection, text/JSON
 codecs, `capnpc-ts` emit, and `@haozeke/capnp-rpc` live C++ interop are green.

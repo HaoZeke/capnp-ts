@@ -103,13 +103,13 @@ The same program is on the [[file:usage.org][Usage]] page.
 
 =pumpOnce()= reads 1 frame and returns false when none is waiting.
 =pumpTurns()= reads 1 frame, then schedules the next read as a microtask when more frames are waiting.
-On a socket you call =pump()= from the =data= handler, which is what the TCP sample does.
+On a socket you call =pump()= from the =data= handler, as in the TCP sample.
 
 * A TCP peer
 
 =StreamTransport= frames a byte stream.
 You pass a function that writes bytes to the peer.
-=feed= takes the next chunk, in whatever size the socket delivered.
+=feed= takes the next chunk, in whatever size the socket reads.
 =frameLength= returns the size of the frame at the start of a buffer, or 0 when the chunk is short.
 It throws when the segment table promises more than 8388608 words.
 That is the default traversal limit, 8 Mi words.
@@ -285,12 +285,12 @@ A size that is short drops the field past the end and does not throw.
 * Cancellation
 
 =ctx.allowCancellation()= opts this call in.
-You can also return ={ allowCancellation: true }= from =dispatch=.
+Returning ={ allowCancellation: true }= from =dispatch= opts in as well.
 =ctx.signal= aborts when the caller drops the call.
 =RpcPromise.release()= sends =Finish=.
 When the answer has not arrived, =releaseResultCaps= is set and the callee may cancel.
 The server then answers =Return.canceled=.
-You already dropped the promise, so that =Return= settles it with an empty payload.
+You already dropped the promise, so that =Return= resolves the promise with an empty payload.
 The connection stays up.
 A =Return.canceled= for a call you still hold aborts the connection.
 The text is =Return message falsely claims call was canceled.=
@@ -365,10 +365,10 @@ The process prints =1 canceled=.
 
 * Promises and tail calls
 
-=Client.fromPromise= queues calls until the promise settles, and delivers them in order.
+=Client.fromPromise= queues calls until the promise resolves, then dispatches them in order.
 A server that cannot yet name a capability exports it as =senderPromise= and later sends =Resolve=.
 Calls made in between stay queued and run in order.
-When the promise resolves to a capability the receiver hosts, and calls were already in flight through the sender, the receiver sends =Disembargo= and holds new calls until that message comes back.
+When the promise resolves to a capability the receiver hosts, and calls were already in flight through the sender, the receiver sends =Disembargo= and queues new calls until that message comes back.
 
 A capability written into a message is shortened to its most resolved hook first.
 A resolved promise goes out as its target.
@@ -700,7 +700,7 @@ The process prints =5=.
 
 * Level 2
 
-Level 2 in capnp-C++ is the =Persistent= interface and nothing else.
+Level 2 in capnp-C++ consists solely of the =Persistent= interface.
 =capnp/persistent.capnp= defines =Persistent= with one method, =save=.
 =PERSISTENT_INTERFACE_ID= is =0xc8cb212fcd9f5691n=.
 =PERSISTENT_SAVE_METHOD= is 0.
@@ -709,7 +709,7 @@ The owner you write is pointer 0 of the parameters.
 The SturdyRef you read is pointer 0 of the results.
 =servePersistent(inner, save)= answers =save= and forwards every other call to =inner=.
 
-There is no SturdyRef registry.
+This vat includes no SturdyRef registry.
 Restore covers only the named exports above.
 =ObsoleteSave= and =ObsoleteDelete= are answered =Unimplemented=.
 capnp-C++ 1.6.1 has the same scope: no registry, named exports through a =SturdyRefRestorer=, and =Unimplemented= for both messages.
@@ -779,8 +779,8 @@ The process prints =ref-for-alice 42=.
 * Level 3
 
 capnp-C++ 1.6.1 answers =Provide= and =Accept= with =Unimplemented=.
-This vat does both halves when the connection was constructed with a =Vat=.
-Without a =Vat= those messages are echoed as =Unimplemented=, and the sender aborts, because an echo of a level 3 message is a required-message failure.
+This vat implements both =Provide= and =Accept= when the connection has a =Vat=.
+Without a =Vat= those messages echo as =Unimplemented=, and the sender aborts; an echo of a level 3 message is a required-message failure.
 
 =sendProvide(importId, recipient, nonce)= asks the peer to hold that import for a third vat.
 =recipient= is an =Introduction=: =vineId=, =host=, and =port=.
