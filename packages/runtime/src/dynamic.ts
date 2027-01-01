@@ -2554,7 +2554,7 @@ export class DynamicListReader implements Iterable<DynamicValueReader> {
     this.ptr =
       ptr.kind !== PtrKind.List || (listWithinNesting(ptr, 2277) && ptr.checkListCompat(bits, pointers))
         ? ptr
-        : Ptr.nullPtr(ptr.msg, ptr.seg, 0, ptr.depth);
+        : markRecoveredDefault(Ptr.nullPtr(ptr.msg, ptr.seg, 0, ptr.depth));
   }
 
   static empty(schema: ListSchema): DynamicListReader {

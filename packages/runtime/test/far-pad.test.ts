@@ -35,6 +35,7 @@ import {
   initDynamicRoot,
   wpMakeCap,
   wpMakeFar,
+  wpMakeList,
   wpMakeStruct,
 } from "../src/index.ts";
 
@@ -291,5 +292,36 @@ describe("far pointer checks charge the landing pad like C++ 1.6.1", () => {
       copy(first.root);
       expect(inside).toEqual(outside);
     }
+  });
+
+  test("a recovered incompatible inner list copies as an empty list", () => {
+    const seg = (ws: bigint[]) => {
+      const b = new Uint8Array(ws.length * 8);
+      const dv = new DataView(b.buffer);
+      for (let i = 0; i < ws.length; i++) dv.setBigUint64(i * 8, ws[i]!, true);
+      return b;
+    };
+    // Holder (0 data, 14 ptrs): ptr 10 = ll (List(List(UInt8))), element 0 is a 0-element List(Pointer) (incompatible).
+    const words = [wpMakeStruct(0, 0, 14), ...Array<bigint>(14).fill(0n), wpMakeList(0, 6, 0)];
+    words[1 + 10] = wpMakeList(3, 6, 1);
+    const msg = Message.fromSegments([seg(words)], { traversalWords: 1000, depthLimit: 64 });
+    const reports: string[] = [];
+    msg.onRecoverable = (e) => reports.push(e.location);
+    const elem0 = new DynamicStructReader(Holder, msg.root("struct")).get("ll").asList().get(0);
+    expect(reports).toContain("capnp/layout.c++:2424");
+    expect(elem0.asList().size()).toBe(0);
+
+    const out = new MessageBuilder();
+    const dst = initDynamicRoot(out, Holder);
+    dst.set("l", elem0);
+    dst.init("ll", 1).asList().set(0, elem0);
+    dst.set("a", elem0);
+
+    const root = Message.fromFlat(out.toFlat()).root("struct");
+    expect(root.isNullP(1)).toBe(false);
+    expect(root.readListPointer(1).count).toBe(0);
+    expect(root.readListPointer(10).listGetPointerElement(0, "list").kind).toBe(PtrKind.List);
+    expect(root.isNullP(6)).toBe(false);
+    expect(root.readListPointer(6).count).toBe(0);
   });
 });
