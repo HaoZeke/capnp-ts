@@ -27,6 +27,7 @@ html_extra_path = [
     "llms.txt",
     "robots.txt",
     "_headers",
+    "_routes.json",
     "404.html",
     "capnp-ts-badge.svg",
     "capnp-ts-badge-light.svg",
@@ -361,13 +362,24 @@ def _write_discovery_artifacts(app, exception):
         encoding="utf-8",
     )
 
-    security_txt = (
-        "Contact: mailto:security@rgoswami.me\n"
-        "Contact: https://github.com/HaoZeke/capnp-ts/security/advisories/new\n"
-        f"Canonical: {base_url}/.well-known/security.txt\n"
-        "Expires: 2027-12-31T23:59:59.000Z\n"
-        "Preferred-Languages: en\n"
-    )
+    security_txt = """-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+Contact: mailto:security@rgoswami.me
+Contact: https://github.com/HaoZeke/capnp-ts/security/advisories/new
+Expires: 2027-12-31T23:59:59.000Z
+Encryption: openpgp4fpr:74b1f67d8e43a94a755407689ccce36402cb49a6
+Preferred-Languages: en
+Canonical: https://capnp-ts.rgoswami.me/.well-known/security.txt
+
+-----BEGIN PGP SIGNATURE-----
+
+iHUEARYKAB0WIQTLWnIjE7Jxfx+YNxaG0nKo6W94UwUCazcQnwAKCRCG0nKo6W94
+U/U7AP49Jhma7sIb/TpptrZ6WGNXZwL+3EpALmmjKWqrYD9NXAD/ZEYuWloQTySA
+7oCrpJ3SsUZ21oQQIHX1Bf3cxf9PdwU=
+=ucmZ
+-----END PGP SIGNATURE-----
+"""
     (well_known_root / "security.txt").write_text(security_txt, encoding="utf-8")
 
 

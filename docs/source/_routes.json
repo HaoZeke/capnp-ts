@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "include": ["/*"],
+  "exclude": [
+    "/_static/*",
+    "/_images/*",
+    "/_sources/*",
+    "/_downloads/*",
+    "/objects.inv",
+    "/searchindex.js",
+    "/*.svg",
+    "/*.png",
+    "/*.jpg",
+    "/*.webp",
+    "/*.ico",
+    "/*.css",
+    "/*.js",
+    "/*.woff2",
+    "/*.json",
+    "/*.md",
+    "/*.txt",
+    "/*.xml",
+    "/*.cff",
+    "/.well-known/security.txt",
+    "/.well-known/api-catalog",
+    "/.well-known/agent-skills/*"
+  ]
+}
