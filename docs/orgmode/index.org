@@ -154,9 +154,9 @@ and =which= discriminants for unions. UInt64 and Int64 fields route through
 
 * Goldens
 
-=packages/runtime/test/golden/= holds frames written by the upstream =capnp=
+=packages/runtime/test/golden/= stores frames written by the upstream =capnp=
 CLI, not by this runtime. =scripts/gen-sample-fixtures.sh --check=
-regenerates them and fails if a byte moved, which is what makes them
+regenerates them and fails if a byte moved; that check establishes
 evidence of upstream parity rather than a record of our own output. CI runs
 that check.
 

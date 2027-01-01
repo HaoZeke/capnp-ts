@@ -14,7 +14,7 @@
                                  capnpc-ts (codegen)
 #+end_example
 
-=kinds= holds constants, traversal/depth defaults, and errors. =endian= is LE
+=kinds= defines constants, traversal/depth defaults, and errors. =endian= is LE
 scalar load/store (=bigint= for 64-bit). =pointer= is pure bit ops on 64-bit
 words (encoding.html). =halves= does the same on the two 32-bit halves of a
 word, which readers and builders use, so that following or writing a pointer
@@ -80,7 +80,7 @@ An empty text still has its NUL, and an empty list of structs still has its tag,
 An object larger than the free space of the last segment goes into a new segment.
 A pointer into another segment needs a landing pad.
 =MessageBuilder= puts the pad behind the object, or into a segment of its own when there is no room.
-=c-capnproto= puts it in front of the object, so messages with several segments have different bytes.
+=c-capnproto= puts it in front of the object, so messages with multiple segments have different bytes.
 Their content and their canonical form are the same.
 
 =capn_new_list= of =c-capnproto= picks the encoding by the size of an element.
@@ -106,7 +106,7 @@ Parentheses and brackets share 1 counter.
 - RPC is the separate package =@haozeke/capnp-rpc=. The RPC page lists its coverage.
 - A libcapnp or node-capnp binding is outside this tree.
 - Cap'n Web is a separate protocol.
-- Builder bytes for a message with several segments differ by landing-pad placement. The canonical bytes stay the parity bar.
+- Builder bytes for a message with multiple segments differ by landing-pad placement. The canonical bytes stay the parity bar.
 
 * Family
 

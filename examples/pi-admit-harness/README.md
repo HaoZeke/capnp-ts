@@ -1,11 +1,11 @@
-# Pi / OMP admit harness (`@haozeke/capnp`)
+# Pi / OMP admit example (`@haozeke/capnp`)
 
 Standalone **admit (prepare)** example: load a Cap'n Proto stream-framed
 message with `Message.fromFlat`, inspect segments, and surface decoded fields
 without a native addon.
 
-This is **not** a full Oh My Pi / OMP extension. It is pure ESM meant to run
-under Bun or Node ≥ 18, including the Bun strip loader used by OMP extensions
+This example is **not** a full Oh My Pi / OMP extension. It is pure ESM meant to run
+under Bun or Node >= 18, including the Bun strip loader used by OMP extensions
 under `pi_env`.
 
 ## Why pure TS
@@ -47,7 +47,7 @@ Override the path:
 CAPNP_ADMIT_BIN=/path/to/message.bin bun examples/pi-admit-harness/admit-harness.ts
 ```
 
-Force a tiny builder-encoded Text root (no golden file):
+Force a minimal builder-encoded Text root (no golden file):
 
 ```bash
 CAPNP_ADMIT_TINY=1 bun examples/pi-admit-harness/admit-harness.ts
@@ -72,7 +72,7 @@ Bun (import works from `examples/pi-admit-harness/` and from repo-root
 `bun examples/pi-admit-harness/admit-harness.ts`).
 
 **Do not** add `@oh-my-pi/*` here unless that package is installed in the
-environment you ship to. The harness stays free of OMP packages so CI and
+target deployment environment. The example stays free of OMP packages so CI and
 laptop clones without `pi_env` still run.
 
 ## How an OMP extension would wrap this
@@ -121,7 +121,7 @@ export default function (pi: ExtensionAPI) {
 
 Admit-only means: `Message.fromFlat` / `Message.viewFlat` + schema field
 access via pointer offsets. RPC, packed transport, and capability tables are
-out of scope for this harness (packed helpers exist on `@haozeke/capnp` if the
+excluded from this example (packed helpers exist on `@haozeke/capnp` if the
 extension needs them later).
 
 ## Decode path (Message + generated getters)
@@ -147,7 +147,7 @@ Person_getEmail(alice); // "alice@example.com"
 `schema/addressbook.capnp`. Admit uses `Message.fromFlat` / `Message.viewFlat`
 and the generated `AddressBook_*` / `Person_*` helpers (no hand frame scan).
 
-## Schema compile for harness messages
+## Schema compile for admit messages
 
 Regenerate the checked-in module when the schema changes:
 

@@ -19,12 +19,12 @@ The v0.1.0 release publishes one, and so does each later release except v0.1.1.
 [From a GitHub checkout](../../README.md#from-a-github-checkout) packs and installs this tree locally.
 That section runs `bun install`, `bun run build`, and `bun pm pack`, then `npm install` of `haozeke-capnp-0.3.0.tgz` in another directory.
 
-Node ≥ 18 or Bun. Pure ESM; no native addon.
+Node >= 18 or Bun. Pure ESM; no native addon.
 
 Package exports resolve compiled ESM and `.d.ts` declarations from `dist/`
 (built with `bun run build` / `tsup`).
 
-## Public surface
+## Public API
 
 Import from the package root:
 
@@ -45,17 +45,17 @@ import {
 
 Subpath entry points (same modules):
 
-- `@haozeke/capnp/packed` — `pack` / `unpack`
-- `@haozeke/capnp/canonical` — `canonicalize` / `canonicalizeFlat`
+- `@haozeke/capnp/packed`: `pack` / `unpack`
+- `@haozeke/capnp/canonical`: `canonicalize` / `canonicalizeFlat`
 - `@haozeke/capnp/schema`: `SchemaLoader`, `StructSchema`, `EnumSchema`, `InterfaceSchema`, `ConstSchema`, `AnnotationSchema`, `ListSchema`, `Type`
 - `@haozeke/capnp/dynamic`: `DynamicStruct`, `DynamicList`, `DynamicEnum`, `DynamicCapability`, `DynamicValue`, `DynamicOrphan`
 - `@haozeke/capnp/text`: `TextCodec`, `prettyPrint`, `stringify`, `encodeText`, `encodeTextBytes`, `decodeText`, `decodeTextBytes`, `splitTextMessages`
 - `@haozeke/capnp/json`: `JsonCodec`, `encodeJson`, `encodeJsonBytes`, `decodeJson`, `splitJsonMessages`
 - `@haozeke/capnp/cli`: `runCli`, `convertStream`, `evaluateSchemaPath` (CLI binary `capnp-ts`: `encode`, `decode`, `convert`, `eval`)
 
-Layers: `kinds` → `endian` → `pointer` → `message` / `builder` →
-(`serialize` | `packed` | `canonical` | `schema` → `dynamic` → `text` / `json` → `cli`). Codegen lives in
-`@haozeke/capnpc-ts`.
+Module layers start from `kinds`, `endian`, `pointer`, and `message` / `builder`,
+then build `serialize`, `packed`, `canonical`, and `schema` (feeding `dynamic`,
+`text` / `json`, and `cli`). Codegen lives in `@haozeke/capnpc-ts`.
 
 ## Tests
 
