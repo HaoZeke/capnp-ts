@@ -28,6 +28,13 @@ export class Ptr {
 }
 export const PtrKind = { Null: 0, Struct: 1, List: 2, Cap: 3 };
 export class Orphan {}
+export class AnyPointerReader {
+  constructor(_parent: Ptr, _index: number) {}
+}
+export class CapabilityReader {}
+export function readCapability(_parent: Ptr, _index: number): CapabilityReader {
+  return new CapabilityReader();
+}
 export class StructBuilder {
   isNullP(_index: number): boolean { return true; }
   getU16(_byte: number, _dflt?: number): number { return 0; }

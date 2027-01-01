@@ -7,7 +7,7 @@
  */
 
 import { MessageBuilder, type StructBuilder } from "./builder.ts";
-import { CapnpError, ElemSize, PtrKind, assertCapnp } from "./kinds.ts";
+import { CapnpError, ElemSize, PtrKind, WORD_BYTES, assertCapnp } from "./kinds.ts";
 import { Message, Ptr } from "./message.ts";
 
 export const SchemaNodeKind = {
@@ -216,6 +216,8 @@ interface RawFieldRecord {
   readonly codeOrder: number;
   readonly discriminantValue: number;
   readonly kind: "slot" | "group";
+  /** A `which` past group, read as a slot; reload checks skip it as C++ does. */
+  readonly unknownKind: boolean;
   readonly offset: number;
   readonly typePtr: Ptr | null;
   readonly groupTypeId: bigint;
@@ -480,6 +482,7 @@ function decodeRawNode(n: Ptr): RawNodeRecord {
           codeOrder: f.getU16(0),
           discriminantValue,
           kind: "group",
+          unknownKind: false,
           offset: 0,
           typePtr: null,
           groupTypeId: f.getU64(16),
@@ -498,6 +501,7 @@ function decodeRawNode(n: Ptr): RawNodeRecord {
           codeOrder: f.getU16(0),
           discriminantValue,
           kind: "slot",
+          unknownKind: fWhich > 1,
           offset: f.getU32(4) >>> 0,
           typePtr: f.getP(2, expect),
           groupTypeId: 0n,
@@ -722,7 +726,7 @@ const uncheckedViews = new WeakMap<Message, Message>();
 
 /** The node over its segments with no nesting or traversal limit, as C++ reads its copy. */
 function uncheckedNode(node: Ptr): Ptr {
-  if (node.bodyByte !== 0 || node.dataBits !== 0) return node;
+  if (node.bodyByte !== 0 || node.dataBits !== 0) return widenedNode(node);
   let view = uncheckedViews.get(node.msg);
   if (!view) {
     view = Message.fromSegments(
@@ -736,6 +740,18 @@ function uncheckedNode(node: Ptr): Ptr {
     uncheckedViews.set(node.msg, view);
   }
   return Ptr.struct(view, node.seg, node.word, node.dwords, node.pwords, -1);
+}
+
+/**
+ * A sub-word node (an element of a data list) in a one-word data section
+ * holding its bits, as C++ `copyStruct` widens it.
+ */
+function widenedNode(node: Ptr): Ptr {
+  const data = new Uint8Array(WORD_BYTES);
+  const at = node.word * WORD_BYTES + node.bodyByte;
+  data.set(node.msg.segs[node.seg]!.data.subarray(at, at + node.dataBits / 8));
+  const view = Message.fromSegments([{ data, words: 1 }], { segmentLimit: 1 });
+  return Ptr.struct(view, 0, 0, 1, 0, -1);
 }
 
 /** Copy a decoded node onto the record Schema objects already reference. */
@@ -2758,6 +2774,7 @@ class SchemaCompat {
         `expected discriminant == replacementDiscriminant [${disc} == ${replacementDisc}]; Field discriminant changed.`,
       );
     }
+    if (field.unknownKind || replacement.unknownKind) return;
     if (field.kind === "slot") {
       if (replacement.kind === "slot") {
         this.checkType(field.typePtr, replacement.typePtr, false);
@@ -2972,6 +2989,22 @@ function placeholderNode(
   node.setText(0, name);
   node.setU16(12, NODE_WHICH_BY_TAG.indexOf(which));
   fill?.(node);
+  return Message.fromFlat(builder.toFlat()).root();
+}
+
+const STREAM_RESULT_ID = 0x995f9a3377c0b16en;
+
+/** The node C++ 1.6.1 compiles into `capnp::StreamResult`, from `capnp/stream.capnp`. */
+function streamResultNode(): Ptr {
+  const builder = new MessageBuilder();
+  const node = builder.initRoot(6, 6);
+  node.setU64(0, STREAM_RESULT_ID);
+  node.setText(0, "capnp/stream.capnp:StreamResult");
+  node.setU32(8, 19);
+  node.setU16(12, NODE_WHICH_BY_TAG.indexOf("struct"));
+  node.setU64(16, 0x86c366a91393f3f8n);
+  node.setU16(26, ElemSize.Composite);
+  node.initList(1, 0, 1, 1);
   return Message.fromFlat(builder.toFlat()).root();
 }
 
@@ -3272,6 +3305,11 @@ export class SchemaLoader {
       },
       (id, which) => {
         if (this.rawNodes.has(id)) return;
+        // C++ `makeDep` loads the native StreamResult for a dependency on it.
+        if (id === STREAM_RESULT_ID && which === "struct") {
+          this.ingest(streamResultNode(), false);
+          return;
+        }
         this.ingest(
           placeholderNode(id, `(unknown type used by ${raw.displayName})`, which),
           true,

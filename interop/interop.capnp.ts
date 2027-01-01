@@ -9,6 +9,7 @@
  */
 
 import type { Orphan as __capnp_Orphan, Ptr, StructBuilder } from "@haozeke/capnp";
+import { CapabilityReader as __capnp_CapabilityReader, readCapability as __capnp_readCapability } from "@haozeke/capnp";
 import * as __capnp_b8630836983feed7 from "./persistent.ts";
 
 export const __capnpcTsMeta = {
@@ -105,6 +106,10 @@ export function Echo_makeCounter_Results_getCounter(ptr: Ptr): Counter_Capabilit
   return ptr.getP(0) as Counter_Capability;
 }
 
+export function Echo_makeCounter_Results_getCounterReader(ptr: Ptr): __capnp_CapabilityReader {
+  return __capnp_readCapability(ptr, 0);
+}
+
 export function Echo_makeCounter_Results_setCounter(ptr: StructBuilder, value: Counter_Capability): void {
   ptr.setP(0, value);
 }
@@ -139,6 +144,10 @@ export type Echo_makePromise_Results_Builder = StructBuilder;
 
 export function Echo_makePromise_Results_getCounter(ptr: Ptr): Counter_Capability {
   return ptr.getP(0) as Counter_Capability;
+}
+
+export function Echo_makePromise_Results_getCounterReader(ptr: Ptr): __capnp_CapabilityReader {
+  return __capnp_readCapability(ptr, 0);
 }
 
 export function Echo_makePromise_Results_setCounter(ptr: StructBuilder, value: Counter_Capability): void {
@@ -265,6 +274,10 @@ export function Echo_callBack_Params_getCap(ptr: Ptr): Counter_Capability {
   return ptr.getP(0) as Counter_Capability;
 }
 
+export function Echo_callBack_Params_getCapReader(ptr: Ptr): __capnp_CapabilityReader {
+  return __capnp_readCapability(ptr, 0);
+}
+
 export function Echo_callBack_Params_setCap(ptr: StructBuilder, value: Counter_Capability): void {
   ptr.setP(0, value);
 }
@@ -317,6 +330,10 @@ export function Echo_echoCap_Params_getCap(ptr: Ptr): Counter_Capability {
   return ptr.getP(0) as Counter_Capability;
 }
 
+export function Echo_echoCap_Params_getCapReader(ptr: Ptr): __capnp_CapabilityReader {
+  return __capnp_readCapability(ptr, 0);
+}
+
 export function Echo_echoCap_Params_setCap(ptr: StructBuilder, value: Counter_Capability): void {
   ptr.setP(0, value);
 }
@@ -343,6 +360,10 @@ export type Echo_echoCap_Results_Builder = StructBuilder;
 
 export function Echo_echoCap_Results_getCap(ptr: Ptr): Counter_Capability {
   return ptr.getP(0) as Counter_Capability;
+}
+
+export function Echo_echoCap_Results_getCapReader(ptr: Ptr): __capnp_CapabilityReader {
+  return __capnp_readCapability(ptr, 0);
 }
 
 export function Echo_echoCap_Results_setCap(ptr: StructBuilder, value: Counter_Capability): void {
@@ -397,6 +418,10 @@ export function Echo_brokenCap_Results_getCap(ptr: Ptr): Counter_Capability {
   return ptr.getP(0) as Counter_Capability;
 }
 
+export function Echo_brokenCap_Results_getCapReader(ptr: Ptr): __capnp_CapabilityReader {
+  return __capnp_readCapability(ptr, 0);
+}
+
 export function Echo_brokenCap_Results_setCap(ptr: StructBuilder, value: Counter_Capability): void {
   ptr.setP(0, value);
 }
@@ -423,6 +448,10 @@ export type Echo_hold_Params_Builder = StructBuilder;
 
 export function Echo_hold_Params_getCap(ptr: Ptr): Counter_Capability {
   return ptr.getP(0) as Counter_Capability;
+}
+
+export function Echo_hold_Params_getCapReader(ptr: Ptr): __capnp_CapabilityReader {
+  return __capnp_readCapability(ptr, 0);
 }
 
 export function Echo_hold_Params_setCap(ptr: StructBuilder, value: Counter_Capability): void {
@@ -499,6 +528,10 @@ export type Echo_promiseOfHeld_Results_Builder = StructBuilder;
 
 export function Echo_promiseOfHeld_Results_getCap(ptr: Ptr): Counter_Capability {
   return ptr.getP(0) as Counter_Capability;
+}
+
+export function Echo_promiseOfHeld_Results_getCapReader(ptr: Ptr): __capnp_CapabilityReader {
+  return __capnp_readCapability(ptr, 0);
 }
 
 export function Echo_promiseOfHeld_Results_setCap(ptr: StructBuilder, value: Counter_Capability): void {
@@ -601,6 +634,10 @@ export function Echo_openSink_Results_getSink(ptr: Ptr): Sink_Capability {
   return ptr.getP(0) as Sink_Capability;
 }
 
+export function Echo_openSink_Results_getSinkReader(ptr: Ptr): __capnp_CapabilityReader {
+  return __capnp_readCapability(ptr, 0);
+}
+
 export function Echo_openSink_Results_setSink(ptr: StructBuilder, value: Sink_Capability): void {
   ptr.setP(0, value);
 }
@@ -635,6 +672,10 @@ export type Echo_openKeep_Results_Builder = StructBuilder;
 
 export function Echo_openKeep_Results_getKeep(ptr: Ptr): Keep_Capability {
   return ptr.getP(0) as Keep_Capability;
+}
+
+export function Echo_openKeep_Results_getKeepReader(ptr: Ptr): __capnp_CapabilityReader {
+  return __capnp_readCapability(ptr, 0);
 }
 
 export function Echo_openKeep_Results_setKeep(ptr: StructBuilder, value: Keep_Capability): void {

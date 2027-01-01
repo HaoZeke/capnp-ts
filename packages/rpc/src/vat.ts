@@ -1475,7 +1475,7 @@ export class RpcConnection implements RemoteHost {
     if (r?.state !== "ok") return -1;
     const content =
       pointerIndex === undefined ? r.value.content : r.value.content.getP(pointerIndex);
-    if (content.kind !== PtrKind.Cap) return -1;
+    if (content.kind !== PtrKind.Cap || content.isFarCapability) return -1;
     const hook = r.value.caps[content.count];
     if (hook === undefined) return -1;
     const inner = innermost(hook);

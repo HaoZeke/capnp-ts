@@ -55,7 +55,7 @@ side() {
 }
 
 LIST=("$@")
-[ ${#LIST[@]} -gt 0 ] || LIST=(return-none return-out-of-range return-non-cap return-echo-param return-after-finish)
+[ ${#LIST[@]} -gt 0 ] || LIST=(return-none return-out-of-range return-non-cap return-far-cap return-double-far-cap return-echo-param return-after-finish)
 FAIL=0
 for s in "${LIST[@]}"; do
   C=$(side "$s" "$PEER" client)

@@ -11,6 +11,7 @@ export * from "./pointer.ts";
 export * from "./message.ts";
 export * from "./list-evolution.ts";
 export * from "./list-view.ts";
+export { AnyPointerReader, CapabilityReader, ListReader, readCapability } from "./readers.ts";
 export * from "./serialize.ts";
 export * from "./packed.ts";
 export * from "./canonical.ts";

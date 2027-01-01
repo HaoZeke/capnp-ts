@@ -129,6 +129,24 @@ The list is opened with the element size of the schema, so a list of a different
 A loop over an element reader such as =AddressBook_getPeopleAt(book, i)= follows the pointer of the list once, and its words count once towards the traversal limit.
 C++ counts the words of the list on each =getXs()=, so a loop that calls =getXs()[i]= over a very long =List(Void)= can reach the C++ limit where the generated reader does not.
 
+=T_getXsReader(ptr)= returns a =ListReader=, the typed list that C++ =getXs()= returns.
+It opens the list once, and =length=, =get(i)= and iteration read from that one list.
+With =onRecoverable= set, a list of another element size is reported once for the reader and the reader holds the default, as one C++ =List<T>::Reader= does.
+=T_getXsAt= opens the list on each call, as =getXs()[i]= does in C++, so a loop over it reports the same mismatch once per call.
+The elements of a =ListReader= are typed.
+A nested list element is a =ListReader= of its own, opened with the element size of the schema, and =T_getXsAtReader(ptr, i)= returns element =i=.
+=List(Text)= and a nested list of Text also get =T_getXsBytesReader= and =T_getXsAtBytesReader=, whose Text elements are bytes.
+A =List(Interface)= or =List(Capability)= element is a =CapabilityReader=, read as C++ =readCapabilityPointer= reads it.
+A null pointer gives =isNull=, a capability gives its cap table =index=, and a pointer that is not a capability, or a capability missing from the cap table, throws.
+With =onRecoverable= set, that pointer is reported and gives a =CapabilityReader= with a null =index= and the error in =broken=, like the broken capability of C++.
+An interface or =Capability= field gets =T_getXReader(ptr)= with the same result.
+A =List(AnyPointer)= element is an =AnyPointerReader=, as is the result of =T_getXReader(ptr)= for any other AnyPointer field or a generic field.
+Like C++ =AnyPointer::Reader=, it reads nothing when it is made.
+=getPointerType()= and =isNull()= follow far pointers without reading the target.
+=getAsStruct()=, =getAsList(elementSize)=, =getAsText()=, =getAsData()= and =targetSize()= read the target with the checks of C++ =getAs<T>()= and =targetSize()=.
+=getAsList= of a byte list past the nesting limit fails as C++ =getAs<List<UInt8>>()= does, while =getAsText= and =getAsData= read it.
+=T_getXs=, =T_getXsAt= and the =getX= of an interface or AnyPointer field return what they did before.
+
 Each list field also gets the builder accessors that C++ 1.6.1 generates.
 For a field =xs= of struct =T=, =T_initXs(b, n)= allocates a list of =n= elements and =T_getXsBuilder(b)= opens the list that is there.
 Both return a =ListBuilder= with =size()=, typed getters and setters such as =getI32= and =setI32=, =setText=, =setData=, =initList= for a nested list and =getStruct= for a struct element.
@@ -151,15 +169,19 @@ Root_getIntsBuilder(root).setI32(0, 9);
 A schema can already use the name of one of these accessors.
 A field =xsBuilder= has the getter =T_getXsBuilder=, and a const =initXs= inside =T= is =T_initXs=.
 Those older names stay as they are.
-The added accessor, which is =hasX=, =disownX=, =adoptX=, =initX= of a list that is not a struct list, =getXBuilder=, =getXBuilderAt=, =getXBytes=, =getXAtBytes=, =getXLen= or =getXAt= of a list other than a struct, Text, nested or interface list, or the =_BYTES= of a Text const, then takes its name with =_= appended until no other declaration in the module has it, as =T_getXsBuilder_=.
+The added accessor, which is =hasX=, =disownX=, =adoptX=, =initX= of a list that is not a struct list, =getXBuilder=, =getXBuilderAt=, =getXBytes=, =getXAtBytes=, =getXReader=, =getXAtReader=, =getXBytesReader=, =getXAtBytesReader=, =getXLen= or =getXAt= of a list other than a struct, Text, nested or interface list, or the =_BYTES= of a Text const, then takes its name with =_= appended until no other declaration in the module has it, as =T_getXsBuilder_=.
 capnpc-c++ appends =_= in the same way to a name that is a C++ keyword.
 C++ has no rule for the other cases: its accessors are class members, so =getXsBuilder()= and =getXs()= on =T::Builder= never meet.
-Generated modules import the runtime types =Orphan=, =ElemSize= and =ListBuilder= as =__capnp_Orphan=, =__capnp_ElemSize= and =__capnp_ListBuilder=, so a top-level enum or struct with one of those names keeps its name.
+Generated modules import the runtime exports =Orphan=, =ElemSize=, =ListBuilder=, =ListReader=, =AnyPointerReader=, =CapabilityReader= and =readCapability= with a =__capnp_= prefix, as =__capnp_Orphan=, so a top-level enum or struct with one of those names keeps its name.
 A Cap'n Proto name cannot contain =_=, so no schema declares those names.
 Generated code also uses the globals =Array=, =BigInt=, =Error=, =Infinity=, =NaN=, =Object=, =Uint8Array= and =undefined=.
 A top-level enum, union struct or const, or a type parameter, can have one of those names.
 The module then declares =__capnp_Array= or the like from =globalThis= and uses it in place of the global.
 Modules of other schemas keep their exact output.
+The same holds for the runtime exports =Ptr=, =StructBuilder=, =PtrKind= and =Message= (imported as =CapnpMessage=): a module whose schema declares one of those names, or a type parameter named =Ptr= or =StructBuilder=, imports it as =__capnp_Ptr=, =__capnp_StructBuilder=, =__capnp_PtrKind= or =__capnp_Message=.
+A module that needs them declares the types =CapnpAnyPointer=, =CapnpAnyStruct=, =CapnpAnyList=, =CapnpCapability=, =CapnpBranded=, =CapnpText=, =CapnpData= and =CapnpList= for AnyPointer and brand parameters.
+When the schema declares one of those names, as a top-level enum, union struct or const or as a type parameter, the module declares that type as =__capnp_CapnpAnyPointer= or the like.
+A const named with a word that a module cannot declare, such as =class=, =new=, =default=, =await= or =eval=, is exported with =_= appended, as =class_=, as capnpc-c++ does for a name that is a C++ keyword.
 A nested enum or a nested struct with a union named =Builder= or =Ptr= declares the type =T_Builder= or =T_Ptr= itself, so the struct aliases are then =T_Builder_= and =T_Ptr_=.
 capnpc-c++ 1.6.1 output for a nested node named =Builder= does not compile.
 

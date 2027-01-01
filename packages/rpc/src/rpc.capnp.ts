@@ -9,7 +9,7 @@
  */
 
 import type { Orphan as __capnp_Orphan, Ptr, StructBuilder } from "@haozeke/capnp";
-import { ElemSize as __capnp_ElemSize, ListBuilder as __capnp_ListBuilder } from "@haozeke/capnp";
+import { ElemSize as __capnp_ElemSize, ListBuilder as __capnp_ListBuilder, ListReader as __capnp_ListReader, AnyPointerReader as __capnp_AnyPointerReader } from "@haozeke/capnp";
 
 export const __capnpcTsMeta = {
   schemaPath: "rpc.capnp",
@@ -265,6 +265,10 @@ export function Message_getObsoleteSave(ptr: Ptr): CapnpAnyPointer {
   return ptr.getAnyPointer(0) as CapnpAnyPointer;
 }
 
+export function Message_getObsoleteSaveReader(ptr: Ptr): __capnp_AnyPointerReader {
+  return new __capnp_AnyPointerReader(ptr, 0);
+}
+
 export function Message_setObsoleteSave(ptr: StructBuilder, value: CapnpAnyPointer): void {
   ptr.setU16(0, 7);
   ptr.setP(0, value);
@@ -314,6 +318,10 @@ export function Message_adoptBootstrap(ptr: StructBuilder, value: __capnp_Orphan
 
 export function Message_getObsoleteDelete(ptr: Ptr): CapnpAnyPointer {
   return ptr.getAnyPointer(0) as CapnpAnyPointer;
+}
+
+export function Message_getObsoleteDeleteReader(ptr: Ptr): __capnp_AnyPointerReader {
+  return new __capnp_AnyPointerReader(ptr, 0);
 }
 
 export function Message_setObsoleteDelete(ptr: StructBuilder, value: CapnpAnyPointer): void {
@@ -761,6 +769,10 @@ export function Return_getAcceptFromThirdParty(ptr: Ptr): CapnpAnyPointer {
   return ptr.getAnyPointer(0) as CapnpAnyPointer;
 }
 
+export function Return_getAcceptFromThirdPartyReader(ptr: Ptr): __capnp_AnyPointerReader {
+  return new __capnp_AnyPointerReader(ptr, 0);
+}
+
 export function Return_setAcceptFromThirdParty(ptr: StructBuilder, value: CapnpAnyPointer): void {
   ptr.setU16(6, 5);
   ptr.setP(0, value);
@@ -946,6 +958,10 @@ export function Bootstrap_getDeprecatedObjectId(ptr: Ptr): CapnpAnyPointer {
   return ptr.getAnyPointer(0) as CapnpAnyPointer;
 }
 
+export function Bootstrap_getDeprecatedObjectIdReader(ptr: Ptr): __capnp_AnyPointerReader {
+  return new __capnp_AnyPointerReader(ptr, 0);
+}
+
 export function Bootstrap_setDeprecatedObjectId(ptr: StructBuilder, value: CapnpAnyPointer): void {
   ptr.setP(0, value);
 }
@@ -1006,6 +1022,10 @@ export function Provide_getRecipient(ptr: Ptr): CapnpAnyPointer {
   return ptr.getAnyPointer(1) as CapnpAnyPointer;
 }
 
+export function Provide_getRecipientReader(ptr: Ptr): __capnp_AnyPointerReader {
+  return new __capnp_AnyPointerReader(ptr, 1);
+}
+
 export function Provide_setRecipient(ptr: StructBuilder, value: CapnpAnyPointer): void {
   ptr.setP(1, value);
 }
@@ -1040,6 +1060,10 @@ export function Accept_setQuestionId(ptr: StructBuilder, value: number, dflt = 0
 
 export function Accept_getProvision(ptr: Ptr): CapnpAnyPointer {
   return ptr.getAnyPointer(0) as CapnpAnyPointer;
+}
+
+export function Accept_getProvisionReader(ptr: Ptr): __capnp_AnyPointerReader {
+  return new __capnp_AnyPointerReader(ptr, 0);
 }
 
 export function Accept_setProvision(ptr: StructBuilder, value: CapnpAnyPointer): void {
@@ -1108,6 +1132,10 @@ export function Join_adoptTarget(ptr: StructBuilder, value: __capnp_Orphan): voi
 
 export function Join_getKeyPart(ptr: Ptr): CapnpAnyPointer {
   return ptr.getAnyPointer(1) as CapnpAnyPointer;
+}
+
+export function Join_getKeyPartReader(ptr: Ptr): __capnp_AnyPointerReader {
+  return new __capnp_AnyPointerReader(ptr, 1);
 }
 
 export function Join_setKeyPart(ptr: StructBuilder, value: CapnpAnyPointer): void {
@@ -1202,6 +1230,10 @@ export function Call_sendResultsTo_getThirdParty(ptr: Ptr): CapnpAnyPointer {
   return ptr.getAnyPointer(2) as CapnpAnyPointer;
 }
 
+export function Call_sendResultsTo_getThirdPartyReader(ptr: Ptr): __capnp_AnyPointerReader {
+  return new __capnp_AnyPointerReader(ptr, 2);
+}
+
 export function Call_sendResultsTo_setThirdParty(ptr: StructBuilder, value: CapnpAnyPointer): void {
   ptr.setU16(6, 2);
   ptr.setP(2, value);
@@ -1288,6 +1320,10 @@ export function Payload_getContent(ptr: Ptr): CapnpAnyPointer {
   return ptr.getAnyPointer(0) as CapnpAnyPointer;
 }
 
+export function Payload_getContentReader(ptr: Ptr): __capnp_AnyPointerReader {
+  return new __capnp_AnyPointerReader(ptr, 0);
+}
+
 export function Payload_setContent(ptr: StructBuilder, value: CapnpAnyPointer): void {
   ptr.setP(0, value);
 }
@@ -1314,6 +1350,10 @@ export function Payload_getCapTableLen(ptr: Ptr): number {
 
 export function Payload_getCapTableAt(ptr: Ptr, index: number): CapDescriptor_Ptr {
   return Payload_getCapTable(ptr).listGetStruct(index) as CapDescriptor_Ptr;
+}
+
+export function Payload_getCapTableReader(ptr: Ptr): __capnp_ListReader<CapDescriptor_Ptr> {
+  return new __capnp_ListReader(Payload_getCapTable(ptr), (list, index) => list.listGetStruct(index) as CapDescriptor_Ptr);
 }
 
 const PAYLOAD_CAP_TABLE_SHAPE = { esize: __capnp_ElemSize.Composite, dwords: 1, pwords: 1 } as const;
@@ -1373,6 +1413,10 @@ export function PromisedAnswer_getTransformLen(ptr: Ptr): number {
 
 export function PromisedAnswer_getTransformAt(ptr: Ptr, index: number): PromisedAnswer_Op_Ptr {
   return PromisedAnswer_getTransform(ptr).listGetStruct(index) as PromisedAnswer_Op_Ptr;
+}
+
+export function PromisedAnswer_getTransformReader(ptr: Ptr): __capnp_ListReader<PromisedAnswer_Op_Ptr> {
+  return new __capnp_ListReader(PromisedAnswer_getTransform(ptr), (list, index) => list.listGetStruct(index) as PromisedAnswer_Op_Ptr);
 }
 
 const PROMISED_ANSWER_TRANSFORM_SHAPE = { esize: __capnp_ElemSize.Composite, dwords: 1, pwords: 0 } as const;
@@ -1564,6 +1608,10 @@ export type ThirdPartyCapDescriptor_Builder = StructBuilder;
 
 export function ThirdPartyCapDescriptor_getId(ptr: Ptr): CapnpAnyPointer {
   return ptr.getAnyPointer(0) as CapnpAnyPointer;
+}
+
+export function ThirdPartyCapDescriptor_getIdReader(ptr: Ptr): __capnp_AnyPointerReader {
+  return new __capnp_AnyPointerReader(ptr, 0);
 }
 
 export function ThirdPartyCapDescriptor_setId(ptr: StructBuilder, value: CapnpAnyPointer): void {
