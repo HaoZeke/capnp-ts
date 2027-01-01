@@ -1,5 +1,6 @@
 // Recovering and strict copies of near, far and double-far pointers in Cap'n Proto C++ 1.6.1,
-// the expectations of golden/far-pad-copy-161.txt.
+// the expectations of golden/far-pad-copy-161.txt, golden/far-cap-limit-copy-161.txt and
+// golden/recovered-default-copy-161.txt.
 //
 // Build: c++ -std=c++20 -I<prefix>/include far-pad-copy-oracle.c++ -L<prefix>/lib \
 //          -lcapnp-rpc -lcapnp -lkj-async -lkj -o far-pad-copy-oracle
@@ -9,7 +10,10 @@
 // "CASE <name> <op> <rec> <nesting limit> <traversal limit> <cap table>", tab separated; columns
 // after these are ignored, so the golden file is also a valid input. <op> is "root" for
 // MessageBuilder::setRoot of the Holder root, or the name of the Holder field that
-// DynamicStruct::Builder::set copies. <cap table> 1 gives the reader a cap table with one
+// DynamicStruct::Builder::set copies. "D=S[i]" sets field D to element i of list field S,
+// "D[i]=S[i]" inits list field D with the size of S and sets its element i with
+// DynamicList::Builder::set, and "D=a" sets field D to the AnyPointer field a read with
+// getAs as D's type. <cap table> 1 gives the reader a cap table with one
 // capability. Each CASE line is written back with OK and the copied message hex, or ERR and the
 // error location, then the reports of the recovery callback as "<file>:<line> <description>".
 #include <capnp/capability.h>
@@ -113,10 +117,32 @@ int main(int argc, char** argv) {
         if (capTable) any = table.imbue(any);
         auto src = any.getAs<capnp::DynamicStruct>(holder);
         capnp::MallocMessageBuilder builder;
+        auto eq = op.find('=');
         if (op == "root") {
           builder.setRoot(src);
-        } else {
+        } else if (eq == std::string::npos) {
           builder.initRoot<capnp::DynamicStruct>(holder).set(op, src.get(op));
+        } else {
+          std::string dst = op.substr(0, eq), from = op.substr(eq + 1);
+          auto dstRoot = builder.initRoot<capnp::DynamicStruct>(holder);
+          auto br = dst.find('[');
+          if (from == "a") {
+            auto field = holder.getFieldByName(dst);
+            auto type = field.getType();
+            auto any = src.get("a").as<capnp::AnyPointer>();
+            if (type.isStruct()) dstRoot.set(dst, any.getAs<capnp::DynamicStruct>(type.asStruct()));
+            else dstRoot.set(dst, any.getAs<capnp::DynamicList>(type.asList()));
+          } else {
+            auto sbr = from.find('[');
+            auto list = src.get(from.substr(0, sbr)).as<capnp::DynamicList>();
+            unsigned idx = std::stoul(from.substr(sbr + 1));
+            if (br == std::string::npos) {
+              dstRoot.set(dst, list[idx]);
+            } else {
+              auto out = dstRoot.init(dst.substr(0, br), list.size()).as<capnp::DynamicList>();
+              out.set(idx, list[idx]);
+            }
+          }
         }
         return "OK\t" + toHex(capnp::messageToFlatArray(builder).asBytes());
       } catch (kj::Exception& e) {

@@ -14,7 +14,13 @@ import {
 } from "./builder.ts";
 import { writeData, writeTextBytes } from "./blob.ts";
 import { deepCopyPtrToSlot } from "./copy.ts";
-import { recoveringCopyRead, withCopyOnly } from "./copy-reads.ts";
+import {
+  isRecoveredDefault,
+  markRecoveredDefault,
+  recoveries,
+  recoveringCopyRead,
+  withCopyOnly,
+} from "./copy-reads.ts";
 import { nestingLimitMessage } from "./limits.ts";
 import { hiOf, loOf } from "./halves.ts";
 import { writeCap, zeroObject, zeroPointerAndFars } from "./zero-object.ts";
@@ -749,14 +755,17 @@ export class DynamicValueReader {
             ? Type.fromList(target)
             : Type.fromInterface(target);
     const v = this.payload as Ptr | AnyPointerField;
+    const parent = v instanceof AnyPointerField ? v.parent : v;
+    const before = recoveries.count;
     switch (type.whichCode) {
-      case TypeKind.Struct:
-        return DynamicValueReader.fromStruct(
-          new DynamicStructReader(type.asStruct(), readAnyAs(v, "struct")),
-        );
+      case TypeKind.Struct: {
+        const p = recoveredRead(readAnyAs(v, "struct"), parent, before);
+        return DynamicValueReader.fromStruct(new DynamicStructReader(type.asStruct(), p));
+      }
       case TypeKind.List: {
         const size = expectedListSize(type.asList().getElementType().whichCode);
-        return DynamicValueReader.fromList(new DynamicListReader(type.asList(), readAnyAs(v, "list", size)));
+        const p = recoveredRead(readAnyAs(v, "list", size), parent, before);
+        return DynamicValueReader.fromList(new DynamicListReader(type.asList(), p));
       }
       case TypeKind.Text:
         return DynamicValueReader.fromTextBytes(readPtrAsTextBytes(readAnyAs(v, "text")));
@@ -852,6 +861,28 @@ function listWithinNesting(p: Ptr, line: number): boolean {
   if (p.kind !== PtrKind.List || p.depth < 0 || p.depth < p.msg.depthLimit) return true;
   p.msg.recoverMismatch("DEPTH", nestingLimitMessage(p.msg.depthLimit - p.depth), line);
   return false;
+}
+
+/**
+ * `p`, the struct or list read from `parent` by a read that began when
+ * `recoveries.count` was `before`. A null that the read recovered to, or read
+ * from a recovered default, is C++'s default reader and comes back marked.
+ */
+function recoveredRead(p: Ptr, parent: Ptr, before: number): Ptr {
+  if (p.kind !== PtrKind.Null || (recoveries.count === before && !isRecoveredDefault(parent))) return p;
+  return markRecoveredDefault(Ptr.nullPtr(p.msg, p.seg, p.word, p.depth));
+}
+
+/**
+ * The source that C++ `setStruct` or `setList` copies for the reader `p`: a
+ * recovered default is an empty struct, or an empty list of the element size
+ * `listSize`. Any other reader is `p` itself.
+ */
+function setSource(p: Ptr, listSize?: ElemSize): Ptr {
+  if (p.kind !== PtrKind.Null || !isRecoveredDefault(p)) return p;
+  return listSize === undefined
+    ? Ptr.struct(p.msg, p.seg, 0, 0, 0)
+    : Ptr.list(p.msg, p.seg, 0, listSize, 0, 0, 0, 0);
 }
 
 /** The source of a copy of the AnyPointer value `val`. */
@@ -1536,24 +1567,24 @@ export class DynamicStructReader {
         }
         return DynamicValueReader.fromData(readPtrAsData(p, EMPTY_BYTES));
       }
-      case TypeKind.Struct:
+      case TypeKind.Struct: {
+        const before = recoveries.count;
+        const p = this.ptr.readStructPointer(field.offset, pointerFallback("struct"));
         return DynamicValueReader.fromStruct(
-          new DynamicStructReader(
-            t.asStruct(),
-            this.ptr.readStructPointer(field.offset, pointerFallback("struct")),
-          ),
+          new DynamicStructReader(t.asStruct(), recoveredRead(p, this.ptr, before)),
         );
-      case TypeKind.List:
+      }
+      case TypeKind.List: {
+        const before = recoveries.count;
+        const p = this.ptr.readListPointer(
+          field.offset,
+          pointerFallback("list"),
+          expectedListSize(t.asList().getElementType().whichCode),
+        );
         return DynamicValueReader.fromList(
-          new DynamicListReader(
-            t.asList(),
-            this.ptr.readListPointer(
-              field.offset,
-              pointerFallback("list"),
-              expectedListSize(t.asList().getElementType().whichCode),
-            ),
-          ),
+          new DynamicListReader(t.asList(), recoveredRead(p, this.ptr, before)),
         );
+      }
       case TypeKind.Interface:
         return DynamicValueReader.fromCapability(
           readCapabilityField(this.ptr, field.offset, t.asInterface()),
@@ -2071,7 +2102,7 @@ export class DynamicStructBuilder {
           "KIND",
           `struct schema mismatch on '${field.name}'`,
         );
-        this.sb.setP(field.offset, sv.ptr);
+        this.sb.setP(field.offset, setSource(sv.ptr));
         return;
       }
       case TypeKind.List: {
@@ -2081,7 +2112,7 @@ export class DynamicStructBuilder {
           "KIND",
           `list schema mismatch on '${field.name}'`,
         );
-        this.sb.setP(field.offset, lv.ptr);
+        this.sb.setP(field.offset, setSource(lv.ptr, expectedListSize(t.asList().getElementType().whichCode)));
         return;
       }
       case TypeKind.Interface: {
@@ -2550,11 +2581,10 @@ export class DynamicListReader implements Iterable<DynamicValueReader> {
 
     const elemType = this.schema.getElementType();
     if (elemType.isStruct()) {
+      const before = recoveries.count;
+      const p = this.ptr.listGetStruct(index);
       return DynamicValueReader.fromStruct(
-        new DynamicStructReader(
-          elemType.asStruct(),
-          this.ptr.listGetStruct(index),
-        ),
+        new DynamicStructReader(elemType.asStruct(), recoveredRead(p, this.ptr, before)),
       );
     }
 
@@ -2656,9 +2686,10 @@ export class DynamicListReader implements Iterable<DynamicValueReader> {
         return DynamicValueReader.fromData(readPtrAsData(p, EMPTY_BYTES));
       }
       case TypeKind.List: {
+        const before = recoveries.count;
         const p = this.ptr.listGetPointerElement(index, "list");
         return DynamicValueReader.fromList(
-          new DynamicListReader(elemType.asList(), p),
+          new DynamicListReader(elemType.asList(), recoveredRead(p, this.ptr, before)),
         );
       }
       case TypeKind.Interface: {
@@ -3263,7 +3294,8 @@ export class DynamicListBuilder implements Iterable<DynamicValueBuilder> {
         const lv = val.asList();
         assertCapnp(lv.getSchema() === elemType.asList(), "KIND", "list schema mismatch");
         const slot = new BuilderPointer(this.builder, this.seg, this.pointerWord(index));
-        deepCopyPtrToSlot(this.builder, slot, lv.ptr, 0);
+        const size = expectedListSize(elemType.asList().getElementType().whichCode);
+        deepCopyPtrToSlot(this.builder, slot, setSource(lv.ptr, size), 0);
         return;
       }
       case TypeKind.Interface: {

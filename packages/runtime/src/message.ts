@@ -48,7 +48,7 @@ import {
   assertCapnp,
   listStepBits,
 } from "./kinds.ts";
-import { callRecoverable, copyReadLog, sizeWalkState } from "./copy-reads.ts";
+import { callRecoverable, copyReadLog, markRecoveredDefault, recoveries, sizeWalkState } from "./copy-reads.ts";
 import { HOST_LE, hasIntrinsicLength, uint8Bytes } from "./typed-array.ts";
 import { decodeUtf8, textNotNulMessage } from "./wire-text.ts";
 
@@ -291,6 +291,13 @@ export class Message {
    * 0 is reported there and the root reads as null, as in C++.
    */
   root(expected?: "struct" | "text" | "data" | "copy" | "list", elementSize?: number): Ptr {
+    const before = recoveries.count;
+    const p = this.readRoot(expected, elementSize);
+    if (p.kind !== PtrKind.Null || recoveries.count === before) return p;
+    return markRecoveredDefault(Ptr.nullPtr(this, p.seg, p.word, p.depth));
+  }
+
+  private readRoot(expected?: "struct" | "text" | "data" | "copy" | "list", elementSize?: number): Ptr {
     if (this.segs.length === 0 || this.segs[0]!.words < 1) {
       if (!this.onRecoverable) throw new CapnpError("FRAMING", NO_ROOT_MSG);
       this.recover(NO_ROOT_MSG, "capnp/message.c++:99");

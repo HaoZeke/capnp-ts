@@ -15,7 +15,9 @@
  * far-pad-copy-oracle.c++ linked against Cap'n Proto C++ 1.6.1, which reads
  * the same file as its input. golden/far-cap-limit-copy-161.txt holds strict
  * copies of a far or double-far capability at the nesting limit from the same
- * oracle.
+ * oracle. golden/recovered-default-copy-161.txt holds recovering copies of a
+ * struct or list reader that recovery turned into the default, through
+ * `DynamicStructBuilder.set`, `DynamicListBuilder.set` and `getAs`.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -98,8 +100,16 @@ function copyGolden(file: string): { cases: number; wrong: string[] } {
     try {
       const src = new DynamicStructReader(Holder, msg.root("struct"));
       const mb = new MessageBuilder();
+      const [dst, from] = op.split("=") as [string, string | undefined];
       if (op === "root") DynamicStruct.setRoot(mb, src);
-      else initDynamicRoot(mb, Holder).set(op, src.get(op));
+      else if (from === undefined) initDynamicRoot(mb, Holder).set(op, src.get(op));
+      else if (from === "a") initDynamicRoot(mb, Holder).set(dst, src.get("a").getAs(Holder.getFieldByName(dst).getType()));
+      else {
+        const list = src.get(from.slice(0, from.indexOf("["))).asList();
+        const index = Number(from.slice(from.indexOf("[") + 1, -1));
+        if (!dst.includes("[")) initDynamicRoot(mb, Holder).set(dst, list.get(index));
+        else initDynamicRoot(mb, Holder).init(dst.slice(0, dst.indexOf("[")), list.size()).asList().set(index, list.get(index));
+      }
       got = `OK\t${Buffer.from(mb.toFlat()).toString("hex")}`;
     } catch {
       got = "ERR";
@@ -169,6 +179,27 @@ describe("far pointer checks charge the landing pad like C++ 1.6.1", () => {
     expect(cases).toBe(20);
     expect(wrong).toEqual([]);
   });
+  test("a struct or list reader that recovery turned into the default copies as C++ 1.6.1 setStruct and setList do", () => {
+    const { cases, wrong } = copyGolden("recovered-default-copy-161.txt");
+    expect(cases).toBe(311);
+    expect(wrong).toEqual([]);
+  });
+
+  test("a null struct or list field still copies as null, strict and recovering", () => {
+    const seg = new Uint8Array(15 * 8);
+    new DataView(seg.buffer).setBigUint64(0, wpMakeStruct(0, 0, 14), true);
+    for (const onRecoverable of [undefined, () => {}]) {
+      const msg = Message.fromSegments([seg]);
+      msg.onRecoverable = onRecoverable;
+      const src = new DynamicStructReader(Holder, msg.root("struct"));
+      const mb = new MessageBuilder();
+      const dst = initDynamicRoot(mb, Holder);
+      for (const f of ["s", "l", "ls", "ll", "lt"]) dst.set(f, src.get(f));
+      const copied = Message.fromFlat(mb.toFlat()).root("struct");
+      for (const index of [0, 1, 2, 10, 11]) expect(copied.isNullP(index)).toBe(true);
+    }
+  });
+
   test("a recovery handler called during a recovering copy reads as it does outside the copy", () => {
     const seg = (ws: bigint[]) => {
       const b = new Uint8Array(ws.length * 8);

@@ -36,6 +36,27 @@ export function withCopyOnly<T>(m: Message, read: () => T): T {
   }
 }
 
+/** Number of `callRecoverable` calls so far, so a read can tell whether it recovered. */
+export const recoveries = { count: 0 };
+
+/**
+ * Null pointers that stand for the default reader C++ reads after a recovered
+ * error. C++ `setStruct` and `setList` copy that reader as an empty struct or
+ * list, where a null pointer in the message copies as null.
+ */
+const recoveredDefaults = new WeakSet<Ptr>();
+
+/** Mark the fresh null pointer `p` as a recovered default and return it. */
+export function markRecoveredDefault(p: Ptr): Ptr {
+  recoveredDefaults.add(p);
+  return p;
+}
+
+/** Whether `p` is a null pointer that a recovered read gave back. */
+export function isRecoveredDefault(p: Ptr): boolean {
+  return recoveredDefaults.has(p);
+}
+
 /**
  * Call an `onRecoverable` handler with the state above set aside, so that
  * reads of the same or another message inside the handler read as they do
@@ -45,6 +66,7 @@ export function callRecoverable(
   handler: (error: RecoverableReadError) => void,
   error: RecoverableReadError,
 ): void {
+  recoveries.count++;
   const recovering = sizeWalkState.recovering;
   const reads = copyReadLog.reads;
   const copying = copyOnlyMessages.filter((m) => m.copyOnly);
