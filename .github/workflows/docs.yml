@@ -74,6 +74,7 @@ jobs:
         with:
           name: documentation
           path: docs/build
+          include-hidden-files: true
           retention-days: 14
 
       # The Cloudflare secrets are not configured for this repo yet, so the
