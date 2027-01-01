@@ -13,7 +13,7 @@
 // DynamicStruct::Builder::set copies. "D=S[i]" sets field D to element i of list field S,
 // "D[i]=S[i]" inits list field D with the size of S and sets its element i with
 // DynamicList::Builder::set, and "D=a" sets field D to the AnyPointer field a read with
-// getAs as D's type. <cap table> 1 gives the reader a cap table with one
+// getAs as D's type, and "a=S" sets the AnyPointer field a to field S. <cap table> 1 gives the reader a cap table with one
 // capability. Each CASE line is written back with OK and the copied message hex, or ERR and the
 // error location, then the reports of the recovery callback as "<file>:<line> <description>".
 #include <capnp/capability.h>
@@ -126,7 +126,9 @@ int main(int argc, char** argv) {
           std::string dst = op.substr(0, eq), from = op.substr(eq + 1);
           auto dstRoot = builder.initRoot<capnp::DynamicStruct>(holder);
           auto br = dst.find('[');
-          if (from == "a") {
+          if (dst == "a") {
+            dstRoot.set("a", src.get(from));
+          } else if (from == "a") {
             auto field = holder.getFieldByName(dst);
             auto type = field.getType();
             auto any = src.get("a").as<capnp::AnyPointer>();

@@ -17,7 +17,8 @@
  * copies of a far or double-far capability at the nesting limit from the same
  * oracle. golden/recovered-default-copy-161.txt holds recovering copies of a
  * struct or list reader that recovery turned into the default, through
- * `DynamicStructBuilder.set`, `DynamicListBuilder.set` and `getAs`.
+ * `DynamicStructBuilder.set` (also into an AnyPointer field),
+ * `DynamicListBuilder.set` and `getAs`.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -103,6 +104,7 @@ function copyGolden(file: string): { cases: number; wrong: string[] } {
       const [dst, from] = op.split("=") as [string, string | undefined];
       if (op === "root") DynamicStruct.setRoot(mb, src);
       else if (from === undefined) initDynamicRoot(mb, Holder).set(op, src.get(op));
+      else if (dst === "a") initDynamicRoot(mb, Holder).set("a", src.get(from!));
       else if (from === "a") initDynamicRoot(mb, Holder).set(dst, src.get("a").getAs(Holder.getFieldByName(dst).getType()));
       else {
         const list = src.get(from.slice(0, from.indexOf("["))).asList();
@@ -181,7 +183,7 @@ describe("far pointer checks charge the landing pad like C++ 1.6.1", () => {
   });
   test("a struct or list reader that recovery turned into the default copies as C++ 1.6.1 setStruct and setList do", () => {
     const { cases, wrong } = copyGolden("recovered-default-copy-161.txt");
-    expect(cases).toBe(311);
+    expect(cases).toBe(547);
     expect(wrong).toEqual([]);
   });
 

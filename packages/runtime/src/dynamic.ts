@@ -2357,11 +2357,14 @@ function writeAnyPointerValue(
       sb.setData(ptrIndex, val.asData());
       return;
     case DynamicValueType.STRUCT:
-      deepCopyPtrToSlot(sb.builder, slot, val.asStruct().ptr, 0);
+      deepCopyPtrToSlot(sb.builder, slot, setSource(val.asStruct().ptr), 0);
       return;
-    case DynamicValueType.LIST:
-      deepCopyPtrToSlot(sb.builder, slot, val.asList().ptr, 0);
+    case DynamicValueType.LIST: {
+      const lv = val.asList();
+      const size = expectedListSize(lv.getSchema().getElementType().whichCode);
+      deepCopyPtrToSlot(sb.builder, slot, setSource(lv.ptr, size), 0);
       return;
+    }
     case DynamicValueType.ANY_POINTER:
       deepCopyPtrToSlot(sb.builder, slot, anyPointerCopySource(val), 0);
       return;
